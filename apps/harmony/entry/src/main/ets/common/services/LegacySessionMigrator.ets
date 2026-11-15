@@ -122,3 +122,100 @@ export function migrateLegacySessions(
   }
   return sessions
 }
+
+// ============================================================
+// 反向投影：新模型 → 旧形状
+//
+// 用途：preferences 迁到新形状后，WorkoutSessionService.getSessions() 仍需
+// 返回旧形状，使全部调用方（周统计 / 个人纪录 / 训练日期 / 计划页 / 桥接层）
+// 一行不改。
+//
+// 往返保真度：
+// - 中文名 → id → 中文名：恒等（历史数据存的正是中文名）
+// - 英文名/别名 → id → 中文名：归一为中文名（这是改进，不是丢失）
+// - 无效名字 → 原样返回 → 原样返回：恒等
+// 已知不保真：planName（旧存冗余副本，现由 planId 顶替）、
+// targetMuscle（生产代码无消费者，见 grep 结果仅测试构造使用）。
+// ============================================================
+
+/** exerciseId → 展示名 的解析器。生产用 ContentRepository 反查中文名，查不到返回原 id。 */
+export interface ExerciseNameResolver {
+  (exerciseId: string): string
+}
+
+/** 时间戳 → 'YYYY-MM-DD'（本地时区），与旧模型 createdAt 的既有口径一致。 */
+export function formatSessionDate(timestamp: number): string {
+  const date: Date = new Date(timestamp)
+  const monthValue: number = date.getMonth() + 1
+  const dayValue: number = date.getDate()
+  const month: string = monthValue < 10 ? '0' + monthValue.toString() : monthValue.toString()
+  const day: string = dayValue < 10 ? '0' + dayValue.toString() : dayValue.toString()
+  return date.getFullYear().toString() + '-' + month + '-' + day
+}
+
+function toSavedSet(set: WorkoutSet): SavedSet {
+  const saved: SavedSet = { weight: set.weight, reps: set.reps, isWarmup: set.isWarmup === true }
+  return saved
+}
+
+/** 按展示名归并组：同名动作的多个组回到同一个 SavedExercise 下。 */
+function findOrCreateExercise(
+  exercises: SavedExercise[],
+  exerciseId: string,
+  resolveExerciseName: ExerciseNameResolver
+): SavedExercise {
+  const name: string = resolveExerciseName(exerciseId)
+  for (let index = 0; index < exercises.length; index++) {
+    if (exercises[index].name === name) {
+      return exercises[index]
+    }
+  }
+  const created: SavedExercise = { name: name, targetMuscle: '', sets: [] }
+  exercises.push(created)
+  return created
+}
+
+/**
+ * 单条新会话 → 旧形状。
+ *
+ * 动作分组按扁平 sets 的首次出现顺序重建，保序（回顾页与统计依赖顺序）。
+ */
+export function projectToLegacySession(
+  shared: WorkoutSession,
+  resolveExerciseName: ExerciseNameResolver
+): LegacyWorkoutSession {
+  const exercises: SavedExercise[] = []
+  for (let setIndex = 0; setIndex < shared.sets.length; setIndex++) {
+    const set: WorkoutSet = shared.sets[setIndex]
+    const exercise: SavedExercise = findOrCreateExercise(exercises, set.exerciseId, resolveExerciseName)
+    exercise.sets.push(toSavedSet(set))
+  }
+
+  const legacy: LegacyWorkoutSession = {
+    id: shared.sessionId,
+    planId: shared.planId,
+    planName: shared.planId,
+    dayLabel: shared.dayId,
+    startTime: shared.startedAt,
+    endTime: shared.endedAt,
+    durationSeconds: shared.durationSeconds,
+    totalSets: shared.totalSets,
+    totalVolume: shared.totalVolume,
+    notes: shared.notes,
+    exercises: exercises,
+    createdAt: formatSessionDate(shared.startedAt)
+  }
+  return legacy
+}
+
+/** 批量投影，保持顺序。 */
+export function projectToLegacySessions(
+  sharedSessions: WorkoutSession[],
+  resolveExerciseName: ExerciseNameResolver
+): LegacyWorkoutSession[] {
+  const sessions: LegacyWorkoutSession[] = []
+  for (let index = 0; index < sharedSessions.length; index++) {
+    sessions.push(projectToLegacySession(sharedSessions[index], resolveExerciseName))
+  }
+  return sessions
+}

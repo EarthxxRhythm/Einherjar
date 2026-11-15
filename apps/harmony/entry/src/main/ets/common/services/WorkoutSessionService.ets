@@ -7,6 +7,18 @@
 import { preferences } from '@kit.ArkData'
 import SettingsService, { AppSettings } from './SettingsService'
 import { resolveWeekStart, WeekStart } from '../utils/WeekUtils'
+import ContentRepository from '../../shared/services/ContentRepository'
+import {
+  ExerciseContent,
+  WorkoutSet,
+  WorkoutSession as SharedWorkoutSession,
+  createWorkoutSet,
+  createWorkoutSession
+} from '../../shared/models/TrainingModels'
+import {
+  migrateLegacySessions,
+  projectToLegacySessions
+} from './LegacySessionMigrator'
 
 // ============================================================
 // 接口定义
@@ -163,6 +175,43 @@ class ArkPreferencesSessionStore extends SessionPreferencesStore {
 // ============================================================
 const STORE_NAME = 'fit_tracker_sessions'
 const KEY_SESSIONS = 'sessions'
+/** 存储形状版本键。缺省（读到空串）= 旧形状；首次读到旧形状即迁移并写回版本 2。 */
+const KEY_SESSIONS_SCHEMA = 'sessions_schema'
+const SESSIONS_SCHEMA_V2 = '2'
+
+/**
+ * 动作名 → exerciseId。与 WorkoutSessionPersistenceBridgeService.resolveExerciseId 同口径：
+ * 先按 id 直查，再按中文名 / 英文名 / 别名全等匹配，都查不到就返回原名（不静默丢弃记录）。
+ */
+function resolveExerciseIdByName(exerciseName: string): string {
+  const direct: ExerciseContent | undefined = ContentRepository.getExerciseById(exerciseName)
+  if (direct !== undefined) {
+    return direct.exerciseId
+  }
+  const exercises: ExerciseContent[] = ContentRepository.getExercises()
+  const normalized: string = exerciseName.trim().toLowerCase()
+  for (let index = 0; index < exercises.length; index++) {
+    const exercise: ExerciseContent = exercises[index]
+    if (exercise.nameZh.toLowerCase() === normalized || exercise.nameEn.toLowerCase() === normalized) {
+      return exercise.exerciseId
+    }
+    for (let aliasIndex = 0; aliasIndex < exercise.aliases.length; aliasIndex++) {
+      if (exercise.aliases[aliasIndex].toLowerCase() === normalized) {
+        return exercise.exerciseId
+      }
+    }
+  }
+  return exerciseName
+}
+
+/** exerciseId → 中文名。查不到返回原 id，保证动作下架后历史记录仍可展示。 */
+function resolveExerciseNameById(exerciseId: string): string {
+  const content: ExerciseContent | undefined = ContentRepository.getExerciseById(exerciseId)
+  if (content === undefined) {
+    return exerciseId
+  }
+  return content.nameZh
+}
 
 // ============================================================
 // 服务实现
@@ -225,15 +274,74 @@ class WorkoutSessionService {
     return this.readSessions(context)
   }
 
+  /**
+   * 读取会话。
+   *
+   * 存储层自本版本起统一为新模型（扁平 sets[]，云契约同形）；对外仍返回旧形状，
+   * 使周统计 / 个人纪录 / 训练日期 / 计划页 / 桥接层全部零改动。
+   *
+   * 旧数据只在**第一次**读取时迁移并写回，之后靠 schema 版本键直读，不再重复迁移。
+   */
   private async readSessions(context: Context): Promise<WorkoutSession[]> {
     try {
       const prefs = await this.getStore(context)
       const json = await prefs.get(KEY_SESSIONS, '[]')
-      const sessions = JSON.parse(json) as WorkoutSession[]
-      return this.normalizeSessions(sessions)
+      const schema: string = await prefs.get(KEY_SESSIONS_SCHEMA, '')
+      if (schema === SESSIONS_SCHEMA_V2) {
+        const shared: SharedWorkoutSession[] = JSON.parse(json) as SharedWorkoutSession[]
+        return projectToLegacySessions(this.normalizeSharedSessions(shared), resolveExerciseNameById)
+      }
+      // 旧形状（或首次运行）：迁移到新形状后立刻写回。
+      const legacy: WorkoutSession[] = JSON.parse(json) as WorkoutSession[]
+      const migrated: SharedWorkoutSession[] = migrateLegacySessions(
+        this.normalizeSessions(legacy),
+        resolveExerciseIdByName
+      )
+      await this.writeSharedSessions(prefs, migrated)
+      return projectToLegacySessions(migrated, resolveExerciseNameById)
     } catch (e) {
       return []
     }
+  }
+
+  /**
+   * 新模型的防御性归一化：不信任 JSON，逐字段重建。
+   *
+   * 与旧形状的 normalizeSessions 同职责——手改过的 preferences 或缺字段的旧包
+   * 不应该让整次读取失败。
+   */
+  private normalizeSharedSessions(source: SharedWorkoutSession[]): SharedWorkoutSession[] {
+    const sessions: SharedWorkoutSession[] = []
+    for (let sessionIndex = 0; sessionIndex < source.length; sessionIndex++) {
+      const item: SharedWorkoutSession = source[sessionIndex]
+      const sets: WorkoutSet[] = []
+      const sourceSets: WorkoutSet[] = item.sets === undefined ? [] : item.sets
+      for (let setIndex = 0; setIndex < sourceSets.length; setIndex++) {
+        const rawSet: WorkoutSet = sourceSets[setIndex]
+        sets.push(createWorkoutSet(
+          rawSet.setId,
+          rawSet.exerciseId,
+          rawSet.weight,
+          rawSet.reps,
+          rawSet.rpe === undefined ? 0 : rawSet.rpe,
+          rawSet.isWarmup === true
+        ))
+      }
+      sessions.push(createWorkoutSession(
+        item.sessionId,
+        item.planId,
+        item.dayId,
+        item.startedAt,
+        item.endedAt,
+        item.durationSeconds,
+        item.totalSets,
+        item.totalVolume,
+        item.fatigueScore === undefined ? 0 : item.fatigueScore,
+        item.notes,
+        sets
+      ))
+    }
+    return sessions
   }
 
   private normalizeSessions(source: WorkoutSession[]): WorkoutSession[] {
@@ -279,9 +387,19 @@ class WorkoutSessionService {
     return sessions
   }
 
+  /** 写入会话：形参仍是旧形状（对外签名不变），落盘统一迁移为新模型。 */
   private async writeSessions(context: Context, sessions: WorkoutSession[]): Promise<void> {
     const prefs = await this.getStore(context)
+    await this.writeSharedSessions(prefs, migrateLegacySessions(sessions, resolveExerciseIdByName))
+  }
+
+  /** 落盘新模型 + 版本键，一次 flush。常规写入与一次性迁移共用这个出口。 */
+  private async writeSharedSessions(
+    prefs: SessionPreferencesStore,
+    sessions: SharedWorkoutSession[]
+  ): Promise<void> {
     await prefs.put(KEY_SESSIONS, JSON.stringify(sessions))
+    await prefs.put(KEY_SESSIONS_SCHEMA, SESSIONS_SCHEMA_V2)
     await prefs.flush()
   }
 
