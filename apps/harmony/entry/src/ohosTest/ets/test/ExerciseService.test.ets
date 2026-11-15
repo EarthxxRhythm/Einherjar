@@ -1,115 +1,137 @@
+/**
+ * 动作库内容管线测试（原 ExerciseService 测试）
+ *
+ * 被测对象：shared/services/ContentRepository，默认数据源 JsonlSeedContentDataSource
+ * → generated/LocalExerciseContent（102 条动作种子）。
+ * 原 common/services/ExerciseService 已删除（零生产调用方）；文件名与导出函数名保持不变
+ * （List.test.ets 按 exerciseServiceTest 引入），避免改动接线文件。
+ */
 import { describe, it, expect } from '@ohos/hypium'
-import exerciseService from '../../../main/ets/common/services/ExerciseService'
+import contentRepository, { ExerciseLibraryItem } from '../../../main/ets/shared/services/ContentRepository'
+import { ExerciseContent, MuscleGroup, EquipmentItem } from '../../../main/ets/shared/models/TrainingModels'
+
+function hasValue(values: string[], target: string): boolean {
+  return values.indexOf(target) >= 0
+}
 
 export default function exerciseServiceTest(): void {
-  describe('ExerciseService', () => {
-    describe('getAll', () => {
+  describe('ContentRepository', () => {
+    describe('getExercises', () => {
       it('returns all exercises with stable seed size', 0, () => {
-        const exercises = exerciseService.getAll()
-        expect(exercises.length).assertEqual(45)
-        expect(exercises[0].id).assertEqual('e1')
+        const exercises: ExerciseContent[] = contentRepository.getExercises()
+        expect(exercises.length).assertEqual(102)
+        expect(exercises[0].exerciseId).assertEqual('ex_barbell_bench_press')
       })
     })
 
-    describe('getTotalCount', () => {
+    describe('seed size', () => {
       it('matches the exercise seed size', 0, () => {
-        expect(exerciseService.getTotalCount()).assertEqual(45)
+        expect(contentRepository.getExercises().length).assertEqual(102)
+        expect(contentRepository.getExerciseLibraryItems().length)
+          .assertEqual(contentRepository.getExercises().length)
       })
     })
 
-    describe('search', () => {
-      it('finds one exact exercise by name', 0, () => {
-        const targetName: string = exerciseService.getAll()[0].name
-        const results = exerciseService.search(targetName)
-        expect(results.length).assertEqual(1)
-        expect(results[0].id).assertEqual('e1')
+    describe('searchExercises', () => {
+      it('finds the canonical exercise by its own name', 0, () => {
+        const targetName: string = contentRepository.getExercises()[0].nameZh
+        const results: ExerciseContent[] = contentRepository.searchExercises(targetName)
+        expect(results.length).assertLarger(0)
+        expect(results.some((item: ExerciseContent) =>
+          item.exerciseId === 'ex_barbell_bench_press')).assertTrue()
       })
 
       it('finds exercises by a partial-name query derived from existing data', 0, () => {
-        const source = exerciseService.getById('e15')
+        const source: ExerciseContent | undefined = contentRepository.getExerciseById('ex_barbell_squat')
         expect(source !== undefined).assertTrue()
         if (source !== undefined) {
-          const partialQuery: string = source.name.substring(0, 2)
-          const results = exerciseService.search(partialQuery)
+          const partialQuery: string = source.nameZh.substring(0, 2)
+          const results: ExerciseContent[] = contentRepository.searchExercises(partialQuery)
           expect(results.length).assertLarger(0)
-          expect(results.some((item) => item.id === 'e15')).assertTrue()
+          expect(results.some((item: ExerciseContent) => item.exerciseId === 'ex_barbell_squat'))
+            .assertTrue()
         }
       })
 
-      it('finds three exercises by alias query', 0, () => {
-        const results = exerciseService.search('squat')
-        expect(results.length).assertEqual(3)
+      it('finds six exercises by squat alias query', 0, () => {
+        const results: ExerciseContent[] = contentRepository.searchExercises('squat')
+        expect(results.length).assertEqual(6)
       })
 
-      it('returns all for empty or whitespace query', 0, () => {
-        expect(exerciseService.search('').length).assertEqual(45)
-        expect(exerciseService.search('   ').length).assertEqual(45)
+      it('returns empty for empty or whitespace query', 0, () => {
+        expect(contentRepository.searchExercises('').length).assertEqual(0)
+        expect(contentRepository.searchExercises('   ').length).assertEqual(0)
       })
 
       it('keeps alias search case-insensitive', 0, () => {
-        const results = exerciseService.search('PULL UP')
+        const results: ExerciseContent[] = contentRepository.searchExercises('PULL UP')
         expect(results.length).assertEqual(1)
-        expect(results[0].id).assertEqual('e8')
+        expect(results[0].exerciseId).assertEqual('ex_pull_up')
       })
     })
 
     describe('filtering', () => {
       it('filters chest, back, and leg groups with current counts', 0, () => {
-        const groups = exerciseService.getMuscleGroups()
-        expect(exerciseService.filterByMuscle(groups[1]).length).assertEqual(8)
-        expect(exerciseService.filterByMuscle(groups[2]).length).assertEqual(10)
-        expect(exerciseService.filterByMuscle(groups[3]).length).assertEqual(9)
+        const muscles: MuscleGroup[] = contentRepository.getMuscles()
+        expect(contentRepository.getExercisesByMuscle(muscles[0].muscleId).length).assertEqual(24)
+        expect(contentRepository.getExercisesByMuscle(muscles[1].muscleId).length).assertEqual(27)
+        expect(contentRepository.getExercisesByMuscle(muscles[2].muscleId).length).assertEqual(26)
       })
 
       it('filters by equipment with current counts', 0, () => {
-        const types = exerciseService.getEquipmentTypes()
-        expect(exerciseService.filterByEquipment(types[0]).length).assertEqual(13)
-        expect(exerciseService.filterByEquipment(types[1]).length).assertEqual(12)
-        expect(exerciseService.filterByEquipment(types[4]).length).assertEqual(7)
+        const types: EquipmentItem[] = contentRepository.getEquipment()
+        expect(contentRepository.getExercisesByEquipment(types[0].equipmentId).length).assertEqual(20)
+        expect(contentRepository.getExercisesByEquipment(types[1].equipmentId).length).assertEqual(29)
+        expect(contentRepository.getExercisesByEquipment(types[4].equipmentId).length).assertEqual(21)
       })
 
-      it('returns all for empty or all filters', 0, () => {
-        const groups = exerciseService.getMuscleGroups()
-        const types = exerciseService.getEquipmentTypes()
-        expect(exerciseService.filterByMuscle(groups[0]).length).assertEqual(45)
-        expect(exerciseService.filterByMuscle('').length).assertEqual(45)
-        expect(exerciseService.filterByEquipment('').length).assertEqual(45)
-        expect(exerciseService.filterByEquipment(types[0]).length > 0).assertTrue()
+      it('returns all for unfiltered library query and keeps filters narrow', 0, () => {
+        expect(contentRepository.filterExerciseLibraryItems('', '', '', '').length).assertEqual(102)
+        const barbell: ExerciseLibraryItem[] =
+          contentRepository.filterExerciseLibraryItems('', 'eq_barbell', '', '')
+        expect(barbell.length).assertEqual(20)
+        for (let item of barbell) {
+          expect(hasValue(item.equipmentIds, 'eq_barbell')).assertTrue()
+        }
       })
     })
 
-    describe('pagination', () => {
-      it('returns stable page slices', 0, () => {
-        const all = exerciseService.getAll()
-        expect(exerciseService.getPage(all, 1).length).assertEqual(20)
-        expect(exerciseService.getPage(all, 2).length).assertEqual(20)
-        expect(exerciseService.getPage(all, 3).length).assertEqual(5)
-        expect(exerciseService.getPage(all, 10).length).assertEqual(0)
+    describe('library projection', () => {
+      it('returns stable library item projections', 0, () => {
+        const items: ExerciseLibraryItem[] = contentRepository.getExerciseLibraryItems()
+        expect(items.length).assertEqual(102)
+        for (let item of items) {
+          expect(item.primaryMuscleName.length > 0).assertTrue()
+          expect(item.primaryMuscleId.length > 0).assertTrue()
+        }
       })
 
-      it('reports whether more pages remain', 0, () => {
-        const all = exerciseService.getAll()
-        expect(exerciseService.hasMore(all, 1)).assertTrue()
-        expect(exerciseService.hasMore(all, 2)).assertTrue()
-        expect(exerciseService.hasMore(all, 3)).assertFalse()
+      it('resolves canonical names through resolveByName', 0, () => {
+        const resolved: ExerciseContent | undefined = contentRepository.resolveByName('杠铃卧推')
+        expect(resolved !== undefined).assertTrue()
+        if (resolved !== undefined) {
+          expect(resolved.exerciseId).assertEqual('ex_barbell_bench_press')
+        }
+        expect(contentRepository.resolveByName('not a real exercise') === undefined).assertTrue()
       })
     })
 
     describe('lookup metadata', () => {
       it('finds existing exercises by id', 0, () => {
-        const first = exerciseService.getById('e1')
-        const mid = exerciseService.getById('e23')
+        const first: ExerciseContent | undefined =
+          contentRepository.getExerciseById('ex_barbell_bench_press')
+        const mid: ExerciseContent | undefined = contentRepository.getExerciseById('ex_goblet_squat')
         expect(first !== undefined).assertTrue()
         expect(mid !== undefined).assertTrue()
       })
 
       it('returns undefined for missing ids', 0, () => {
-        expect(exerciseService.getById('e999') === undefined).assertTrue()
+        expect(contentRepository.getExerciseById('e999') === undefined).assertTrue()
       })
 
       it('exposes stable group and equipment option counts', 0, () => {
-        expect(exerciseService.getMuscleGroups().length).assertEqual(7)
-        expect(exerciseService.getEquipmentTypes().length).assertEqual(5)
+        expect(contentRepository.getMuscles().length).assertEqual(6)
+        expect(contentRepository.getEquipment().length).assertEqual(7)
       })
     })
   })
