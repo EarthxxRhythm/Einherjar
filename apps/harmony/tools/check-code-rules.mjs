@@ -2,8 +2,9 @@
 // 代码规则门禁：把 AGENTS.md 的硬约束变成可执行的检查。
 //
 // rule id 与 docs/process/engineering-standards.md 一一对应，可双向 grep 追溯。
-// 八条规则的存量基线（2026-10-27 实测）：RT-01 有 1 条豁免、RT-02 为 0、SV-01 为 0、
+// 九条规则的存量基线（2026-11 实测）：RT-01 有 1 条豁免、RT-02 为 0、SV-01 为 0、
 // AR-01/03 为 0、AR-02 有 3 条豁免、AR-04 为 0（Wave 1 已把 shared→app 清零）、
+// AR-05 为 0（组件拆分后最大文件 1225 行，低于 1300 阈值）、
 // DS-01 存量走 code-rules-baseline.json——所以上线即绿。
 // 该台账只允许缩小：`--write-baseline` 会拒绝写入任何新增的 file|snippet 组，
 // 见 classifyBaselineChange——否则新内联色值能被一键洗白回旧天花板。
@@ -31,6 +32,7 @@ export const RULES = {
   'AR-02': 'shared/** 不得依赖 features/**（兼容层例外见 EXEMPTIONS）',
   'AR-03': 'components/** 不得依赖 features/**',
   'AR-04': 'shared/** 不得依赖 app/**',
+  'AR-05': '单文件不得超过 1300 行（generated/ 构建产物区除外）',
   'DS-01': '组件内联颜色必须走 DesignTokens 或 feature 内命名常量（存量见 baseline）'
 }
 
@@ -281,6 +283,37 @@ export function checkLayering(files) {
   return findings
 }
 
+// ── AR-05：单文件行数上限 ─────────────────────────────────────────────────
+
+/** 单文件硬上限。拆分后最大文件 1225 行（ActiveContent），阈值留 75 行增长余量。 */
+const OVERSIZE_LINE_LIMIT = 1300
+
+/** 构建产物区：重新生成会覆盖手改，不参与行数治理。 */
+const OVERSIZE_EXCLUDED_PREFIXES = ['generated/']
+
+/**
+ * AR-05：单文件不得超过 OVERSIZE_LINE_LIMIT 行。
+ *
+ * 存在的理由：根因「域内无子模块」——一个文件承载整个功能域。拆分前实测
+ * ReviewContent 2660 行、ActiveContent 1902 行、BodyDataContent 1408 行。
+ * 本规则是防回退闸门：拆完之后不允许再长回去。
+ */
+export function collectOversizedFiles(files, limit = OVERSIZE_LINE_LIMIT) {
+  const findings = []
+  for (const file of files) {
+    if (OVERSIZE_EXCLUDED_PREFIXES.some((prefix) => file.path.startsWith(prefix))) continue
+    const lineCount = file.text.split(/\r?\n/).length
+    if (lineCount <= limit) continue
+    findings.push({
+      rule: 'AR-05',
+      file: file.path,
+      line: 1,
+      message: `单文件 ${lineCount} 行，超过 ${limit} 行上限——按职责拆成子组件`
+    })
+  }
+  return findings
+}
+
 // ── DS-01：内联魔法色值 ─────────────────────────────────────────────────
 
 const INLINE_COLOR =
@@ -399,7 +432,8 @@ function main() {
     ...checkRoutes(pages, constants),
     ...checkRouteLiterals(files),
     ...checkServiceSingles(files),
-    ...checkLayering(files)
+    ...checkLayering(files),
+    ...collectOversizedFiles(files)
   ]
 
   const hits = collectInlineColors(files)
