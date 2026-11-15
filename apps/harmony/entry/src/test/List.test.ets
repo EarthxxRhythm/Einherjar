@@ -7,6 +7,7 @@ import trainingPlanServiceTest from './TrainingPlanService.test'
 import planTabModelTest from './PlanTabModel.test'
 import exerciseServiceTest from './ExerciseService.test'
 import targetLoopSkeletonTest from './TargetLoopSkeleton.test'
+import legacySessionMigratorTest from './LegacySessionMigrator.test'
 
 export default function testsuite() {
   localUnitTest()
@@ -18,4 +19,5 @@ export default function testsuite() {
   planTabModelTest()
   exerciseServiceTest()
   targetLoopSkeletonTest()
+  legacySessionMigratorTest()
 }
