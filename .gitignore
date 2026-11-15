@@ -172,9 +172,11 @@ apps/harmony/0
 /.rotate.tmp
 
 # 设计过程资产（原型重绘、规格提取、参考实现资源）
-# 2026-10-28 起移出主仓，独立存放为 FitTracker-design。
-# 其中 design/06_prototype_redraw/src/assets/opengym-ref/ 是第三方参考实现的资源副本，
-# 不适合随 Apache-2.0 仓库分发；产物截图见 docs/screenshots/。
+# 2026-11-15 起由游离目录 FitTracker-design 迁回仓内 design/，此前 2026-10-28 曾移出主仓。
+# 仍不入库的原因：design/06_prototype_redraw/src/assets/opengym-ref/ 是第三方参考实现的
+# 资源副本，不适合随 Apache-2.0 仓库分发；产物截图见 docs/screenshots/。
+# 注意：design/ 现为设计资料唯一副本（01_brief / 03_design_system / 04_component_specs /
+# 05_page_specs / 06_prototype_redraw / 07_app_icon），不是可清理的旧副本。
 /design/
 
 # 六环闭环运行态：状态机与证据不入库（模板 loop/state.example.json 入库）
