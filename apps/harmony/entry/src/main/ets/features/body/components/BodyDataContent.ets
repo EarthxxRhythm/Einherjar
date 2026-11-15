@@ -22,6 +22,9 @@ import { WeightRecord, BodyTrend, BodyMeasurement, MEASUREMENT_UNSET } from '../
 import { WeekStart } from '../../../common/utils/WeekUtils'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import { SegmentedPill, SegmentedPillItem, createSegmentedPillItem } from '../../../components/SegmentedPill'
+import { BodyWeightPanel, BodyWeightSummaryCard } from './BodyWeightPanel'
+import { BodyMeasurePanel } from './BodyMeasurePanel'
+import { BodyProfilePanel } from './BodyProfilePanel'
 
 /** 页签项表（模块级常量：组件按 items 逐项测宽，build 内新建数组会让测量失效）。 */
 const SHEET_TAB_ITEMS: SegmentedPillItem[] = [
@@ -662,60 +665,6 @@ export struct BodyDataContent {
     return '每次记录都会被纳入体重趋势'
   }
 
-  @Builder
-  private measureField(label: string, value: string, unit: string, onChange: (value: string) => void) {
-    Row() {
-      Text(label)
-        .fontFamily('Noto Sans SC')
-        .fontSize(13)
-        .fontColor(PrototypeTokens.WHITE_A70)
-      Blank()
-      TextInput({ text: value, placeholder: '—' })
-        .type(InputType.NUMBER_DECIMAL)
-        .fontFamily('Inter')
-        .fontSize(15)
-        .fontColor(PrototypeTokens.TEXT_HI)
-        .placeholderColor(PrototypeTokens.WHITE_A32)
-        .backgroundColor(Color.Transparent)
-        .borderRadius(0)
-        .width(96)
-        .padding(0)
-        .textAlign(TextAlign.End)
-        .onChange((next: string) => {
-          onChange(next)
-        })
-      Text(unit)
-        .fontFamily('Inter')
-        .fontSize(12)
-        .fontColor(PrototypeTokens.WHITE_A62)
-        .width(24)
-        .textAlign(TextAlign.End)
-    }
-    .width('100%')
-    .height(48)
-    .padding({ left: 14, right: 14 })
-    .backgroundColor(PrototypeTokens.WHITE_A06)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-    .borderRadius(14)
-  }
-
-  @Builder
-  private genderButton(label: string, value: Gender) {
-    Button(label)
-      .height(30)
-      .padding({ left: 16, right: 16 })
-      .fontFamily('Noto Sans SC')
-      .fontSize(13)
-      .fontWeight(FontWeight.Medium)
-      .fontColor(this.genderSelect === value ? PrototypeTokens.TEXT_ON_ACCENT : PrototypeTokens.WHITE_A70)
-      .backgroundColor(this.genderSelect === value ? PrototypeTokens.ACCENT : PrototypeTokens.WHITE_A06)
-      .border({ width: 1, color: this.genderSelect === value ? PrototypeTokens.ACCENT : PrototypeTokens.WHITE_A08 })
-      .borderRadius(10)
-      .onClick(() => {
-        this.genderSelect = value
-      })
-  }
-
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
       Column()
@@ -782,7 +731,13 @@ export struct BodyDataContent {
 
         Scroll() {
           Column({ space: 14 }) {
-            this.weightSummaryCard()
+            BodyWeightSummaryCard({
+              hasWeight: this.hasWeight,
+              currentWeightKg: this.currentWeightKg,
+              displayUnit: this.displayUnit,
+              weekDeltaText: this.deltaText(this.weekSeries.deltaKg),
+              hasWeekDelta: this.hasWeight && this.weekSeries.prefix.length > 0
+            })
             this.compositionCard()
             this.trendCard()
             this.measurementsCard()
@@ -882,122 +837,31 @@ export struct BodyDataContent {
             .margin({ top: 16 })
 
             if (this.sheetTab === 'weight') {
-              Row({ space: 8 }) {
-                TextInput({ text: this.weightInput, placeholder: '—' })
-                  .type(InputType.NUMBER_DECIMAL)
-                  .fontFamily('Inter')
-                  .fontSize(40)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(PrototypeTokens.TEXT_HI)
-                  .placeholderColor(PrototypeTokens.WHITE_A32)
-                  .backgroundColor(this.sheetHint.length > 0 ? ColorTokens.FIELD_ERROR_FILL : PrototypeTokens.WHITE_A06)
-                  .border({ width: 1, color: this.sheetHint.length > 0 ? ColorTokens.FIELD_ERROR_BORDER : PrototypeTokens.WHITE_A08 })
-                  .borderRadius(18)
-                  .width(140)
-                  .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-                  .textAlign(TextAlign.Center)
-                  .translate({ x: this.shakeOffset })
-                  .onChange((value: string) => {
-                    this.weightInput = value
-                    if (this.sheetHint.length > 0) {
-                      this.sheetHint = ''
-                    }
-                  })
-                Text(weightUnitLabel(this.displayUnit))
-                  .fontFamily('Inter')
-                  .fontSize(16)
-                  .fontColor(PrototypeTokens.WHITE_A62)
-              }
-              .width('100%')
-              .justifyContent(FlexAlign.Center)
-              .margin({ top: 20 })
+              BodyWeightPanel({
+                weightInput: $weightInput,
+                sheetHint: $sheetHint,
+                shakeOffset: $shakeOffset,
+                displayUnit: this.displayUnit
+              })
             } else if (this.sheetTab === 'measure') {
-              Column({ space: 10 }) {
-                this.measureField('胸围', this.chestInput, 'cm', (value: string) => {
-                  this.chestInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('腰围', this.waistInput, 'cm', (value: string) => {
-                  this.waistInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('臀围', this.hipInput, 'cm', (value: string) => {
-                  this.hipInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('臂围', this.armInput, 'cm', (value: string) => {
-                  this.armInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('大腿围', this.thighInput, 'cm', (value: string) => {
-                  this.thighInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('体脂率', this.fatInput, '%', (value: string) => {
-                  this.fatInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('骨骼肌', this.muscleInput, 'kg', (value: string) => {
-                  this.muscleInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('身体水分', this.waterInput, '%', (value: string) => {
-                  this.waterInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-              }
-              .width('100%')
-              .margin({ top: 18 })
+              BodyMeasurePanel({
+                chestInput: $chestInput,
+                waistInput: $waistInput,
+                hipInput: $hipInput,
+                armInput: $armInput,
+                thighInput: $thighInput,
+                fatInput: $fatInput,
+                muscleInput: $muscleInput,
+                waterInput: $waterInput,
+                sheetHint: $sheetHint
+              })
             } else {
-              Column({ space: 10 }) {
-                this.measureField('身高', this.heightInput, 'cm', (value: string) => {
-                  this.heightInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                this.measureField('出生年份', this.birthYearInput, '', (value: string) => {
-                  this.birthYearInput = value
-                  if (this.sheetHint.length > 0) {
-                    this.sheetHint = ''
-                  }
-                })
-                Row() {
-                  Text('性别')
-                    .fontFamily('Noto Sans SC')
-                    .fontSize(13)
-                    .fontColor(PrototypeTokens.WHITE_A70)
-                  Blank()
-                  Row({ space: 8 }) {
-                    this.genderButton('男', 'male')
-                    this.genderButton('女', 'female')
-                  }
-                }
-                .width('100%')
-                .height(48)
-                .padding({ left: 14, right: 14 })
-                .backgroundColor(PrototypeTokens.WHITE_A06)
-                .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-                .borderRadius(14)
-              }
-              .width('100%')
-              .margin({ top: 18 })
+              BodyProfilePanel({
+                heightInput: $heightInput,
+                birthYearInput: $birthYearInput,
+                genderSelect: $genderSelect,
+                sheetHint: $sheetHint
+              })
             }
 
             Text(this.sheetHint)
@@ -1062,103 +926,6 @@ export struct BodyDataContent {
     .width('100%')
     .height('100%')
     .backgroundColor(PrototypeTokens.BG_INK)
-  }
-
-  @Builder
-  private weightSummaryCard() {
-    Column() {
-      Row() {
-        Text('当前体重')
-          .fontFamily('Noto Sans SC')
-          .fontSize(12)
-          .fontColor(PrototypeTokens.WHITE_A62)
-        Text('今日 · 更新于 07:40')
-          .fontFamily('Inter')
-          .fontSize(11)
-          .fontColor(PrototypeTokens.WHITE_A54)
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.SpaceBetween)
-
-      Row({ space: 7 }) {
-        Text(this.hasWeight ? formatWeight(this.currentWeightKg, this.displayUnit) : '--')
-          .fontFamily('Inter')
-          .fontSize(56)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.TEXT_HI)
-          .letterSpacing(-1.1)
-          .margin({ top: 10 })
-        if (this.hasWeight) {
-          Text(weightUnitLabel(this.displayUnit))
-            .fontFamily('Inter')
-            .fontSize(16)
-            .fontColor(PrototypeTokens.WHITE_A62)
-            .margin({ top: 10 })
-        }
-      }
-      .width('100%')
-
-      if (this.hasWeight && this.weekSeries.prefix.length > 0) {
-        Row({ space: 5 }) {
-          Image($rawfile('pencil-body-arrow-down.svg'))
-            .width(15)
-            .height(15)
-          Text('较上周 ' + this.deltaText(this.weekSeries.deltaKg))
-            .fontFamily('Noto Sans SC')
-            .fontSize(12)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(PrototypeTokens.ACCENT)
-        }
-        .padding({ left: 11, right: 11, top: 5, bottom: 5 })
-        .backgroundColor(PrototypeTokens.ACCENT_A10)
-        .borderRadius(999)
-        .margin({ top: 12 })
-      }
-
-      Row()
-        .width('100%')
-        .height(1)
-        .backgroundColor(PrototypeTokens.WHITE_A06)
-        .margin({ top: 16 })
-
-      Row() {
-        Text('增肌目标 ' + formatWeight(74.0, this.displayUnit) + ' ' + weightUnitLabel(this.displayUnit))
-          .fontFamily('Noto Sans SC')
-          .fontSize(12)
-          .fontColor(PrototypeTokens.WHITE_A62)
-        Text('还差 ' + formatWeight(1.5, this.displayUnit) + ' ' + weightUnitLabel(this.displayUnit))
-          .fontFamily('Inter')
-          .fontSize(12)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(PrototypeTokens.TEXT_HI)
-      }
-      .width('100%')
-      .justifyContent(FlexAlign.SpaceBetween)
-      .margin({ top: 15 })
-
-      Stack({ alignContent: Alignment.Start }) {
-        Row()
-          .width('100%')
-          .height(7)
-          .backgroundColor(PrototypeTokens.WHITE_A08)
-          .borderRadius(999)
-        Row()
-          .width('98%')
-          .height(7)
-          .backgroundColor(PrototypeTokens.ACCENT)
-          .borderRadius(999)
-          .animation({ duration: MotionTokens.DURATION_PROGRESS, curve: MotionTokens.EASE_PANEL })
-      }
-      .width('100%')
-      .height(7)
-      .margin({ top: 10 })
-    }
-    .width('100%')
-    .padding(18)
-    .backgroundColor(PrototypeTokens.ACCENT_A06)
-    .border({ width: 1, color: PrototypeTokens.ACCENT_A22 })
-    .borderRadius(26)
-    .shadow({ radius: 40, color: PrototypeTokens.BLACK_A22, offsetX: 0, offsetY: 20 })
   }
 
   @Builder
