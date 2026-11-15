@@ -10,6 +10,9 @@
  *  - ProfileExtrasService：地区、拍一拍、个性签名、常用健身房（仅本机，不进云快照信封）。
  *
  * 头像图片经系统图库选择器选取（免相册权限）、压缩后写入应用沙箱；未选图时回落「昵称首字 + 色键」。
+ *
+ * 结构分层：四个表单区块各自成组件，落在同目录的 profiledit/ 下（基本资料 / 身体档案 / 头像 / 偏好），
+ * 本文件只保留 @State 持有、加载与保存（保存时组装整包）、面板与校验、页面壳与滚动容器。
  */
 import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
@@ -25,27 +28,15 @@ import ProfileExtrasService, { ProfileExtras } from '../../../common/services/Pr
 import AvatarImageService, { AvatarPickResult } from '../../../common/services/AvatarImageService'
 import SessionManager, { SessionSnapshot } from '../../../common/services/SessionManager'
 import CloudSyncService from '../../../shared/services/CloudSyncService'
-import { AVATAR_KEYS, avatarTintOf, avatarInitialOf } from './AvatarTint'
+import { Field, ProfileBasicSection } from './profiledit/ProfileBasicSection'
+import { ProfileBodySection } from './profiledit/ProfileBodySection'
+import { ProfilePrefSection } from './profiledit/ProfilePrefSection'
+import { ProfileAvatarPicker } from './profiledit/ProfileAvatarSection'
 
 /** 昵称最大长度（与安卓 ProfileEditViewModel.NICKNAME_MAX 一致）。 */
 const NAME_MAX: number = 20
 
-/** 行标识（点击分发用）。 */
-class Field {
-  static readonly AVATAR: string = 'avatar'
-  static readonly NAME: string = 'name'
-  static readonly GENDER: string = 'gender'
-  static readonly REGION: string = 'region'
-  static readonly PHONE: string = 'phone'
-  static readonly ACCOUNT: string = 'account'
-  static readonly TICKLE: string = 'tickle'
-  static readonly WHATS_UP: string = 'whatsUp'
-  static readonly WEIGHT_UNIT: string = 'weightUnit'
-  static readonly GYM: string = 'gym'
-  static readonly HEIGHT: string = 'height'
-  static readonly BIRTH_YEAR: string = 'birthYear'
-  static readonly EXPERIENCE: string = 'experience'
-}
+/** 行标识 Field 见 profiledit/ProfileBasicSection（各区块与页面共用同一份，避免双写漂移）。 */
 
 /** 底部面板形态。 */
 class SheetMode {
@@ -583,10 +574,36 @@ export struct ProfileEditContent {
         this.buildHeader()
         Scroll() {
           Column({ space: 12 }) {
-            this.buildIdentitySection()
-            this.buildCardSection()
-            this.buildPreferenceSection()
-            this.buildBodySection()
+            ProfileBasicSection({
+              nickname: this.nickname.trim(),
+              genderLabel: this.genderLabel(),
+              region: this.region,
+              phoneText: this.maskedPhone(),
+              accountId: this.accountIdLabel(),
+              tickle: this.tickle,
+              whatsUp: this.whatsUp,
+              avatarKey: this.avatarKey,
+              avatarImagePath: this.avatarImagePath,
+              initial: this.displayName(),
+              onRowClick: (field: string): void => {
+                this.onRowClick(field)
+              }
+            })
+            ProfilePrefSection({
+              weightUnitLabel: this.weightUnitLabel(),
+              gymAddress: this.gymAddress,
+              onRowClick: (field: string): void => {
+                this.onRowClick(field)
+              }
+            })
+            ProfileBodySection({
+              heightText: this.heightText,
+              birthYearText: this.birthYearText,
+              experienceLabel: this.experienceLabel(),
+              onRowClick: (field: string): void => {
+                this.onRowClick(field)
+              }
+            })
             this.buildSaveButton()
             Text('个人信息仅用于本机展示；昵称、头像、身体档案与训练经验会随云快照同步到同一账号。')
               .fontFamily('Noto Sans SC')
@@ -663,207 +680,6 @@ export struct ProfileEditContent {
     .width('100%')
     .padding({ top: Math.max(52 - this.topInsetVp, 0), bottom: 10, left: 12, right: 12 })
     .alignItems(VerticalAlign.Center)
-  }
-
-  @Builder
-  private buildSectionTitle(title: string) {
-    Text(title)
-      .fontFamily('Noto Sans SC')
-      .fontSize(12)
-      .fontWeight(FontWeight.Bold)
-      .fontColor(PrototypeTokens.WHITE_A54)
-      .width('100%')
-      .padding({ left: 18, bottom: 8 })
-  }
-
-  /** 通用行：左标签 + 右值（空值显示占位）+ chevron；行间用 WHITE_A06 顶边分隔。 */
-  @Builder
-  private buildRow(field: string, label: string, value: string, placeholder: string, first: boolean) {
-    Row() {
-      Text(label)
-        .fontFamily('Noto Sans SC')
-        .fontSize(14)
-        .fontColor(PrototypeTokens.WHITE_A82)
-        .layoutWeight(1)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-      if (value.length > 0) {
-        Text(value)
-          .fontFamily('Noto Sans SC')
-          .fontSize(13.5)
-          .fontColor(PrototypeTokens.WHITE_A65)
-          .maxLines(1)
-          .textAlign(TextAlign.End)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: 200 })
-          .margin({ left: 12 })
-      } else {
-        Text(placeholder)
-          .fontFamily('Noto Sans SC')
-          .fontSize(13.5)
-          .fontColor(PrototypeTokens.WHITE_A32)
-          .maxLines(1)
-          .margin({ left: 12 })
-      }
-
-      Text('›')
-        .fontFamily('Noto Sans SC')
-        .fontSize(16)
-        .fontColor(PrototypeTokens.WHITE_A32)
-        .margin({ left: 8 })
-    }
-    .width('100%')
-    .padding({ top: 14, bottom: 14, left: 2, right: 2 })
-    .backgroundColor(this.pressedField === field ? PrototypeTokens.WHITE_A05 : PrototypeTokens.WHITE_A00)
-    .border({ width: { top: first ? 0 : 1 }, color: PrototypeTokens.WHITE_A06 })
-    .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) {
-        this.pressedField = field
-      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.pressedField = ''
-      }
-    })
-    .onClick(() => {
-      this.pressedField = ''
-      this.onRowClick(field)
-    })
-  }
-
-  /** 头像行：右侧圆形缩略图（与个人页头像同口径：圆 + 色键 + 首字）。 */
-  @Builder
-  private buildAvatarRow() {
-    Row() {
-      Text('头像')
-        .fontFamily('Noto Sans SC')
-        .fontSize(14)
-        .fontColor(PrototypeTokens.WHITE_A82)
-        .layoutWeight(1)
-
-      this.buildAvatarBadge(56, 28)
-
-      Text('›')
-        .fontFamily('Noto Sans SC')
-        .fontSize(16)
-        .fontColor(PrototypeTokens.WHITE_A32)
-        .margin({ left: 8 })
-    }
-    .width('100%')
-    .padding({ top: 12, bottom: 12, left: 2, right: 2 })
-    .backgroundColor(this.pressedField === Field.AVATAR ? PrototypeTokens.WHITE_A05 : PrototypeTokens.WHITE_A00)
-    .border({ width: { bottom: 1 }, color: PrototypeTokens.WHITE_A06 })
-    .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) {
-        this.pressedField = Field.AVATAR
-      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.pressedField = ''
-      }
-    })
-    .onClick(() => {
-      this.pressedField = ''
-      this.onRowClick(Field.AVATAR)
-    })
-  }
-
-  /** 头像缩略图：有图显示图，无图回落色键 + 首字。 */
-  @Builder
-  private buildAvatarBadge(size: number, radius: number) {
-    Stack() {
-      if (this.avatarImagePath.length > 0) {
-        Image(this.avatarImagePath)
-          .width(size)
-          .height(size)
-          .borderRadius(radius)
-          .objectFit(ImageFit.Cover)
-      } else {
-        Column()
-          .width(size)
-          .height(size)
-          .borderRadius(radius)
-          .backgroundColor(avatarTintOf(this.avatarKey).fill)
-          .border({ width: 1, color: avatarTintOf(this.avatarKey).border })
-        Text(avatarInitialOf(this.displayName()))
-          .fontFamily('Inter')
-          .fontSize(Math.round(size * 0.42))
-          .fontWeight(FontWeight.Bold)
-          .fontColor(avatarTintOf(this.avatarKey).text)
-      }
-    }
-    .width(size)
-    .height(size)
-  }
-
-  @Builder
-  private buildIdentitySection() {
-    Column() {
-      this.buildSectionTitle('个人资料')
-      Column() {
-        this.buildAvatarRow()
-        this.buildRow(Field.NAME, '名字', this.nickname.trim(), '未设置', false)
-        this.buildRow(Field.GENDER, '性别', this.genderLabel(), '未设置', false)
-        this.buildRow(Field.REGION, '地区', this.region, '未设置', false)
-        this.buildRow(Field.PHONE, '手机号', this.maskedPhone(), '未绑定', false)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16 })
-      .backgroundColor(PrototypeTokens.WHITE_A03)
-      .borderRadius(22)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    }
-    .width('100%')
-  }
-
-  @Builder
-  private buildCardSection() {
-    Column() {
-      this.buildSectionTitle('名片')
-      Column() {
-        this.buildRow(Field.ACCOUNT, '档案号', this.accountIdLabel(), '未生成', true)
-          this.buildRow(Field.TICKLE, '拍一拍', this.tickle, '未设置', false)
-        this.buildRow(Field.WHATS_UP, '个性签名', this.whatsUp, '未设置', false)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16 })
-      .backgroundColor(PrototypeTokens.WHITE_A03)
-      .borderRadius(22)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    }
-    .width('100%')
-  }
-
-  @Builder
-  private buildPreferenceSection() {
-    Column() {
-      this.buildSectionTitle('偏好')
-      Column() {
-        this.buildRow(Field.WEIGHT_UNIT, '体重单位', this.weightUnitLabel(), '千克（kg）', true)
-        this.buildRow(Field.GYM, '常用健身房', this.gymAddress, '未设置', false)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16 })
-      .backgroundColor(PrototypeTokens.WHITE_A03)
-      .borderRadius(22)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    }
-    .width('100%')
-  }
-
-  @Builder
-  private buildBodySection() {
-    Column() {
-      this.buildSectionTitle('身体档案')
-      Column() {
-        this.buildRow(Field.HEIGHT, '身高', this.heightText.length > 0 ? this.heightText + ' cm' : '', '未填写', true)
-        this.buildRow(Field.BIRTH_YEAR, '出生年份', this.birthYearText, '未填写', false)
-        this.buildRow(Field.EXPERIENCE, '训练经验', this.experienceLabel(), '未填写', false)
-      }
-      .width('100%')
-      .padding({ left: 16, right: 16 })
-      .backgroundColor(PrototypeTokens.WHITE_A03)
-      .borderRadius(22)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    }
-    .width('100%')
   }
 
   @Builder
@@ -1053,65 +869,21 @@ export struct ProfileEditContent {
       .width('100%')
       .padding({ left: 12, right: 12, top: 4 })
     } else if (this.sheetMode === SheetMode.AVATAR) {
-      Column({ space: 16 }) {
-        this.buildAvatarBadge(88, 44)
-
-        Row({ space: 10 }) {
-          ForEach(AVATAR_KEYS, (key: string) => {
-            Column() {
-              Column()
-                .width(26)
-                .height(26)
-                .borderRadius(13)
-                .backgroundColor(avatarTintOf(key).fill)
-                .border({
-                  width: this.avatarKey === key ? 2 : 1,
-                  color: this.avatarKey === key ? avatarTintOf(key).text : avatarTintOf(key).border
-                })
-            }
-            .width(38)
-            .height(38)
-            .justifyContent(FlexAlign.Center)
-            .alignItems(HorizontalAlign.Center)
-            .onClick(() => {
-              this.selectAvatarKey(key)
-            })
-          }, (key: string) => 'sheet-avatar-key-' + key)
+      ProfileAvatarPicker({
+        avatarImagePath: this.avatarImagePath,
+        avatarKey: this.avatarKey,
+        picking: this.picking,
+        initial: this.displayName(),
+        onSelectKey: (key: string): void => {
+          this.selectAvatarKey(key)
+        },
+        onPick: (): void => {
+          this.pickAvatar()
+        },
+        onRemove: (): void => {
+          this.removeAvatar()
         }
-
-        Button(this.picking ? '读取中…' : '从相册选择')
-          .width('100%')
-          .height(46)
-          .fontFamily('Noto Sans SC')
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-          .backgroundColor(PrototypeTokens.ACCENT)
-          .borderRadius(14)
-          .enabled(!this.picking)
-          .opacity(this.picking ? 0.6 : 1)
-          .onClick(() => {
-            this.pickAvatar()
-          })
-
-        if (this.avatarImagePath.length > 0) {
-          Button('移除头像')
-            .width('100%')
-            .height(46)
-            .fontFamily('Noto Sans SC')
-            .fontSize(14)
-            .fontColor(PrototypeTokens.WHITE_A70)
-            .backgroundColor(PrototypeTokens.WHITE_A06)
-            .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-            .borderRadius(14)
-            .onClick(() => {
-              this.removeAvatar()
-            })
-        }
-      }
-      .width('100%')
-      .padding({ left: 20, right: 20, top: 8 })
-      .alignItems(HorizontalAlign.Center)
+      })
     } else {
       Column({ space: 16 }) {
         Text(this.sheetHint)
