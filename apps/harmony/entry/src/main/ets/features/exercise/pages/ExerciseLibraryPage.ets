@@ -11,6 +11,15 @@ import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import FavoriteExerciseService from '../../../common/services/FavoriteExerciseService'
 import ContentRepository, { ExerciseLibraryItem, ExerciseDetailViewModel } from '../../../shared/services/ContentRepository'
 import ExerciseGifCatalog from '../../../shared/services/ExerciseGifCatalog'
+import {
+  createExerciseGroupView,
+  ExerciseGroupView,
+  ExerciseItem,
+  ExerciseList,
+  makeExercise
+} from '../components/ExerciseList'
+import { ExerciseFilterBar } from '../components/ExerciseFilterBar'
+import { ExerciseSearchBox } from '../components/ExerciseSearchBox'
 import { window } from '@kit.ArkUI'
 
 // ---------------------------------------------------------------------------
@@ -55,46 +64,9 @@ class LibPalette {
   static readonly MEDIA_BG_SHEET: string = 'rgba(255,255,255,0.045)'
 }
 
-// HTML `.lib-fav:active` 按压缩放系数（MotionTokens 无 .9 档，页面级集中声明）。
-const PRESS_HEART_SCALE: number = 0.9
-
 // ---------------------------------------------------------------------------
-// 数据模型与动作库常量
+// 数据模型与动作库装配
 // ---------------------------------------------------------------------------
-interface ExerciseItem {
-  id: string
-  name: string
-  part: string
-  muscle: string
-  equipment: string
-  level: string
-  muscles: string
-  tip: string
-}
-
-function makeExercise(
-  id: string,
-  name: string,
-  part: string,
-  muscle: string,
-  equipment: string,
-  level: string,
-  muscles: string,
-  tip: string
-): ExerciseItem {
-  const item: ExerciseItem = {
-    id: id,
-    name: name,
-    part: part,
-    muscle: muscle,
-    equipment: equipment,
-    level: level,
-    muscles: muscles,
-    tip: tip
-  }
-  return item
-}
-
 /**
  * 内容库动作 → 页面 `ExerciseItem` 的映射。
  *
@@ -137,13 +109,6 @@ function loadExercisesFromContent(): ExerciseItem[] {
   return items
 }
 
-const PART_OPTIONS: string[] = ['全部', '胸部', '背部', '肩部', '手臂', '腿部', '核心']
-
-// 单行态 chip 行高（chip 约 34vp：fontSize 13 + padding 8/8 + 1vp 边框）。
-const PART_ROW_HEIGHT: number = 36
-// 收回后等待单行 List 重建完成再滚动；当帧调用时布局未落定，居中不生效。
-const PART_COLLAPSE_SETTLE_MS: number = 50
-
 /**
  * 二级肌群筛选不再用写死清单：内容库肌群只有一层部位级名（胸部/背部/腿部/肩部/手臂/核心），
  * 原型期的细分肌群表（胸大肌/背阔肌/…）与真实数据永不等值，选中任一 chip 会把列表筛成空。
@@ -173,19 +138,14 @@ export struct ExerciseLibraryPage {
   @State private ctaBusy: boolean = false
   @State private toastVisible: boolean = false
   @State private toastMessage: string = ''
-  @State private searchFocused: boolean = false
   @State private pressedBack: boolean = false
   @State private pressedFavFilter: boolean = false
-  @State private pressedCardId: string = ''
-  @State private pressedHeartId: string = ''
   @State private pressedClose: boolean = false
   @State private pressedCta: boolean = false
   @State private topInset: number = 50
   @State private bottomInset: number = 0
   @State private failedGifIds: string[] = []
   private win: window.Window | null = null
-  private partScroller: Scroller = new Scroller()
-  private partScrollTimer: number = -1
   private toastTimer: number = -1
   private ctaTimer: number = -1
 
@@ -219,10 +179,6 @@ export struct ExerciseLibraryPage {
     if (this.ctaTimer >= 0) {
       clearTimeout(this.ctaTimer)
       this.ctaTimer = -1
-    }
-    if (this.partScrollTimer >= 0) {
-      clearTimeout(this.partScrollTimer)
-      this.partScrollTimer = -1
     }
   }
 
@@ -258,10 +214,6 @@ export struct ExerciseLibraryPage {
     this.favoriteIds = FavoriteExerciseService.getFavoriteIds()
   }
 
-  private isFav(id: string): boolean {
-    return this.favoriteIds.indexOf(id) >= 0
-  }
-
   private toggleFav(id: string): void {
     FavoriteExerciseService.toggleFavorite(id)
     this.favoriteIds = FavoriteExerciseService.getFavoriteIds()
@@ -273,6 +225,7 @@ export struct ExerciseLibraryPage {
     }
   }
 
+  /** 弹层大图与列表卡共用一个失败集合（列表侧经 @Prop 读取）。 */
   private isGifFailed(id: string): boolean {
     return this.failedGifIds.indexOf(id) !== -1
   }
@@ -347,6 +300,16 @@ export struct ExerciseLibraryPage {
     return result
   }
 
+  /** 把「分组顺序 + 逐组动作」装配成列表组件要的视图结构（list 只画不筛）。 */
+  private exerciseGroups(): ExerciseGroupView[] {
+    const equipments: string[] = this.equipmentGroups()
+    const result: ExerciseGroupView[] = []
+    for (let index = 0; index < equipments.length; index++) {
+      result.push(createExerciseGroupView(equipments[index], this.groupItems(equipments[index])))
+    }
+    return result
+  }
+
   private muscleOptions(): string[] {
     const result: string[] = ['全部肌群']
     // 从已装配动作按所选部位派生候选（与 Android 端 muscleChipsFrom 同口径）：
@@ -363,33 +326,18 @@ export struct ExerciseLibraryPage {
     return result
   }
 
+  /**
+   * 选中部位：重置肌群、收回网格。回到单行后的滚动居中由 ExerciseFilterBar 内部负责
+   * （Scroller 与计时器随它搬迁），本页只持有筛选条件。
+   */
   private selectPart(part: string, index: number): void {
     this.selectedPart = part
     this.selectedMuscle = '全部肌群'
-    this.collapseToPart(part, index)
+    this.partExpanded = false
   }
 
   private togglePartExpanded(): void {
     this.partExpanded = !this.partExpanded
-  }
-
-  private collapseToPart(part: string, index: number): void {
-    if (this.partScrollTimer >= 0) {
-      clearTimeout(this.partScrollTimer)
-      this.partScrollTimer = -1
-    }
-    this.selectedPart = part
-    this.partExpanded = false
-    // 收回后等单行 List 重建完成；本帧调用时布局未落定，居中不生效。
-    this.partScrollTimer = setTimeout(() => {
-      this.partScrollTimer = -1
-      // 收回会销毁网格、重建单行 List；Scroller 重新绑定前调用可能抛错，不得影响主流程。
-      try {
-        this.partScroller.scrollToIndex(index, true, ScrollAlign.CENTER)
-      } catch (e) {
-        // 居中失败不阻塞收回；下次选中会再次尝试。
-      }
-    }, PART_COLLAPSE_SETTLE_MS)
   }
 
   private selectMuscle(muscle: string): void {
@@ -504,21 +452,43 @@ export struct ExerciseLibraryPage {
 
         Scroll() {
           Column({ space: 14 }) {
-            this.buildSearch()
+            ExerciseSearchBox({ query: $query })
 
-            this.buildPartChips()
+            ExerciseFilterBar({
+              selectedPart: this.selectedPart,
+              selectedMuscle: this.selectedMuscle,
+              partExpanded: this.partExpanded,
+              muscleOptions: this.muscleOptions(),
+              onSelectPart: (part: string, index: number) => {
+                this.selectPart(part, index)
+              },
+              onToggleExpanded: () => {
+                this.togglePartExpanded()
+              },
+              onSelectMuscle: (muscle: string) => {
+                this.selectMuscle(muscle)
+              }
+            })
 
-            if (this.selectedPart !== '全部' && this.muscleOptions().length > 1) {
-              this.buildMuscleChips()
-            }
-
-            ForEach(this.equipmentGroups(), (equipment: string) => {
-              this.buildGroupSection(equipment)
-            }, (equipment: string) => equipment)
-
-            if (this.filteredExercises().length === 0) {
-              this.buildEmptyState()
-            }
+            ExerciseList({
+              groups: this.exerciseGroups(),
+              empty: this.filteredExercises().length === 0,
+              favoriteIds: this.favoriteIds,
+              failedGifIds: this.failedGifIds,
+              sheetVisible: this.sheetVisible,
+              selectedId: this.selectedId,
+              emptyTitle: this.emptyTitle(),
+              emptyHint: this.emptyHint(),
+              onOpenSheet: (id: string) => {
+                this.openSheet(id)
+              },
+              onToggleFav: (id: string) => {
+                this.toggleFav(id)
+              },
+              onGifFailed: (id: string) => {
+                this.markGifFailed(id)
+              }
+            })
 
             Text('动作数据为演示内容；点击卡片查看动作要点，点右上角心形可收藏。')
               .width('100%')
@@ -671,373 +641,7 @@ export struct ExerciseLibraryPage {
     .padding({ top: this.topInset, left: 16, right: 16, bottom: 12 })
   }
 
-  @Builder
-  private buildSearch() {
-    Row({ space: 9 }) {
-      SymbolGlyph($r('sys.symbol.magnifyingglass'))
-        .fontSize(17)
-        .fontColor([LibPalette.WHITE_40])
-
-      TextInput({ text: this.query, placeholder: '搜索动作、肌群或器械' })
-        .layoutWeight(1)
-        .height(44)
-        .fontSize(14)
-        .fontColor(LibPalette.TEXT_HI)
-        .placeholderColor(LibPalette.WHITE_40)
-        .placeholderFont({ size: 14 })
-        .caretColor(LibPalette.ACCENT)
-        .backgroundColor(Color.Transparent)
-        .padding({ left: 0, right: 0 })
-        .onChange((value: string) => {
-          this.query = value
-        })
-        .onFocus(() => {
-          this.searchFocused = true
-        })
-        .onBlur(() => {
-          this.searchFocused = false
-        })
-    }
-    .width('100%')
-    .height(44)
-    .padding({ left: 14, right: 14 })
-    .backgroundColor(this.searchFocused ? 'rgba(255,255,255,0.055)' : LibPalette.CHIP_BG)
-    .borderRadius(14)
-    .border({ width: 1, color: this.searchFocused ? LibPalette.ACCENT : LibPalette.CHIP_BORDER })
-    .outline({ width: this.searchFocused ? 3 : 0, color: LibPalette.FOCUS_GLOW })
-    .animation({ duration: MotionTokens.DURATION_COLOR_FAST, curve: MotionTokens.EASE_MOTION })
-  }
-
-  @Builder
-  private buildChip(label: string, active: boolean) {
-    Text(label)
-      .fontSize(13)
-      .fontWeight(active ? 600 : 500)
-      .fontColor(active ? LibPalette.ACCENT : LibPalette.WHITE_70)
-      .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-      .backgroundColor(active ? LibPalette.CHIP_ACTIVE_BG : LibPalette.CHIP_BG)
-      .borderRadius(999)
-      .border({ width: 1, color: active ? LibPalette.CHIP_ACTIVE_BORDER : LibPalette.CHIP_BORDER })
-      .animation({ duration: MotionTokens.DURATION_COLOR_FAST, curve: MotionTokens.EASE_MOTION })
-  }
-
-  @Builder
-  private buildSmallChip(label: string, active: boolean) {
-    Text(label)
-      .fontSize(12)
-      .fontWeight(active ? 600 : 500)
-      .fontColor(active ? LibPalette.ACCENT : LibPalette.WHITE_70)
-      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .backgroundColor(active ? LibPalette.CHIP_ACTIVE_BG : LibPalette.CHIP_BG)
-      .borderRadius(999)
-      .border({ width: 1, color: active ? LibPalette.CHIP_ACTIVE_BORDER : LibPalette.CHIP_BORDER })
-      .animation({ duration: MotionTokens.DURATION_COLOR_FAST, curve: MotionTokens.EASE_MOTION })
-  }
-
-  @Builder
-  private buildPartChips() {
-    if (this.partExpanded) {
-      this.buildPartGrid()
-    } else {
-      this.buildPartRow()
-    }
-  }
-
-  @Builder
-  private buildPartRow() {
-    Row() {
-      List({ scroller: this.partScroller }) {
-        ForEach(PART_OPTIONS, (part: string, index: number) => {
-          ListItem() {
-            this.buildChip(part, this.selectedPart === part)
-          }
-          .onClick(() => {
-            this.selectPart(part, index)
-          })
-        }, (part: string) => part)
-      }
-      .listDirection(Axis.Horizontal)
-      .scrollBar(BarState.Off)
-      .height(PART_ROW_HEIGHT)
-      .layoutWeight(1)
-
-      this.buildExpandKey(false)
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Center)
-  }
-
-  @Builder
-  private buildExpandKey(up: boolean) {
-    Column() {
-      SymbolGlyph(up ? $r('sys.symbol.chevron_up') : $r('sys.symbol.chevron_down'))
-        .fontSize(14)
-        .fontColor([LibPalette.ACCENT])
-    }
-    .width(32)
-    .height(PART_ROW_HEIGHT)
-    .justifyContent(FlexAlign.Center)
-    .borderRadius(999)
-    .backgroundColor(LibPalette.CHIP_ACTIVE_BG)
-    .border({ width: 1, color: LibPalette.CHIP_ACTIVE_BORDER })
-    .key('lib-part-expand-key')
-    .focusable(true)
-    .onClick(() => {
-      this.togglePartExpanded()
-    })
-  }
-
-  @Builder
-  private buildPartGrid() {
-    Column() {
-      Flex({ wrap: FlexWrap.Wrap }) {
-        ForEach(PART_OPTIONS, (part: string, index: number) => {
-          Column() {
-            this.buildChip(part, this.selectedPart === part)
-          }
-          .margin({ right: 8, bottom: 8 })
-          .key('lib-part-grid-' + index)
-          .onClick(() => {
-            this.selectPart(part, index)
-          })
-        }, (part: string) => part)
-      }
-      .width('100%')
-
-      Row() {
-        Text('收起')
-          .fontSize(12)
-          .fontColor(LibPalette.WHITE_62)
-        SymbolGlyph($r('sys.symbol.chevron_up'))
-          .fontSize(13)
-          .fontColor([LibPalette.WHITE_62])
-          .margin({ left: 4 })
-      }
-      .alignItems(VerticalAlign.Center)
-      .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-      .borderRadius(999)
-      .backgroundColor(LibPalette.CHIP_BG)
-      .border({ width: 1, color: LibPalette.CHIP_BORDER })
-      .key('lib-part-collapse-key')
-      .focusable(true)
-      .onClick(() => {
-        this.togglePartExpanded()
-      })
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  private buildMuscleChips() {
-    Scroll() {
-      Row({ space: 8 }) {
-        ForEach(this.muscleOptions(), (muscle: string) => {
-          Column() {
-            this.buildSmallChip(muscle, this.selectedMuscle === muscle)
-          }
-          .onClick(() => {
-            this.selectMuscle(muscle)
-          })
-        }, (muscle: string) => muscle)
-      }
-    }
-    .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off)
-    .width('100%')
-    .margin({ top: -6 })
-  }
-
-  @Builder
-  private buildHeartIcon(fav: boolean, size: number) {
-    if (fav) {
-      SymbolGlyph($r('sys.symbol.heart_fill'))
-        .fontSize(size)
-        .fontColor([LibPalette.ACCENT])
-    } else {
-      SymbolGlyph($r('sys.symbol.heart'))
-        .fontSize(size)
-        .fontColor([LibPalette.WHITE_70])
-    }
-  }
-
-  @Builder
-  private buildCard(item: ExerciseItem) {
-    Column() {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        if (this.isGifFailed(item.id)) {
-          Column() {
-            Image($rawfile('pencil-lucide-dumbbell.svg'))
-              .width(MediaTokens.PLACEHOLDER_ICON)
-              .height(MediaTokens.PLACEHOLDER_ICON)
-              .fillColor(MediaTokens.PLACEHOLDER_ICON_COLOR)
-          }
-          .width('100%')
-          .aspectRatio(MediaTokens.ASPECT_CARD)
-          .justifyContent(FlexAlign.Center)
-          .alignItems(HorizontalAlign.Center)
-          .backgroundColor(MediaTokens.PLACEHOLDER_BG)
-        } else {
-          // 素材路径经 ExerciseGifCatalog 解析：动作库已改读内容库，item.id 是内容库 id
-          // （ex_barbell_bench_press），而素材文件名是 kebab（barbell-bench-press），
-          // 直接拼接会全部落空（实测命中 0/102）。解析器内部做 id 归一化与两套目录的分派。
-          // 圆角 / 占位 / 淡入由 ExerciseDemoImage 统一承担（实拍套圆角、线稿不加）。
-          ExerciseDemoImage({
-            source: ExerciseGifCatalog.resolveDemoSourceByExerciseId(item.id),
-            photoStyle: ExerciseGifCatalog.usesPhotoStyleByExerciseId(item.id),
-            radius: MediaTokens.RADIUS_GRID,
-            aspect: MediaTokens.ASPECT_CARD,
-            fit: ImageFit.Cover,
-            label: item.name + ' 动作演示',
-            onFailed: () => {
-              this.markGifFailed(item.id)
-            }
-          })
-        }
-
-        Column() {
-          this.buildHeartIcon(this.isFav(item.id), 16)
-        }
-        .width(30)
-        .height(30)
-        .borderRadius(15)
-        .justifyContent(FlexAlign.Center)
-        .backgroundColor(this.isFav(item.id) ? LibPalette.FAV_BG_ACTIVE : LibPalette.FAV_BG)
-        .border({ width: 1, color: LibPalette.FAV_BORDER })
-        .margin({ top: 8, right: 8 })
-        .onTouch((event: TouchEvent) => {
-          if (event.type === TouchType.Down) {
-            this.pressedHeartId = item.id
-          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-            this.pressedHeartId = ''
-          }
-        })
-        .scale({
-          x: this.pressedHeartId === item.id ? PRESS_HEART_SCALE : 1,
-          y: this.pressedHeartId === item.id ? PRESS_HEART_SCALE : 1
-        })
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-        .onClick(() => {
-          this.toggleFav(item.id)
-        })
-      }
-      .width('100%')
-
-      Column() {
-        Text(item.name)
-          .width('100%')
-          .fontSize(12)
-          .fontWeight(600)
-          .fontColor(LibPalette.TEXT_HI)
-          .lineHeight(15)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-      .width('100%')
-      .padding({ left: 8, right: 8, top: 8, bottom: 9 })
-      .alignItems(HorizontalAlign.Start)
-    }
-    .width('100%')
-    .borderRadius(this.sheetVisible && this.selectedId === item.id ? 0 : 14)
-    .backgroundColor(LibPalette.CARD_BG)
-    .border({ width: 1, color: LibPalette.STROKE })
-    .clip(true)
-    .key('lib-card-' + item.id)
-    .focusable(true)
-    .geometryTransition('lib-card-' + item.id)
-    .onTouch((event: TouchEvent) => {
-      if (event.type === TouchType.Down) {
-        this.pressedCardId = item.id
-      } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-        this.pressedCardId = ''
-      }
-    })
-    .scale({
-      x: this.pressedCardId === item.id ? MotionTokens.PRESS_PRIMARY : 1,
-      y: this.pressedCardId === item.id ? MotionTokens.PRESS_PRIMARY : 1
-    })
-    .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-    .onClick(() => {
-      this.openSheet(item.id)
-    })
-  }
-
-  @Builder
-  private buildGroupSection(equipment: string) {
-    Column({ space: 10 }) {
-      Row() {
-        Text(equipment)
-          .fontSize(14)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(LibPalette.TEXT_HI)
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Bottom)
-
-      Grid() {
-        ForEach(this.groupItems(equipment), (item: ExerciseItem) => {
-          GridItem() {
-            this.buildCard(item)
-          }
-        }, (item: ExerciseItem) => item.id)
-      }
-      .columnsTemplate('1fr 1fr 1fr')
-      .columnsGap(10)
-      .rowsGap(10)
-      .width('100%')
-    }
-    .width('100%')
-  }
-
-  @Builder
-  private buildEmptyState() {
-    Column({ space: 6 }) {
-      Column() {
-        Column({ space: 2 }) {
-          Row({ space: 2 }) {
-            Rect({ width: 7, height: 7, radius: 2 })
-              .fillOpacity(0)
-              .stroke(LibPalette.WHITE_40)
-              .strokeWidth(1.6)
-            Rect({ width: 7, height: 7, radius: 2 })
-              .fillOpacity(0)
-              .stroke(LibPalette.WHITE_40)
-              .strokeWidth(1.6)
-          }
-          Row({ space: 2 }) {
-            Rect({ width: 7, height: 7, radius: 2 })
-              .fillOpacity(0)
-              .stroke(LibPalette.WHITE_40)
-              .strokeWidth(1.6)
-            Rect({ width: 7, height: 7, radius: 2 })
-              .fillOpacity(0)
-              .stroke(LibPalette.WHITE_40)
-              .strokeWidth(1.6)
-          }
-        }
-      }
-      .width(46)
-      .height(46)
-      .borderRadius(23)
-      .justifyContent(FlexAlign.Center)
-      .backgroundColor('rgba(255,255,255,0.05)')
-      .border({ width: 1, color: LibPalette.CHIP_BORDER })
-      .margin({ bottom: 6 })
-
-      Text(this.emptyTitle())
-        .fontSize(14)
-        .fontWeight(600)
-        .fontColor(LibPalette.TEXT_HI)
-
-      Text(this.emptyHint())
-        .fontSize(12)
-        .lineHeight(18)
-        .fontColor(LibPalette.WHITE_54)
-        .textAlign(TextAlign.Center)
-    }
-    .width('100%')
-    .padding({ top: 38, bottom: 34, left: 20, right: 20 })
-  }
+  // 搜索框 / 筛选栏 / 列表渲染已拆到 ../components。
 
   @Builder
   private buildSheetRow(key: string, value: string) {
