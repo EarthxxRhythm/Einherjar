@@ -10,7 +10,7 @@ import { AVATAR_KEYS, avatarTintOf, avatarInitialOf } from '../AvatarTint'
 /** 头像缩略图：有图显示图，无图回落色键 + 首字。 */
 @Component
 export struct ProfileAvatarBadge {
-  @Prop size: number = 0
+  @Prop avatarSize: number = 0
   @Prop radius: number = 0
   @Prop avatarImagePath: string = ''
   @Prop avatarKey: string = ''
@@ -20,26 +20,26 @@ export struct ProfileAvatarBadge {
     Stack() {
       if (this.avatarImagePath.length > 0) {
         Image(this.avatarImagePath)
-          .width(this.size)
-          .height(this.size)
+          .width(this.avatarSize)
+          .height(this.avatarSize)
           .borderRadius(this.radius)
           .objectFit(ImageFit.Cover)
       } else {
         Column()
-          .width(this.size)
-          .height(this.size)
+          .width(this.avatarSize)
+          .height(this.avatarSize)
           .borderRadius(this.radius)
           .backgroundColor(avatarTintOf(this.avatarKey).fill)
           .border({ width: 1, color: avatarTintOf(this.avatarKey).border })
         Text(avatarInitialOf(this.initial))
           .fontFamily('Inter')
-          .fontSize(Math.round(this.size * 0.42))
+          .fontSize(Math.round(this.avatarSize * 0.42))
           .fontWeight(FontWeight.Bold)
           .fontColor(avatarTintOf(this.avatarKey).text)
       }
     }
-    .width(this.size)
-    .height(this.size)
+    .width(this.avatarSize)
+    .height(this.avatarSize)
   }
 }
 
@@ -60,7 +60,7 @@ export struct ProfileAvatarPicker {
   build() {
     Column({ space: 16 }) {
       ProfileAvatarBadge({
-        size: 88,
+        avatarSize: 88,
         radius: 44,
         avatarImagePath: this.avatarImagePath,
         avatarKey: this.avatarKey,

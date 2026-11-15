@@ -623,9 +623,7 @@ export struct ReviewContent {
     return BALANCE_LEGEND
   }
 
-  }
 
-  }
 
   private muscleMeta(): string {
     if (this.muscleMode === 'fatigue') {
@@ -649,18 +647,11 @@ export struct ReviewContent {
     return ReviewInsightsService.createMuscleSummary(this.muscleVolume, MM_MUSCLE_LABELS)
   }
 
-  }
 
-  }
 
-  }
 
-  /** 努力程度柱区当前展示的序列：RIR 口径 = 10 − RPE（与原型一致）。无数据返回空数组。 */
-  }
 
-  }
 
-  }
 
   /** 原型样例 1RM（kg 基准字符串）→ 当前单位下的展示文本。 */
   private oneRmDisplayText(kgText: string): string {
@@ -797,23 +788,14 @@ export struct ReviewContent {
     return '请输入 ' + minLabel.toString() + '–' + maxLabel.toString() + ' ' + weightUnitLabel(this.displayUnit)
   }
 
-  }
 
-  }
 
-  }
 
-  }
 
-  }
 
-  }
 
-  }
 
-  }
 
-  }
 
   private applyOpenStatsSegment(group: string, key: string): void {
     if (group === 'muscle') {
@@ -823,6 +805,21 @@ export struct ReviewContent {
     } else {
       this.effortMode = key
     }
+  }
+
+  /**
+   * 肌群排行抽屉内容。`bindSheet` 的第二个参数要求 `CustomBuilder`（builder 函数），
+   * 不能直接传子组件实例——必须经 `@Builder` 方法包一层。
+   */
+  @Builder
+  private muscleRankingSheet() {
+    ReviewMuscleRankingSheet({
+      keys: this.muscleRankingKeys(),
+      mode: this.muscleMode,
+      levels: this.currentLevels(),
+      volume: this.muscleVolume,
+      meta: this.muscleMeta()
+    })
   }
 
   build() {
@@ -905,13 +902,7 @@ export struct ReviewContent {
     // 自绘只能盖住内容区、盖不到底栏，且手势冲突要自己调。
     // `isShow` 用单向绑定 + `onDisappear` 回写：本 SDK 的 ArkTS 编译器不认 `$` 双向语法
     // （实测报 `Cannot find name '$this'`），单向绑定同样能做到「下拉关闭后状态复位」。
-    .bindSheet(this.showMuscleSheet, ReviewMuscleRankingSheet({
-      keys: this.muscleRankingKeys(),
-      mode: this.muscleMode,
-      levels: this.currentLevels(),
-      volume: this.muscleVolume,
-      meta: this.muscleMeta()
-    }), {
+    .bindSheet(this.showMuscleSheet, this.muscleRankingSheet(), {
       detents: [SheetSize.MEDIUM, SheetSize.LARGE],
       dragBar: true,
       showClose: false,

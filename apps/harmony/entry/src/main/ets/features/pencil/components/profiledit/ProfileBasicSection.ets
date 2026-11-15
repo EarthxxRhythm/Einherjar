@@ -138,7 +138,7 @@ export struct ProfileBasicSection {
         .layoutWeight(1)
 
       ProfileAvatarBadge({
-        size: 56,
+        avatarSize: 56,
         radius: 28,
         avatarImagePath: this.avatarImagePath,
         avatarKey: this.avatarKey,
