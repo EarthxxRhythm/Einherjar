@@ -51,9 +51,8 @@ import {
  * 生产环境传 ContentRepository 反查（见 WorkoutSessionService 的注入点）；
  * 测试注入假实现即可脱离内容库单测。
  */
-export interface ExerciseIdResolver {
-  (exerciseName: string): string
-}
+// ArkTS 严格模式禁止「带调用签名的接口」（arkts-no-call-signatures），函数类型用 type 别名表达。
+export type ExerciseIdResolver = (exerciseName: string) => string
 
 /**
  * 单个旧动作组 → 新形状的扁平组。
@@ -139,9 +138,8 @@ export function migrateLegacySessions(
 // ============================================================
 
 /** exerciseId → 展示名 的解析器。生产用 ContentRepository 反查中文名，查不到返回原 id。 */
-export interface ExerciseNameResolver {
-  (exerciseId: string): string
-}
+// 同上：函数类型必须是 type 别名，不能写成 interface 调用签名。
+export type ExerciseNameResolver = (exerciseId: string) => string
 
 /** 时间戳 → 'YYYY-MM-DD'（本地时区），与旧模型 createdAt 的既有口径一致。 */
 export function formatSessionDate(timestamp: number): string {
