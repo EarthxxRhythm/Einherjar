@@ -1,0 +1,163 @@
+# FitTracker 知识库
+
+> 双端健身训练记录应用：HarmonyOS（ArkTS / ArkUI）+ Android（Kotlin / Compose）各自原生实现，
+> 共用 `contracts/` 跨端数据契约，登录后整包快照自动同步到自托管 Supabase。
+> 本文件由 `tools/build-kb-index.mjs` 生成，是给 agent 的机器入口——不要通读全部文档。
+
+## 检索顺序
+
+1. `docs/knowledge/map.md` —— 概念 → 权威真源（含状态、会漂移、失效信号）
+2. `docs/knowledge/tasks.md` —— 我要做 X → 先读什么、跑什么、哪道门禁会拦
+3. `docs/knowledge/local-only.md` —— 不入库的本机知识（会话踩坑、设计资料）
+4. `docs/spec-registry.md` —— 规范的层级与强制执行方式（L1 / L2 / L3）
+5. `docs/glossary.md` —— 术语与口径的唯一真源
+
+## docs 根级
+
+- docs/CHANGELOG.md — 更新日志
+- docs/README.md — 菲特 文档入口
+- docs/blockers.md — 菲特 Blockers
+- docs/glossary.md — 菲特 术语与口径总表
+- docs/spec-registry.md — 菲特 规范注册表
+- docs/visual-audit-2026-11-11.md — FitTracker 官网视觉审查（impeccable · 2026-11-11）
+- docs/visual-audit-2026-11.md — FitTracker 视觉审查报告（impeccable · 2026-11）
+- docs/web-parity-report.md — Web 复刻版 vs 安卓端：还原度对照报告
+- docs/产品需求文档（PRD）.md — 菲特 产品需求文档（PRD）
+
+## 知识库
+
+- docs/knowledge/README.md — 菲特 知识库
+- docs/knowledge/local-only.md — 知识库 · 本机专用知识（不入库）
+- docs/knowledge/map.md — 知识库 · 概念到真源
+- docs/knowledge/tasks.md — 知识库 · 任务到流程
+
+## 取证图（交互版，HTML）
+
+- docs/diagrams/01-architecture.html — 系统构成
+- docs/diagrams/02-cloud-sync.html — 登录与云同步
+- docs/diagrams/03-content-pipeline.html — 内容管线
+- docs/diagrams/04-quality-gates.html — 质量门禁
+- docs/diagrams/05-workout-session.html — 训练会话生命周期
+
+## 工程流程与规范
+
+- docs/process/auth-verification.md — 登录验证规范
+- docs/process/dual-platform-parity.md — 双端对等规范
+- docs/process/engineering-constraints.md — 菲特 项目约束
+- docs/process/engineering-standards.md — 菲特 工程规范细则（鸿蒙）
+- docs/process/harmonyos-default.md — HarmonyOS / ArkTS 官方开发规则摘录
+- docs/process/qq-appid-landing-checklist.md — QQ 互联审核通过后的落位清单
+- docs/process/regression-flow-status.md — Regression Flow 状态说明
+- docs/process/test-environments.md — 测试环境规范
+- docs/process/thirdparty-qualification-guide.md — 第三方登录资质申请操作手册
+
+## 云与数据
+
+- docs/cloud/cloud-setup.md — AGC 云服务配置手册（历史档案 · 2026-10-28 起）
+- docs/cloud/content-database-schema.md — 菲特 内容仓库适配与本地数据库表设计
+- docs/cloud/content-sync-foundation.md — 菲特 Phase 4 内容同步基础设计
+- docs/cloud/media-assets-granularity.md — 演示媒体资产三处口径（本地 / 仓库 / 云服务器对齐）
+- docs/cloud/supabase-sync-setup.md — Supabase 云同步配置手册（自托管后端）
+- docs/cloud/内容导入说明.md — 菲特 内容导入说明
+- docs/cloud/动作视频自建数据库方案.md — 菲特 动作/视频自建数据库方案
+- docs/cloud/外部健身数据源评估.md — 外部健身数据源评估
+
+## 构建与发布
+
+- docs/release/android-signing-and-store.md — 安卓上架准备（签名 · 备案材料 · 渠道）
+- docs/release/app-platform-form-materials.md — APP 开放平台「移动应用创建」表单填写材料
+- docs/release/beian-materials.md — 菲特 APP 备案材料（办备案时照抄）
+- docs/release/beian-website.md — 菲特官网 ICP 网站备案材料（办备案时照抄）
+- docs/release/cloud-debug-automation.md — 云调试（AGC 云真机）操作手册
+- docs/release/gongan-beian-form.md — 公安联网备案「新增 APP」表单填写材料
+- docs/release/release-build-runbook.md — 菲特 Release / Build Runbook
+- docs/release/software-copyright-form.md — 软著申请表「软件功能与特点」页 · 填写文案
+- docs/release/software-copyright-manual.md
+- docs/release/software-copyright.md — 菲特 软件著作权登记（软著）指南
+- docs/release/store-listing-screenshot-checklist.md — 菲特 应用市场截图清单（Release 包实拍）
+
+## 模块审计基线
+
+- docs/audit/module-audit/android.md — 安卓模块边界 / 重复实现 / 依赖方向 审计台账
+- docs/audit/module-audit/contracts.md — contracts 域 · 契约漂移审计台账
+- docs/audit/module-audit/harmony.md — HarmonyOS 端依赖图与越界审计台账
+- docs/audit/module-audit/server-functions.md — 模块审计 · server/supabase/functions（短信 Hook + 第三方换票）
+- docs/audit/module-audit/tools-remotion.md — tools / apps-harmony-tools / remotion · 分区边界 / 重复实现审计台账
+- docs/audit/module-audit/web-site.md — web/src 与 site · 分区边界 / 重复实现审计台账
+
+## 跨端契约
+
+- contracts/README.md — FitTracker 跨端契约
+
+## 代码就近约束（进目录改代码前必读）
+
+- apps/android/CONVENTIONS.md — 安卓端工程约束
+- apps/harmony/entry/src/main/ets/common/services/CONVENTIONS.md — common/services 目录约束
+- apps/harmony/entry/src/main/ets/components/CONVENTIONS.md — Components 目录约束
+- apps/harmony/entry/src/main/ets/features/workout/pages/CONVENTIONS.md — Workout pages 目录约束
+- apps/harmony/entry/src/main/ets/features/workout/services/CONVENTIONS.md — 训练功能服务 目录约束
+- apps/harmony/entry/src/main/ets/shared/CONVENTIONS.md — 跨功能服务 · 共享层 约束
+
+## 后端与运维
+
+- server/deploy/README.md — FitTracker 后端自托管部署手册
+
+## UI 与视觉验收
+
+- docs/ui/midscene-regression-report-template.md — FitTracker Midscene 回归报告模板
+- docs/ui/ui-acceptance-checklist.md — 菲特 UI 验收清单
+- docs/ui/ui-acceptance-record-template.md — FitTracker UI Acceptance Record
+- docs/ui/ui-design-review-packet.md — FitTracker UI Design Review Packet
+- docs/ui/ui-sample-spot-check.md — FitTracker UI Sample Spot Check
+- docs/ui/模拟器视觉回归说明.md — FitTracker 模拟器视觉回归说明
+
+## 原型还原
+
+- docs/prototype/motion-restore-workflow.md — 原型动效 1:1 还原流程（FitTracker / Open Design）
+- docs/prototype/prototype-migration-wave1-understanding.md — Wave 1 六列理解表（15 屏）
+- docs/prototype/research-native-ui-restore-tooling.md — 调研：HTML 原型 → ArkUI 1:1 还原与验收的可复用方案
+- docs/prototype/restore-divergence-workflow.md — 还原收敛的「发散探索」工作流
+
+## 架构图集
+
+- docs/architecture/fittracker-diagrams.md — 菲特 FitTracker · 系统图集（极简）
+
+## 凭据与安全
+
+- docs/security/credential-rotation-log.md — 凭据轮换记录
+- docs/security/credential-rotation.md — 凭据轮换手册
+
+## 阶段收尾（历史快照）
+
+- docs/closeout/backup-closeout.md — FitTracker Backup Closeout
+- docs/closeout/closeout-audit.md — FitTracker Closeout Audit
+- docs/closeout/mvp-closeout.md — FitTracker MVP Closeout
+- docs/closeout/phase3-roadmap.md — FitTracker Phase 3 Roadmap
+- docs/closeout/phase3.5-candidate-evaluation.md — FitTracker Phase 3.5 候选评估
+- docs/closeout/旧页面治理清单.md — 旧页面治理记录
+
+## 法务
+
+- docs/legal/README.md — 菲特（FitTracker） 合规材料（legal）
+- docs/legal/privacy-policy.md — 菲特（FitTracker） 隐私政策
+- docs/legal/user-agreement.md — 菲特（FitTracker） 用户协议
+
+## 仓库根
+
+- CONTRIBUTING.md — 贡献与协作
+- README.md — FitTracker · 菲特
+
+## 子工程 README
+
+- apps/android/app/libs/README.md — 本地第三方 SDK 目录
+- apps/harmony/tools/visual-diff/README.md — visual-diff — prototype vs. app screenshot comparator
+- site/README.md — site —— 产品官网静态站（旧版，已被 web/ 取代）
+- web/README.md — web —— 官网（React + Vite）
+
+## 门禁与自检
+
+- `cd apps/harmony && node tools/check-gates.mjs` —— 总门禁（内容构建 → 页面注册 → 空白 → 死链 → web CSS 变量 → 规范注册表 → 术语口径 → 知识库 → 双端对等 → 代码规则 → 内容 gif 回归 → ArkTS 编译）
+- `cd apps/harmony && node tools/check-gates.mjs --skip-build` —— 跳过编译段；仅限明确不含 `apps/harmony/**/*.ets` 的改动
+- `node tools/check-kb.mjs` —— 知识库自身的一致性（指针存在、状态枚举、时效、生成物同步）
+- `node tools/build-kb-index.mjs` —— 重新生成本文件与 `_inventory.generated.md`
+- `node tools/run-tests.mjs` —— 根级全部单测

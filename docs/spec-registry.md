@@ -41,6 +41,11 @@
 | L2 | `docs\process\test-environments.md` | 鸿蒙 DevEco 模拟器 + 安卓 MuMu 模拟器的连法与取图 | 双端 | 现行 | 是 | `check-specs`（头部） |
 | L2 | `docs\process\auth-verification.md` | 登录验证优先级：自部署栈 → 沙盒降级 → 显式跳过 | 双端 | 现行 | 是 | `check-specs`（头部） |
 | L2 | `docs\glossary.md` | 口径单一真源：事实口径表、术语标准词、口径分层规则、语言与文案口径 + GL 闸门 | 双端 | 现行 | 是 | `check-specs`（头部）+ `check-glossary` |
+| L2 | `docs\knowledge\README.md` | 知识库入口：三种检索路径、四份文件分工、维护纪律、时效口径 | 双端 | 现行 | 是 | `check-specs`（头部）+ `check-kb` |
+| L2 | `docs\knowledge\map.md` | 概念 → 权威真源主表：类型 / 适用端 / 状态 / 最后核对 / 会漂移 / 失效信号 | 双端 | 现行 | 是 | `check-specs`（头部）+ `check-kb` |
+| L2 | `docs\knowledge\tasks.md` | 任务 → 流程主表：先读顺序 / 跑什么 / 哪道门禁会拦 | 双端 | 现行 | 是 | `check-specs`（头部）+ `check-kb` |
+| L2 | `docs\knowledge\local-only.md` | 不入库知识的引用式索引：踩坑台账、状态总账、设计资料、设备产物及其缺失时的替代路径 | 双端 | 现行 | 是 | `check-specs`（头部）+ `check-kb` |
+| L3 | `docs\knowledge\_inventory.generated.md` | 生成物：全量文档清单（路径 / 层级 / 状态 / 最后核对），由 `tools/build-kb-index.mjs` 生成 | 双端 | 现行 | 是 | `check-specs`（仅存在）+ `check-kb` |
 | L2 | `docs\cloud\supabase-sync-setup.md` | 自托管 Supabase 配置：快照表迁移、端侧字段映射、验证步骤 | 双端 | 现行 | 是 | `check-specs`（头部） |
 | L2 | `apps\android\CONVENTIONS.md` | 安卓端工程约束：端结构、Supabase 注入链路、与双端对等的关系 | 仅安卓 | 现行 | 否 | `check-specs`（头部） |
 | L3 | `docs\process\harmonyos-default.md` | 官方 ArkTS 语法约束摘录 | 仅鸿蒙 | 现行 | 否 | `check-specs`（头部） |

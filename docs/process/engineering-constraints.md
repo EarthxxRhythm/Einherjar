@@ -98,6 +98,8 @@ devecocli build --product default
 
 双端同步要求见 `docs\process\dual-platform-parity.md`；测试环境见 `docs\process\test-environments.md`；登录验证见 `docs\process\auth-verification.md`；代码细则（rule id）见 `docs\process\engineering-standards.md`。
 
+**不知道某件事的真源在哪时**，先查 `docs\knowledge\README.md`：`map.md` 把每个概念钉到唯一权威源（含状态与失效信号），`tasks.md` 把常见改动映射到「先读什么 / 跑什么 / 哪道门禁会拦」，`local-only.md` 索引不入库的本机知识。知识库只放指针、不复制事实，与本文件冲突时仍以本文件（L1）为准。
+
 ## 构建与检查约定
 
 - **HarmonyOS 构建走 `devecocli`**：scaffold/build/run/debug/devices/docs 均通过它，不裸跑 `hvigorw`、不凭训练数据猜 SDK API。

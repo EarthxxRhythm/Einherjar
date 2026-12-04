@@ -15,8 +15,18 @@
 | `docs/legal/` | 隐私政策与用户协议 |
 | `docs/architecture/` | 系统图集：流程图 / 用例图 / 类图 / 序列图 |
 | `docs/archive/` | 历史归档（只读，不作为实现依据） |
+| `docs/knowledge/` | **知识库**：概念 → 真源（`map.md`）、任务 → 流程（`tasks.md`）、不入库知识指针（`local-only.md`）、全量清单（`_inventory.generated.md`，生成物） |
 
 根级保留 4 份：本文件、`CHANGELOG.md`、`blockers.md`（活跃卡点登记）、`产品需求文档（PRD）.md`。
+
+## 不知道在哪一份时
+
+按主题找文档看本文件；**按概念或按任务找**看 `docs/knowledge/README.md`：
+
+- 「这件事的权威说法在哪」→ `docs/knowledge/map.md`（含状态、会漂移、失效信号）
+- 「我要做 X，按什么顺序、跑哪条命令」→ `docs/knowledge/tasks.md`
+- 「某份文档还能不能信」→ `docs/knowledge/map.md` 的「状态」列
+- 「本机踩过的坑、当前卡在哪」→ `docs/knowledge/local-only.md`（指向不入库的本地文件）
 
 ## 当前实现依据
 

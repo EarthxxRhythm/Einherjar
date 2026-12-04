@@ -165,6 +165,12 @@ function main() {
       help: '按 [GL-xx] 定位：GL-01 术语（复盘→回顾）GL-02 云后端事实（AGC 不得作后端）GL-03 凭据文件名（supabase.json）GL-04 必须登记。现行层改真文；历史材料同行补失效措辞；规则依据见 docs/glossary.md §3/§5。'
     },
     {
+      name: 'knowledge base',
+      command: 'node',
+      args: ['../../tools/check-kb.mjs'],
+      help: '知识库（docs/knowledge/）指针腐烂。KB-02/03 列与枚举改错；KB-06 指针指向已不存在的文件；KB-07 生成物被手改或文档增删后没重新生成（跑 node tools/build-kb-index.mjs）；KB-08 清单收录了 .gitignore 覆盖的路径。维护纪律见 docs/knowledge/README.md。'
+    },
+    {
       name: 'dual-platform parity',
       command: 'node',
       args: ['tools/check-parity.mjs'],

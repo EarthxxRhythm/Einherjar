@@ -16,7 +16,8 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const groups = [
   {
     cwd: repoRoot,
-    files: ['tools/sync-content-to-android.test.mjs'],
+    // 知识库：列契约、状态/时效枚举、孤儿判定、生成物确定性（只碰临时目录，不读真实仓库内容）。
+    files: ['tools/sync-content-to-android.test.mjs', 'tools/check-kb.test.mjs'],
   },
   {
     cwd: path.join(repoRoot, 'apps', 'harmony'),
