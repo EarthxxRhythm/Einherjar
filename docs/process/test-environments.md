@@ -291,9 +291,15 @@ node tools/device-smoke.mjs
   直接判红（`git diff --check` 这类成功后本就静默的步骤显式标 `quietOnSuccess`）。
   变异证据：`tools/gate-cli.test.mjs` 用**目录联结**与 **subst 盘**真实复现「经联结调用」，
   断言「不得零字节输出，且必须有可解析计数行或非零退出」。
-  **仍未完成**：可解析计数行（`[gate] <name> ok=N fail=M`）目前只有 `check-parity` 与 `check-gates`
-  自己提供；其余 9 道门禁仍按 exit 0 判定，`check-gates` 会把「未输出计数行」逐条打印出来，
-  以便后续逐个补齐——**不要把这行 marker 读成「已核对」。**
+  可解析计数行（`[gate] <name> ok=N fail=M`）现已覆盖 10 道门禁：content build / main page check /
+  dead-refs / css vars / specs / glossary / knowledge base / parity / code rules / gif regression
+  （`node --test` 的 `ℹ pass/fail` 汇总也视为可解析计数）。唯一例外是 **git whitespace**：
+  `git diff --check` 成功后本就零输出，显式标 `quietOnSuccess`，不参与计数要求。
+  `check-gates` 对声明 `requireCount` 的步骤缺计数行即判红，剩下的「未输出计数行」字样
+  只应出现在 git 那一步。
+  **工作目录无关**：`check-gates` 启动时切到自身所在的 `apps/harmony`，从仓库根调用与在工程根
+  调用结果一致（此前从仓库根跑会得到 10 条「Cannot find module」的**假红**——看着红但不是，
+  会浪费半天去查一个不存在的回归）；`git diff --check` 仍显式在仓库根执行，不会被缩成子树。
 - **`ohos-test.ps1` 的退出码必须与 summary 一致**（2026-12-05）：原先 `status: failed` 仍返回 0，
   CI 只看退出码就把红当绿。现在 failed / blocked-* 一律 `exit 1`，passed / check-only `exit 0`；
   判据仍是 summary 的 status 与计数，退出码只做放大器。

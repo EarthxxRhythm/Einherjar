@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { emitCountLine } from '../gate-cli.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const contentDir = resolve(root, 'content/exercises')
@@ -470,3 +471,5 @@ writeFileIfChanged(syncPackageOutputPath, syncPackageText)
 console.log(formatCoverageReport(createCoverageReport(muscles, equipment, exercises)))
 console.log(`Generated ${outputPath}`)
 console.log(`Generated ${syncPackageOutputPath}`)
+// 机器可读计数行：check-gates 用它判断本门禁真的执行了。
+emitCountLine('content-build', exercises.length, 0)

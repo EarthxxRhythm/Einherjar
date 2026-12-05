@@ -79,7 +79,17 @@ export function emitCountLine(name, ok, fail) {
 export function parseCountLine(output) {
   const text = String(output)
   const matches = [...text.matchAll(/\[gate\]\s+([A-Za-z0-9_-]+)\s+ok=(\d+)\s+fail=(\d+)/g)]
-  if (matches.length === 0) return null
-  const last = matches[matches.length - 1]
-  return { name: last[1], ok: Number(last[2]), fail: Number(last[3]) }
+  if (matches.length > 0) {
+    const last = matches[matches.length - 1]
+    return { name: last[1], ok: Number(last[2]), fail: Number(last[3]) }
+  }
+  // `node --test` 的汇总块同样可解析：`ℹ tests N` / `ℹ pass N` / `ℹ fail N`。
+  // 这类门禁不自己打 [gate] 行，但它的“跑了多少”是可核的——不要因此判它没执行。
+  const tests = text.match(/ℹ\s*tests\s+(\d+)/)
+  const pass = text.match(/ℹ\s*pass\s+(\d+)/)
+  const fail = text.match(/ℹ\s*fail\s+(\d+)/)
+  if (tests !== null && pass !== null) {
+    return { name: 'node-test', ok: Number(pass[1]), fail: fail === null ? 0 : Number(fail[1]) }
+  }
+  return null
 }

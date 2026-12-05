@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { emitCountLine } from './gate-cli.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pagesProfilePath = resolve(root, 'entry/src/main/resources/base/profile/main_pages.json')
@@ -43,3 +44,5 @@ for (const page of pages) {
 }
 
 console.log(`Checked ${pages.length} registered pages in ${pagesProfilePath}`)
+// 机器可读计数行：check-gates 用它判断本门禁真的执行了（零输出/无计数不得当通过）。
+emitCountLine('main-pages', pages.length, 0)

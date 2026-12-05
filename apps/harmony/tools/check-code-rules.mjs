@@ -14,6 +14,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { emitCountLine } from './gate-cli.mjs'
 
 const selfDir = dirname(fileURLToPath(import.meta.url))
 const appRoot = resolve(selfDir, '..')
@@ -33,7 +34,8 @@ export const RULES = {
   'AR-03': 'components/** 不得依赖 features/**',
   'AR-04': 'shared/** 不得依赖 app/**',
   'AR-05': '单文件不得超过 1300 行（generated/ 构建产物区除外）',
-  'DS-01': '组件内联颜色必须走 DesignTokens 或 feature 内命名常量（存量见 baseline）'
+  'DS-01': '组件内联颜色必须走 DesignTokens 或 feature 内命名常量（存量见 baseline）',
+  'PB-01': '按钮按压必须是平面反馈（色阶 + scale .99），禁止厚底 / 下沉（见 docs/ui/buttons.md §2）'
 }
 
 /**
@@ -314,6 +316,84 @@ export function collectOversizedFiles(files, limit = OVERSIZE_LINE_LIMIT) {
   return findings
 }
 
+// ── PB-01：按钮厚底 / 下沉残留 ─────────────────────────────────────────────
+
+/**
+ * PB-01 的三类反模式。
+ *
+ * 背景：2026-12-05 前按钮是 Duolingo 硬边厚底（4vp 实心底边 + 按下收平 + 下沉 2vp），
+ * 规范改平面按压后，厚度令牌与「只画底边」的写法必须清零——它们会让按钮在同屏里
+ * 出现两种语汇，且在 40 高的小按钮上挤压文字行高。判据指向 `docs/ui/buttons.md` §2。
+ *
+ * 误报边界：`width: { bottom: 1 }` 是合法的 hairline 描边，不拦；只拦 ≥2 的底边厚度。
+ */
+const LEGACY_BUTTON_DEPTH = [
+  {
+    pattern: /PRESS_DEPTH|PRESS_SHIFT/,
+    message: '引用了已废弃的厚度令牌（PRESS_DEPTH / PRESS_SHIFT），按钮按压改为色阶 + scale .99，见 docs/ui/buttons.md §2'
+  },
+  {
+    pattern: /width:\s*\{\s*bottom:\s*(?:[2-9](?:\.\d+)?|\d{2,}(?:\.\d+)?)/,
+    message: '按钮底边厚度 ≥2，这是旧厚底写法；改成平面按压（色阶 + scale .99），见 docs/ui/buttons.md §2'
+  },
+  {
+    pattern: /border-bottom\s*:\s*(?:[2-9](?:\.\d+)?|\d{2,}(?:\.\d+)?)/,
+    message: 'CSS border-bottom 厚度 ≥2，这是旧厚底写法；改成平面按压（色阶 + scale .99），见 docs/ui/buttons.md §2'
+  },
+  {
+    pattern: /padding\(\s*bottom\s*=\s*\w*[Dd]epth/,
+    message: '为厚底让位的内容 padding，厚底已废弃；删除 padding(bottom = …depth…)，见 docs/ui/buttons.md §2'
+  }
+]
+
+/** PB-01：扫描 .ets 与 .kt，命中任一旧厚底写法即红。 */
+export function collectLegacyButtonDepth(files) {
+  const findings = []
+  for (const file of files) {
+    const lines = file.text.split(/\r?\n/)
+    for (let i = 0; i < lines.length; i += 1) {
+      // 注释里出现旧写法是历史说明，不拦；只拦真正生效的代码行。
+      const trimmed = lines[i].trim()
+      if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue
+      for (const rule of LEGACY_BUTTON_DEPTH) {
+        if (!rule.pattern.test(lines[i])) continue
+        findings.push({
+          rule: 'PB-01',
+          file: file.path,
+          line: i + 1,
+          message: rule.message
+        })
+        break
+      }
+    }
+  }
+  return findings
+}
+
+/** 安卓端 .kt 源文件（PB-01 需要两端都拦）；路径基准是仓库根。 */
+export function collectKotlinFiles() {
+  const androidRoot = resolve(appRoot, '../../apps/android/app/src/main/java')
+  const files = []
+  const walk = (dir) => {
+    if (!existsSync(dir)) return
+    for (const name of readdirSync(dir)) {
+      const abs = join(dir, name)
+      const stat = statSync(abs)
+      if (stat.isDirectory()) {
+        walk(abs)
+        continue
+      }
+      if (!name.endsWith('.kt')) continue
+      files.push({
+        path: relative(androidRoot, abs).replace(/\\/g, '/'),
+        text: readFileSync(abs, 'utf8')
+      })
+    }
+  }
+  walk(androidRoot)
+  return files
+}
+
 // ── DS-01：内联魔法色值 ─────────────────────────────────────────────────
 
 const INLINE_COLOR =
@@ -433,7 +513,8 @@ function main() {
     ...checkRouteLiterals(files),
     ...checkServiceSingles(files),
     ...checkLayering(files),
-    ...collectOversizedFiles(files)
+    ...collectOversizedFiles(files),
+    ...collectLegacyButtonDepth([...files, ...collectKotlinFiles()])
   ]
 
   const hits = collectInlineColors(files)
@@ -491,6 +572,7 @@ const isDirectRun =
 if (isDirectRun) {
   try {
     main()
+    emitCountLine('code-rules', 1, 0)
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

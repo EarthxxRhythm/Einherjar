@@ -44,6 +44,7 @@ import {
   LLMS_REL,
   loadIgnoreMatcher
 } from './build-kb-index.mjs'
+import { emitCountLine, isDirectRun as isDirectInvocation } from '../apps/harmony/tools/gate-cli.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 // 本文件位于 tools/：上溯一级即仓库根；定位失败（被复制到别处）时回退到位置推导。
@@ -385,11 +386,15 @@ function main() {
     }
   }
 
+  // 计数行先于 exit（exit 之后什么都打不出来）。
+  const kbStats = typeof stats === 'object' && stats !== null ? stats : { entries: 0 }
+  emitCountLine('kb', Number(kbStats.entries) || 0, findings.length)
   process.exit(findings.length === 0 ? 0 : 1)
 }
 
-const isDirectRun =
-  process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+// 判据对两侧都取 realpath（见 gate-cli.mjs）：只比字符串时经联结/subst 会判 false，
+// main() 不跑 → 零字节输出 + exit 0（假绿）。
+const isDirectRun = isDirectInvocation(import.meta.url)
 
 if (isDirectRun) {
   main()

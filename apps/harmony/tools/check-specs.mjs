@@ -15,6 +15,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { emitCountLine } from './gate-cli.mjs'
 
 const selfDir = dirname(fileURLToPath(import.meta.url))
 // 本文件位于 apps/harmony/tools/：apps → harmony → tools，故仓库根要上溯三级
@@ -288,6 +289,7 @@ const isDirectRun =
 if (isDirectRun) {
   try {
     main()
+    emitCountLine('specs', 1, 0)
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

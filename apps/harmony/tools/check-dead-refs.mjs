@@ -34,6 +34,7 @@
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join, resolve, relative, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { emitCountLine, isDirectRun as isDirectInvocation } from './gate-cli.mjs'
 
 const outputJson = process.argv.includes('--json')
 
@@ -181,13 +182,15 @@ function main() {
     }
   }
 
+  // 计数行先于 exit：process.exit 之后什么都打不出来，CI 就只剩退出码可看。
+  emitCountLine('dead-refs', findings.length === 0 ? checked : Math.max(0, checked - findings.length), findings.length)
   process.exit(findings.length === 0 ? 0 : 1)
 }
 
 // 仅在直接执行本文件时运行扫描；被 import（例如单测）时只暴露纯函数。
-const isDirectRun =
-  process.argv[1] !== undefined &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+// 判据对两侧都取 realpath（见 gate-cli.mjs）：只比字符串时经联结/subst/大小写不同路径会判 false，
+// main() 不跑 → 零字节输出 + exit 0（假绿）。
+const isDirectRun = isDirectInvocation(import.meta.url)
 
 if (isDirectRun) {
   main()

@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url'
 // 注意：这条仅适用于「shim 本身完好」的环境——见 resolveDevecoCliInvocation 的说明。
 const USE_SHELL = process.platform === 'win32'
 
+/** 本脚本所在的鸿蒙工程根（`apps/harmony`）。 */
+const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+/** 仓库根（`apps/harmony` 的上两级）。 */
+const repoRoot = path.resolve(appRoot, '..', '..')
+
 /**
  * 解析 devecocli 的调用方式，返回 { command, prefixArgs, useShell }。
  *
@@ -109,6 +114,16 @@ function detectDevecoCli(invocation) {
 }
 
 function main() {
+  // 所有步骤的相对路径都按 `apps/harmony` 解析。从仓库根调用时旧实现会得到 10 条
+  // 「Cannot find module …tools/content/build-content.mjs」——**看着红但不是**，
+  // 比假绿省不了事，还会让人花半小时去查一个不存在的回归。
+  // 这里直接切到本脚本所在工程根，调用者 cwd 不再影响结果。
+  try {
+    process.chdir(appRoot)
+  } catch (error) {
+    throw new Error(`[build-gates] 无法进入工程根 ${appRoot}：${error instanceof Error ? error.message : String(error)}`)
+  }
+
   const repoRoot = process.cwd()
   const argv = process.argv.slice(2)
   const skipBuild = argv.includes('--skip-build')
@@ -125,12 +140,14 @@ function main() {
   const steps = [
     {
       name: 'content build',
+      requireCount: true,
       command: 'node',
       args: ['tools/content/build-content.mjs'],
       help: '修正 content/exercises/*.jsonl 里的数据错误后重试，关注报错行号中的 id/file/line。'
     },
     {
       name: 'main page check',
+      requireCount: true,
       command: 'node',
       args: ['tools/check-main-pages.mjs'],
       help: '确认 main_pages.json 内所有 @Entry 页面路径正确存在且每页仅有一个 @Entry。'
@@ -142,34 +159,42 @@ function main() {
       // `git diff --check` 成功时**本就零输出**（它只在有行尾空白时才说话）。
       // 零输出判红只适用于「本该打点东西」的脚本，否则会把这道门禁误判成没执行。
       quietOnSuccess: true,
+      // 必须显式给仓库根：main() 已 chdir 到 apps/harmony，沿用 cwd 只会查这个子树，
+      // 悄悄把「全仓行尾空白」缩小成「鸿蒙子树行尾空白」。
+      cwd: repoRoot,
       help: '清理制表符/尾随空白后重跑。'
     },
     {
       name: 'doc dead-refs',
+      requireCount: true,
       command: 'node',
       args: ['tools/check-dead-refs.mjs'],
       help: '文档/配置里引用了仓库内已不存在的路径。改为当前路径；若该引用本就是「已归档/已删除」说明，请在同一句带上失效措辞（脚本据此豁免）。'
     },
     {
       name: 'web css vars',
+      requireCount: true,
       command: 'node',
       args: ['../../tools/check-web-css-vars.mjs'],
       help: 'web 站点 CSS 引用了未定义的变量（var(--x) 无 fallback 且无 --x: 定义）。357b9d5 曾因此让圆角/过渡/间距整体失效。修法：在 web/src/index.css 的 :root 兼容层补上定义（颜色指向 @theme），或给引用加 fallback。'
     },
     {
       name: 'spec registry',
+      requireCount: true,
       command: 'node',
       args: ['tools/check-specs.mjs'],
       help: '注册表与规范文档头部不一致。修法：文件不存在改注册表路径；缺头部补 6 行（层级/最后核对/上位文档/状态/路径基准/适用端）；状态不一致统一两处。'
     },
     {
       name: 'glossary',
+      requireCount: true,
       command: 'node',
       args: ['tools/check-glossary.mjs'],
       help: '按 [GL-xx] 定位：GL-01 术语（复盘→回顾）GL-02 云后端事实（AGC 不得作后端）GL-03 凭据文件名（supabase.json）GL-04 必须登记。现行层改真文；历史材料同行补失效措辞；规则依据见 docs/glossary.md §3/§5。'
     },
     {
       name: 'knowledge base',
+      requireCount: true,
       command: 'node',
       args: ['../../tools/check-kb.mjs'],
       help: '知识库（docs/knowledge/）指针腐烂。KB-02/03 列与枚举改错；KB-06 指针指向已不存在的文件；KB-07 生成物被手改或文档增删后没重新生成（跑 node tools/build-kb-index.mjs）；KB-08 清单收录了 .gitignore 覆盖的路径。维护纪律见 docs/knowledge/README.md。'
@@ -184,12 +209,14 @@ function main() {
     },
     {
       name: 'code rules',
+      requireCount: true,
       command: 'node',
       args: ['tools/check-code-rules.mjs'],
       help: '按 [rule-id] 定位：RT=路由 SV=服务 AR=分层 DS=设计系统。规则说明见 docs/process/engineering-standards.md 同名章节。确属架构例外时加入 EXEMPTIONS 并写明 reason/ref；存量色值债只能用 --write-baseline 追加，不得手工编辑基线。'
     },
     {
       name: 'content gif regression',
+      requireCount: true,
       command: 'node',
       args: ['--test', 'tools/content/build-exercise-gifs-photo.test.mjs', 'tools/content/exercise-photo-sources.test.mjs', 'tools/content/build-exercise-gifs-3d.test.mjs'],
       help: '动作演示素材（实拍/3D 双线）的合成不变量回归：帧块/时长/无缝/白底/round-trip。三套测试均自给 fixture（3D 线零外部依赖；实拍线 ffmpeg 缺失时显式 skip），CI 无 npm/ffmpeg/Chrome 也能跑。'
@@ -201,7 +228,7 @@ function main() {
   const failures = []
   let passed = 0
   for (const step of steps) {
-    const result = runCommand(step.command, step.args)
+    const result = runCommand(step.command, step.args, step.cwd ?? process.cwd())
     const text = String(result.output ?? '')
     // 零输出 = 该脚本没真正执行（历史成因：入口守卫只比字符串，经联结调用时 main() 不跑）。
     // 这种「退出码 0 + 零字节」是最危险的假绿，必须与真失败同等对待。
