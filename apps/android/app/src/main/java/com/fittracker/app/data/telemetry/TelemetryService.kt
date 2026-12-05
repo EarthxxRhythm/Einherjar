@@ -36,7 +36,7 @@ interface TelemetrySink {
      * 交付一条事件。枚举型值在 [props]（字符串），数值型值在 [numbers]（真数字）。
      *
      * 两条通道对应服务端的两种校验：枚举值按白名单比对，数值按 `jsonb_typeof = number`
-     * 加区间。通道实现负责把两者合成同一个 `props` 对象（见 [TelemetryService.buildPayload]），
+     * 加区间。通道实现负责把两者合成同一个 `props` 对象（见 [TelemetryService.buildTelemetryPayload]），
      * **不得把数字转成字符串**（服务端会整行拒掉）。
      */
     fun send(eventName: String, props: Map<String, String>, numbers: Map<String, Int>, occurredAt: Long)
@@ -251,7 +251,7 @@ object TelemetryService {
      * 时间戳用手写 UTC 格式化（`minSdk = 24` 不引 `java.time`，同 `StatsDashboardService` 口径），
      * 位数固定到毫秒，与鸿蒙 `Date.toISOString()` 同形。
      */
-    fun buildPayload(
+    fun buildTelemetryPayload(
         eventName: String,
         props: Map<String, String>,
         occurredAt: Long,

@@ -28,17 +28,15 @@ import { TELEMETRY_EVENT_SPECS, TelemetryEventSpec, TelemetryPropSpec } from '..
 /**
  * 单个上报属性（catalog 的 props 白名单逐条校验后才会进 sink）。
  *
- * 值分两条通道：枚举型走 [value]（字符串），数值型走 [valueNumber]（真数字）。
- * 为什么要分开：契约里 `workout_completed.exercise_count` 是 **integer**，服务端按
- * `jsonb_typeof(v_value) <> 'number'` 校验，发成 `"5"` 会被硬拒 400；而字符串字段一律按
- * 枚举比对。两条通道让「类型」在编译期就分开，不必靠调用方自觉。
+ * `value` 是 **`string | number`**：枚举型给字符串，数值型给真数字。为什么要允许数字：
+ * 契约里 `workout_completed.exercise_count` 是 **integer**，服务端按
+ * `jsonb_typeof(v_value) <> 'number'` 校验，发成 `"5"` 会被硬拒 400。
+ * 用**一个**字段而不是两个可选字段，是为了让「这个 prop 到底是什么类型」只有一处答案。
  */
 export interface TelemetryProp {
   key: string
-  /** 字符串值（枚举型）。数值型 prop 此字段为 ''。 */
-  value: string
-  /** 数值型值（如 exercise_count）。undefined = 本 prop 不是数值型。 */
-  valueNumber?: number
+  /** 枚举型：字符串值；数值型：真数字（`exercise_count` 这类 integer 键）。 */
+  value: string | number
 }
 
 /** 上报通道。端点交付后实现本接口并注入即可，调用点不变。 */
@@ -313,12 +311,12 @@ class TelemetryService {
    * 服务端触发器按 `jsonb_typeof(new.props)` 校验，`[]` 的类型是 `array` 而不是 `object`，
    * 整行会被 `telemetry_reject('props_not_object')` 拒掉——而客户端 `isAllowed()` 只判
    * 「声明不带 props 时不许传 props」，`[]` 在本地是**放行**的，本地看起来一切正常。
-   * 两端同口径（安卓 `buildPayload`），由 `TelemetryService.test.ets` 锁住。
+   * 两端同口径（安卓 `buildTelemetryPayload`），由 `TelemetryService.test.ets` 锁住。
    *
    * 身份字段（install_id / platform / app_version）由调用方给：本层是纯函数，
    * 不读设备、不读设置，才能被单测逐字断言。
    */
-  buildPayload(
+  buildTelemetryPayload(
     eventName: string,
     props: TelemetryProp[],
     occurredAt: number,
@@ -336,9 +334,9 @@ class TelemetryService {
       for (let index = 0; index < props.length; index++) {
         const prop: TelemetryProp = props[index]
         // 数值型必须发**真数字**（不带引号）：服务端按 jsonb_typeof 校验，`"5"` 是 string，整行被拒。
-        const encoded: string = prop.valueNumber === undefined
-          ? JSON.stringify(prop.value)
-          : prop.valueNumber.toString()
+        const encoded: string = typeof prop.value === 'number'
+          ? (prop.value as number).toString()
+          : JSON.stringify(prop.value)
         parts.push(JSON.stringify(prop.key) + ':' + encoded)
       }
       body += ',"props":{' + parts.join(',') + '}'
@@ -382,21 +380,21 @@ class TelemetryService {
       }
       const values: string[] = allowed.values
       if (values.length === 0) {
-        // 数值型键（如 exercise_count）：必须走 valueNumber 且在服务端区间内是整数。
+        // 数值型键（如 exercise_count）：值必须是数字且在服务端区间内是整数。
         // 发字符串会被服务端按 `jsonb_typeof <> 'number'` 拒掉，所以本地先判成其他 props 问题。
-        if (prop.valueNumber === undefined) {
+        if (typeof prop.value !== 'number') {
           return TELEMETRY_DROP_OTHER_PROPS
         }
-        if (!this.isAcceptableNumber(prop.valueNumber)) {
+        if (!this.isAcceptableNumber(prop.value as number)) {
           return TELEMETRY_DROP_OTHER_PROPS
         }
         continue
       }
-      // 枚举型键：不许改走数值通道（那会变成 number，服务端按枚举比对必然失败）。
-      if (prop.valueNumber !== undefined) {
+      // 枚举型键：值必须是字符串（发数字会被服务端按枚举比对拒掉）。
+      if (typeof prop.value !== 'string') {
         return TELEMETRY_DROP_OTHER_PROPS
       }
-      if (values.indexOf(prop.value) < 0) {
+      if (values.indexOf(prop.value as string) < 0) {
         return TELEMETRY_DROP_ENUM_RANGE
       }
     }
@@ -436,7 +434,7 @@ export function telemetryProp(key: string, value: string): TelemetryProp {
 
 /** 构造一条**数值型** prop（真数字，如 `exercise_count`）。 */
 export function telemetryNumberProp(key: string, value: number): TelemetryProp {
-  const prop: TelemetryProp = { key: key, value: '', valueNumber: value }
+  const prop: TelemetryProp = { key: key, value: value }
   return prop
 }
 

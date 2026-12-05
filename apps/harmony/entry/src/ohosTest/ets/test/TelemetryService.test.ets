@@ -191,7 +191,7 @@ export default function telemetryServiceTest(): void {
     const OCCURRED_AT: number = 1764928353123
 
     it('无 props 的事件：整条省略 props，不得发 []', 0, () => {
-      const body: string = TelemetryService.buildPayload(
+      const body: string = TelemetryService.buildTelemetryPayload(
         'home_empty_state_shown', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
       const parsed: ParsedPayload = JSON.parse(body) as ParsedPayload
       // 键**不存在**（undefined），不是「空对象 / 空数组」：服务端按 jsonb_typeof 判，
@@ -206,9 +206,9 @@ export default function telemetryServiceTest(): void {
     })
 
     it('另外两个无 props 的事件同样不出现 props 键', 0, () => {
-      const reviewBody: string = TelemetryService.buildPayload(
+      const reviewBody: string = TelemetryService.buildTelemetryPayload(
         'review_viewed', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
-      const homeBody: string = TelemetryService.buildPayload(
+      const homeBody: string = TelemetryService.buildTelemetryPayload(
         'home_empty_state_shown', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
       const review: ParsedPayload = JSON.parse(reviewBody) as ParsedPayload
       const home: ParsedPayload = JSON.parse(homeBody) as ParsedPayload
@@ -217,7 +217,7 @@ export default function telemetryServiceTest(): void {
     })
 
     it('有 props 的事件：props 是对象而不是数组', 0, () => {
-      const body: string = TelemetryService.buildPayload(
+      const body: string = TelemetryService.buildTelemetryPayload(
         'plan_enabled', [telemetryProp('source', 'preset')], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
       const parsed: ParsedPayload = JSON.parse(body) as ParsedPayload
       expect(parsed.props !== undefined).assertTrue()
@@ -227,7 +227,7 @@ export default function telemetryServiceTest(): void {
     })
 
     it('occurred_at 是 ISO UTC 且到毫秒（与安卓同形）', 0, () => {
-      const body: string = TelemetryService.buildPayload(
+      const body: string = TelemetryService.buildTelemetryPayload(
         'review_viewed', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
       const expected: string = new Date(OCCURRED_AT).toISOString()
       expect(body.indexOf('"occurred_at":"' + expected + '"') >= 0).assertTrue()
@@ -244,7 +244,7 @@ export default function telemetryServiceTest(): void {
     })
 
     it('数值型发真数字，不带引号（服务端按 jsonb_typeof 校验）', 0, () => {
-      const body: string = TelemetryService.buildPayload(
+      const body: string = TelemetryService.buildTelemetryPayload(
         'workout_completed', [telemetryNumberProp('exercise_count', 4)], 1764928353123,
         'install_abc123', 'harmony', '1.0.0')
       const parsed: ParsedPayload = JSON.parse(body) as ParsedPayload
@@ -291,7 +291,9 @@ export default function telemetryServiceTest(): void {
       TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', 4)])
       expect(sink.names.length).assertEqual(1)
       expect(sink.names[0]).assertEqual('workout_completed')
-      expect(sink.sent[0][0].valueNumber).assertEqual(4)
+      // 传给 sink 的 prop 里，数值就是 number（不是 '4'）——单字段 value 的类型即契约类型。
+      expect(typeof sink.sent[0][0].value).assertEqual('number')
+      expect(sink.sent[0][0].value).assertEqual(4)
     })
   })
 

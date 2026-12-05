@@ -157,7 +157,7 @@ class TelemetryServiceTest {
 
     @Test
     fun `数值型 prop 发真数字不带引号`() {
-        val body = TelemetryService.buildPayload(
+        val body = TelemetryService.buildTelemetryPayload(
             "workout_completed",
             emptyMap(),
             1764928353123L,
@@ -235,7 +235,7 @@ class TelemetryServiceTest {
      */
     @Test
     fun `无 props 的事件整条省略 props 不得发空数组`() {
-        val body = TelemetryService.buildPayload(
+        val body = TelemetryService.buildTelemetryPayload(
             "home_empty_state_shown",
             emptyMap(),
             OCCURRED_AT,
@@ -257,7 +257,7 @@ class TelemetryServiceTest {
     fun `另外两个无 props 的事件同样不出现 props 键`() {
         listOf("review_viewed", "home_empty_state_shown").forEach { event ->
             val parsed = JSONObject(
-                TelemetryService.buildPayload(event, emptyMap(), OCCURRED_AT, "install_abc123", "android", "1.0.0"),
+                TelemetryService.buildTelemetryPayload(event, emptyMap(), OCCURRED_AT, "install_abc123", "android", "1.0.0"),
             )
             assertFalse("$event 报文不得含 props 键", parsed.has("props"))
         }
@@ -265,7 +265,7 @@ class TelemetryServiceTest {
 
     @Test
     fun `有 props 的事件 props 是对象而不是数组`() {
-        val body = TelemetryService.buildPayload(
+        val body = TelemetryService.buildTelemetryPayload(
             "plan_enabled",
             mapOf("source" to "preset"),
             OCCURRED_AT,
@@ -277,7 +277,7 @@ class TelemetryServiceTest {
         assertTrue(parsed.has("props"))
         assertEquals("preset", parsed.getJSONObject("props").getString("source"))
         // 转义正确性：值里带引号时不得破出字符串
-        val escaped = TelemetryService.buildPayload(
+        val escaped = TelemetryService.buildTelemetryPayload(
             "review_viewed",
             emptyMap(),
             OCCURRED_AT,
@@ -290,7 +290,7 @@ class TelemetryServiceTest {
 
     @Test
     fun `occurred_at 是 ISO UTC 且到毫秒`() {
-        val body = TelemetryService.buildPayload(
+        val body = TelemetryService.buildTelemetryPayload(
             "review_viewed",
             emptyMap(),
             OCCURRED_AT,
