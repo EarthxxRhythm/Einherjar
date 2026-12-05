@@ -2,7 +2,7 @@
 
 > 本文件由 `tools/build-kb-index.mjs` 生成，**不要手改**。
 > 手改会被 `node tools/check-kb.mjs` 判红；重新生成：`node tools/build-kb-index.mjs`。
-> 共 91 份文档：24 份带 6 行统一头部，67 份不带（模板、证据、子工程 README 不强制）。
+> 共 89 份文档：22 份带 6 行统一头部，67 份不带（模板、证据、子工程 README 不强制）。
 > 头部字段：层级 / 最后核对 / 上位文档 / 状态 / 路径基准 / 适用端。缺头部不等于文档无效，只说明它不属于「规范」类。
 
 ## docs 根级（10）
@@ -116,12 +116,10 @@
 |---|---|---|---|
 | `server/deploy/README.md` | — | — | — |
 
-## UI 与视觉验收（8）
+## UI 与视觉验收（6）
 
 | 文件 | 层级 | 状态 | 最后核对 |
 |---|---|---|---|
-| `docs/ui/bottom-nav.md` | L2 展开 | 现行 | 2026-12-05 |
-| `docs/ui/buttons.md` | L2 展开 | 现行 | 2026-12-05 |
 | `docs/ui/midscene-regression-report-template.md` | — | — | — |
 | `docs/ui/ui-acceptance-checklist.md` | L3 参考 | 现行 | 2026-10-28 |
 | `docs/ui/ui-acceptance-record-template.md` | — | — | — |

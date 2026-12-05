@@ -22,6 +22,7 @@
  *   node tools/build-kb-index.mjs --check   只比对不写，不一致退出码 1（门禁用这个）
  */
 
+import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -167,8 +168,28 @@ export function clusterOf(relPath) {
   return DOC_TOP_DIR_CLUSTERS[top] ?? 'docs-root'
 }
 
-/** 递归收集 docs/ 下的 Markdown，跳过不入库与纯资产目录。 */
+/**
+ * 已入库（git tracked）的文件集合，相对仓库根、正斜杠。
+ *
+ * 为什么需要：生成器原先扫的是**工作区**，于是别人未跟踪、未提交的文档也会被收进清单——
+ * 提交后干净检出重新生成必然对不上（KB-07 红）。让工具对“工作区里有什么”免疫，
+ * 比让人记住“别把未跟踪文档带进去”可靠。
+ *
+ * git 不可用（如单测临时目录）时返回 null，调用方回退到全量扫描。
+ */
+function listTrackedFiles(rootDir) {
+  try {
+    const out = execSync('git ls-files -z docs', { cwd: rootDir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const set = new Set(out.split('\u0000').filter(Boolean).map((p) => p.replace(/\\/g, '/')))
+    return set.size > 0 ? set : null
+  } catch {
+    return null
+  }
+}
+
+/** 递归收集 docs/ 下的 Markdown，跳过不入库与纯资产目录。只收已入库文件（见 listTrackedFiles）。 */
 export function collectDocFiles(rootDir) {
+  const tracked = listTrackedFiles(rootDir)
   const out = []
   const walk = (dir, depth) => {
     let entries
@@ -186,7 +207,10 @@ export function collectDocFiles(rootDir) {
         continue
       }
       if (!entry.isFile() || !/\.md$/i.test(entry.name)) continue
-      out.push(relative(rootDir, full).replace(/\\/g, '/'))
+      const relPath = relative(rootDir, full).replace(/\\/g, '/')
+      // 工作区里存在但未入库的文档不进清单：它们还不是项目的一部分（CI/干净检出看不到）。
+      if (tracked !== null && !tracked.has(relPath)) continue
+      out.push(relPath)
     }
   }
   walk(join(rootDir, 'docs'), 0)

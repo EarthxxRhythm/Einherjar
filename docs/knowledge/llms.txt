@@ -105,8 +105,6 @@
 
 ## UI 与视觉验收
 
-- docs/ui/bottom-nav.md — 底部导航（Bottom Navigation）
-- docs/ui/buttons.md — 按钮（Buttons）
 - docs/ui/midscene-regression-report-template.md — FitTracker Midscene 回归报告模板
 - docs/ui/ui-acceptance-checklist.md — 菲特 UI 验收清单
 - docs/ui/ui-acceptance-record-template.md — FitTracker UI Acceptance Record
