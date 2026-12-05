@@ -39,6 +39,23 @@ function getTestContext(): Context {
   return abilityDelegatorRegistry.getAbilityDelegator().getAppContext()
 }
 
+/**
+ * 一份「从首练卡进来」的草稿：planId 用刚生成的那个，内容与训练页一致。
+ *
+ * 放在模块作用域而不是 describe 里：ArkTS 不支持嵌套函数声明（`arkts-no-nested-funcs`，
+ * ohosTest 编译期直接失败）。
+ */
+function createFirstWorkoutDraft(completedSets: number): WorkoutDraftSnapshot {
+  const plan: UserPlan | null = FirstWorkoutPlanService.createPlan(FirstWorkoutPlanService.generatePlanId())
+  const draft: WorkoutDraftSnapshot = createEmptyWorkoutDraftSnapshot(Date.now())
+  draft.planId = plan === null ? '' : plan.id
+  draft.planName = FIRST_WORKOUT_PLAN_NAME
+  draft.dayLabel = FIRST_WORKOUT_PLAN_NAME
+  draft.totalTargetSets = FIRST_WORKOUT_EXERCISE_IDS.length * FIRST_WORKOUT_SETS_PER_EXERCISE
+  draft.completedSets = completedSets
+  return draft
+}
+
 export default function firstWorkoutPlanServiceTest() {
   describe('FirstWorkoutPlanService — 适用判定（老用户零变化）', () => {
 
@@ -146,18 +163,6 @@ export default function firstWorkoutPlanServiceTest() {
   })
 
   describe('FirstWorkoutPlanService — D5 启用时点：首次落草稿（口径变更）', () => {
-
-    /** 一份「从首练卡进来」的草稿：planId 用刚生成的那个，内容与训练页一致。 */
-    function createFirstWorkoutDraft(completedSets: number): WorkoutDraftSnapshot {
-      const plan: UserPlan | null = FirstWorkoutPlanService.createPlan(FirstWorkoutPlanService.generatePlanId())
-      const draft: WorkoutDraftSnapshot = createEmptyWorkoutDraftSnapshot(Date.now())
-      draft.planId = plan === null ? '' : plan.id
-      draft.planName = FIRST_WORKOUT_PLAN_NAME
-      draft.dayLabel = FIRST_WORKOUT_PLAN_NAME
-      draft.totalTargetSets = FIRST_WORKOUT_EXERCISE_IDS.length * FIRST_WORKOUT_SETS_PER_EXERCISE
-      draft.completedSets = completedSets
-      return draft
-    }
 
     it('进训练页后一组不录就退出 → 不产生任何计划', 0, async () => {
       const context: Context = getTestContext()
