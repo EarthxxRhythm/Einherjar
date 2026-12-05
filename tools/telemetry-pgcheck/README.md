@@ -36,8 +36,12 @@ node run.mjs     # 或 npm run check
 每条一行 `PASS` / `FAIL` + 末尾一行可解析汇总：
 
 ```
-[pgcheck] ok=41 fail=0
+[pgcheck] ok=40 fail=0
 ```
+
+`ok` 是断言条数（当前 40，会随断言增加而变），解析时只认 `ok=` / `fail=` 两个数字，
+不要把它写死到别的文档里：**引用结果时请带命令**（`node run.mjs` → `[pgcheck] ok=40 fail=0`），
+不然数字一漂，验收报告就引用了不存在的数。
 
 有 `FAIL` 时退出码为 1，并在汇总后列出失败项。脚本中断（例如依赖没装）时也会打印
 `[pgcheck] ok=… fail=…` 一行，便于机器解析。
