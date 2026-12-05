@@ -68,6 +68,7 @@ import com.fittracker.app.data.service.WorkoutDraftService
 import com.fittracker.app.data.service.WorkoutDraftSnapshot
 import com.fittracker.app.data.service.WorkoutExerciseDraft
 import com.fittracker.app.data.service.WorkoutRepository
+import com.fittracker.app.data.telemetry.TelemetryService
 import com.fittracker.app.data.service.WorkoutPreviewExercise
 import com.fittracker.app.data.service.WorkoutPreviewSummary
 import com.fittracker.app.data.service.WorkoutSetDraft
@@ -711,6 +712,14 @@ internal suspend fun finalizeRecordedWorkout(
     )
     WorkoutRepository.saveSession(store, session)
     WorkoutDraftService.clearDraft(store)
+    // `workout_completed.exercise_count`：本次**真的练到**（有完成组）的动作数。
+    // 用完成组判定而不是 exercises.size：提前结束会把某些动作的组压到 0，把它们算进去
+    // 会让漏斗口径比实际训练量虚高。数值必须走 numbers 通道（契约里是 integer），
+    // 发成字符串会被服务端按 jsonb_typeof <> 'number' 硬拒 400。
+    val trainedExercises = state.exercises.count { it.completedSets > 0 }
+    if (trainedExercises > 0) {
+        TelemetryService.report("workout_completed", numbers = mapOf("exercise_count" to trainedExercises))
+    }
 }
 
 /**

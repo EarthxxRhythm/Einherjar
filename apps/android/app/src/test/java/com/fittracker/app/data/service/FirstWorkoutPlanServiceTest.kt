@@ -258,7 +258,12 @@ class FirstWorkoutPlanServiceTest {
         // 注入一个假通道，验证「默认关闭」不是「没通道就崩」而是被开关挡住。
         sent = 0
         TelemetryService.useSink(object : TelemetrySink {
-            override fun send(eventName: String, props: Map<String, String>, occurredAt: Long) {
+            override fun send(
+                eventName: String,
+                props: Map<String, String>,
+                numbers: Map<String, Int>,
+                occurredAt: Long,
+            ) {
                 sent++
             }
         })
@@ -273,7 +278,12 @@ class FirstWorkoutPlanServiceTest {
         var sent = 0
         val received = mutableListOf<String>()
         TelemetryService.useSink(object : TelemetrySink {
-            override fun send(eventName: String, props: Map<String, String>, occurredAt: Long) {
+            override fun send(
+                eventName: String,
+                props: Map<String, String>,
+                numbers: Map<String, Int>,
+                occurredAt: Long,
+            ) {
                 sent++
                 received += props.entries.joinToString { "${it.key}=${it.value}" }
             }

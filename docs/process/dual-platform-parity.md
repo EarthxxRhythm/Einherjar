@@ -96,6 +96,8 @@
 
 开关当前**默认关闭**（隐私政策未终审）；服务端 `telemetry_config.enabled = false` 时客户端写入不落库也不报错。放开开关属产品决策，不由客户端代码决定。
 
+**prop 值分两条通道**：枚举型走字符串，数值型走真数字（鸿蒙 `telemetryNumberProp` / 安卓 `report(..., numbers = ...)`）。契约里 `workout_completed.exercise_count` 是 `integer`，服务端按 `jsonb_typeof(v_value) <> 'number'` 校验，发成 `"5"` 会被硬拒；反过来把枚举键发成数字也按「其他 props 问题」在本地丢弃。本地只挡形状（整数、非负），**区间白名单（1..500）只在迁移 SQL 与契约里定义**，不在客户端复刻。
+
 上报体形状（两端 `TelemetryService.buildPayload` 同口径，单测锁住）：单条对象，字段 `event_name` / `occurred_at` / `install_id` / `platform` / `app_version`。**无 props 的事件整条省略 `props` 字段，不得发 `[]`**——服务端按 `jsonb_typeof(new.props)` 校验，数组的类型是 `array` 不是 `object`，整行会被 `telemetry_reject('props_not_object')` 拒掉；而客户端 `isAllowed()` 对 `[]` 是放行的，本地看不出问题。
 
 **投递状态必须与计数分开写**：本轮不实现 `HttpTelemetrySink`（依赖迁移上线、token、重试队列，单独成任务），两端 `sink` 恒未接线，`report()` 在第一行早返回。因此「零上报」**不构成投递证据**，只能证明本地早返回。两端 `TelemetryService` 提供 `deliveryState()`（`wired` / `not_wired`）与 `requireWiredSink()`（未接线时抛错）：任何依赖「真的发出去了 / 真的没发」的测试或断言必须先在调用点过这道守卫，未接线就显式红或显式 skip，不得静默通过；本地计数类断言不受此限。

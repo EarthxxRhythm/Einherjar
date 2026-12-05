@@ -21,6 +21,7 @@ import {
   toWorkoutDraft
 } from '../../../shared/services/ActiveWorkoutDraftMapper'
 import FirstWorkoutPlanService from '../../../shared/services/FirstWorkoutPlanService'
+import TelemetryService, { telemetryNumberProp } from '../../../common/telemetry/TelemetryService'
 import { WorkoutPreviewSummary } from '../../../shared/services/WorkoutPreviewService'
 import SettingsService, { AppSettings } from '../../../common/services/SettingsService'
 import UserProfileService, { UserProfile, WeightUnit } from '../../../common/services/UserProfileService'
@@ -639,6 +640,20 @@ export struct ActiveContent {
     WorkoutRepository.saveSession(session)
     // 草稿使命结束：整场已完成，首页不该再出现「继续训练」
     this.clearStaleDraft()
+    // `workout_completed.exercise_count`：本次**真的练到**（有完成组）的动作数。
+    // 用完成组判定而不是 exercises.length：中途长按结束会把某些动作的组压到 0，
+    // 把它们算进去会让漏斗口径比实际训练量虚高。
+    // 数值必须走 telemetryNumberProp —— 契约里是 integer，服务端按 jsonb_typeof 校验，
+    // 发成字符串会被硬拒 400。0 不报（服务端下限是 1，且本函数只在有完成组时才会被调用）。
+    let trainedExercises: number = 0
+    for (let index = 0; index < this.activeState.exercises.length; index++) {
+      if (this.activeState.exercises[index].completedSets > 0) {
+        trainedExercises += 1
+      }
+    }
+    if (trainedExercises > 0) {
+      TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', trainedExercises)])
+    }
   }
 
   /** 当前选中的动作；下标越界或无训练数据时返回 undefined。 */

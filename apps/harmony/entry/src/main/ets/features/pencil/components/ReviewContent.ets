@@ -18,6 +18,7 @@ import { WeightRecord, BodyTrend } from '../../../shared/models/BodyModels'
 import { resolveWeekStart, WeekStart } from '../../../common/utils/WeekUtils'
 import { shakeField } from '../../../common/utils/FieldShake'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
+import TelemetryService from '../../../common/telemetry/TelemetryService'
 import { SegmentedPill, SegmentedPillItem, createSegmentedPillItem } from '../../../components/SegmentedPill'
 import {
   BALANCE_FILLS, FATIGUE_FILLS, STRENGTH_FILLS,
@@ -166,11 +167,16 @@ export struct ReviewContent {
 
   /** reloadToken 变化（壳切到本 Tab 时 bump）→ 复位 chrome + 重读。 */
   onReloadTokenChanged(): void {
+    // `review_viewed`：壳切到本 Tab 才算「看了一次回顾」。
+    // 用 reportOnce（一次进程内最多一条）而不是 report：tab 来回切会刷量，口径与
+    // `home_empty_state_shown` 一致。本事件无 props，**不传 props**（传 [] 会让服务端
+    // 按 props_not_object 拒整行）。
     // 本页是常驻 Tab（visibility 切换，不重建）：在回顾页收起头部后切走再切回，
     // 若不复位就会看到一个既没头部也没底栏、滚动位置还停在中间的页面。
     // 安卓 `FtApp.kt:91-99` 正是为此在所有帧切换时 `chrome.updateCollapsed(false)`。
     this.resetChrome()
     this.loadReviewData()
+    TelemetryService.reportOnce('review_viewed')
   }
 
   /** 头部/底栏回到展开态，并让下一次滚动重新取锚点（否则判定会与真实位移错位）。 */

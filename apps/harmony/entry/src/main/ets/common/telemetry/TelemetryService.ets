@@ -25,10 +25,20 @@
  */
 import { TELEMETRY_EVENT_SPECS, TelemetryEventSpec, TelemetryPropSpec } from '../services/TelemetryEventCatalog'
 
-/** 单个上报属性（catalog 的 props 白名单逐条校验后才会进 sink）。 */
+/**
+ * 单个上报属性（catalog 的 props 白名单逐条校验后才会进 sink）。
+ *
+ * 值分两条通道：枚举型走 [value]（字符串），数值型走 [valueNumber]（真数字）。
+ * 为什么要分开：契约里 `workout_completed.exercise_count` 是 **integer**，服务端按
+ * `jsonb_typeof(v_value) <> 'number'` 校验，发成 `"5"` 会被硬拒 400；而字符串字段一律按
+ * 枚举比对。两条通道让「类型」在编译期就分开，不必靠调用方自觉。
+ */
 export interface TelemetryProp {
   key: string
+  /** 字符串值（枚举型）。数值型 prop 此字段为 ''。 */
   value: string
+  /** 数值型值（如 exercise_count）。undefined = 本 prop 不是数值型。 */
+  valueNumber?: number
 }
 
 /** 上报通道。端点交付后实现本接口并注入即可，调用点不变。 */
@@ -291,7 +301,12 @@ class TelemetryService {
     if (props.length > 0) {
       const parts: string[] = []
       for (let index = 0; index < props.length; index++) {
-        parts.push(JSON.stringify(props[index].key) + ':' + JSON.stringify(props[index].value))
+        const prop: TelemetryProp = props[index]
+        // 数值型必须发**真数字**（不带引号）：服务端按 jsonb_typeof 校验，`"5"` 是 string，整行被拒。
+        const encoded: string = prop.valueNumber === undefined
+          ? JSON.stringify(prop.value)
+          : prop.valueNumber.toString()
+        parts.push(JSON.stringify(prop.key) + ':' + encoded)
       }
       body += ',"props":{' + parts.join(',') + '}'
     }
@@ -333,11 +348,43 @@ class TelemetryService {
         return TELEMETRY_DROP_UNKNOWN_PROP
       }
       const values: string[] = allowed.values
-      if (values.length > 0 && values.indexOf(prop.value) < 0) {
+      if (values.length === 0) {
+        // 数值型键（如 exercise_count）：必须走 valueNumber 且在服务端区间内是整数。
+        // 发字符串会被服务端按 `jsonb_typeof <> 'number'` 拒掉，所以本地先判成其他 props 问题。
+        if (prop.valueNumber === undefined) {
+          return TELEMETRY_DROP_OTHER_PROPS
+        }
+        if (!this.isAcceptableNumber(prop.valueNumber)) {
+          return TELEMETRY_DROP_OTHER_PROPS
+        }
+        continue
+      }
+      // 枚举型键：不许改走数值通道（那会变成 number，服务端按枚举比对必然失败）。
+      if (prop.valueNumber !== undefined) {
+        return TELEMETRY_DROP_OTHER_PROPS
+      }
+      if (values.indexOf(prop.value) < 0) {
         return TELEMETRY_DROP_ENUM_RANGE
       }
     }
     return ''
+  }
+
+  /**
+   * 数值型 prop 的本地形状检查：整数、非负、有限。
+   *
+   * **不在这里复刻服务端的区间白名单**（`exercise_count` 1..500 的定义在迁移 SQL 与
+   * `contracts/telemetry-events.json` 里，是唯一真源）：本层只挡「类型/形状明显不合规」，
+   * 越界值由服务端拒掉并回 4xx（将来按 `http_4xx` 计数）。多写一份区间就会多一个漂移点。
+   */
+  private isAcceptableNumber(value: number): boolean {
+    if (!Number.isFinite(value)) {
+      return false
+    }
+    if (value < 0) {
+      return false
+    }
+    return Math.floor(value) === value
   }
 
   private appendCount(parts: string[], reason: string, count: number): void {
@@ -348,9 +395,15 @@ class TelemetryService {
   }
 }
 
-/** 构造一条 prop（调用点少写一层对象字面量，避免 ArkTS 的非字面量推断问题）。 */
+/** 构造一条**枚举型** prop（调用点少写一层对象字面量，避免 ArkTS 的非字面量推断问题）。 */
 export function telemetryProp(key: string, value: string): TelemetryProp {
   const prop: TelemetryProp = { key: key, value: value }
+  return prop
+}
+
+/** 构造一条**数值型** prop（真数字，如 `exercise_count`）。 */
+export function telemetryNumberProp(key: string, value: number): TelemetryProp {
+  const prop: TelemetryProp = { key: key, value: '', valueNumber: value }
   return prop
 }
 

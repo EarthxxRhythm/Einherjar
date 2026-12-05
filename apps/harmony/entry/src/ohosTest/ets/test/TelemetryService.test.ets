@@ -23,6 +23,7 @@ import TelemetryService, {
   TelemetryDropCounts,
   TelemetryProp,
   TelemetrySink,
+  telemetryNumberProp,
   telemetryProp
 } from '../../../main/ets/common/telemetry/TelemetryService'
 
@@ -174,6 +175,56 @@ export default function telemetryServiceTest(): void {
       const expected: string = new Date(OCCURRED_AT).toISOString()
       expect(body.indexOf('"occurred_at":"' + expected + '"') >= 0).assertTrue()
       expect(expected.endsWith('Z')).assertTrue()
+    })
+  })
+
+  describe('TelemetryService — 数值型 prop（契约里的 integer 键）', () => {
+
+    beforeEach(() => {
+      TelemetryService.useSink(undefined)
+      TelemetryService.resetDropCounts()
+    })
+
+    it('数值型发真数字，不带引号（服务端按 jsonb_typeof 校验）', 0, () => {
+      const body: string = TelemetryService.buildPayload(
+        'workout_completed', [telemetryNumberProp('exercise_count', 4)], 1764928353123,
+        'install_abc123', 'harmony', '1.0.0')
+      expect(body.indexOf('"props":{"exercise_count":4}') >= 0).assertTrue()
+      // 反证：绝不能是字符串 "4"
+      expect(body.indexOf('"exercise_count":"4"')).assertEqual(-1)
+    })
+
+    it('数值键发成字符串 → 其他 props 问题，且不进 sink', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+      TelemetryService.useSink(sink)
+      // 这是本轮修的坑：老 API 只能传字符串，服务端会按 jsonb_typeof <> 'number' 硬拒。
+      TelemetryService.report('workout_completed', [telemetryProp('exercise_count', '4')])
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_OTHER_PROPS)).assertEqual(1)
+      expect(sink.names.length).assertEqual(0)
+    })
+
+    it('枚举键发成数字 → 其他 props 问题', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+      TelemetryService.useSink(sink)
+      TelemetryService.report('plan_enabled', [telemetryNumberProp('source', 3)])
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_OTHER_PROPS)).assertEqual(1)
+      expect(sink.names.length).assertEqual(0)
+    })
+
+    it('非整数 / 负数 → 其他 props 问题（服务端只收整数区间）', 0, () => {
+      TelemetryService.useSink(new RecordingSink())
+      TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', 3.5)])
+      TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', -1)])
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_OTHER_PROPS)).assertEqual(2)
+    })
+
+    it('合法数值事件正常进 sink（链路通）', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+      TelemetryService.useSink(sink)
+      TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', 4)])
+      expect(sink.names.length).assertEqual(1)
+      expect(sink.names[0]).assertEqual('workout_completed')
+      expect(sink.sent[0][0].valueNumber).assertEqual(4)
     })
   })
 

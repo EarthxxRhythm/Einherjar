@@ -30,7 +30,12 @@ class TelemetryServiceTest {
     private class RecordingSink : TelemetrySink {
         val names = mutableListOf<String>()
 
-        override fun send(eventName: String, props: Map<String, String>, occurredAt: Long) {
+        override fun send(
+                eventName: String,
+                props: Map<String, String>,
+                numbers: Map<String, Int>,
+                occurredAt: Long,
+            ) {
             names += eventName
         }
     }
@@ -129,6 +134,67 @@ class TelemetryServiceTest {
         TelemetryService.useSink(null)
         TelemetryService.report("workout_started", mapOf("entry" to "home"))
         assertEquals(1, sink.names.size)
+    }
+
+    @Test
+    fun `数值型 prop 发真数字不带引号`() {
+        val body = TelemetryService.buildPayload(
+            "workout_completed",
+            emptyMap(),
+            1764928353123L,
+            "install_abc123",
+            "android",
+            "1.0.0",
+            numbers = mapOf("exercise_count" to 4),
+        )
+        assertTrue(body.contains("\"props\":{\"exercise_count\":4}"))
+        // 反证：绝不能是字符串 "4"
+        assertFalse(body.contains("\"exercise_count\":\"4\""))
+    }
+
+    @Test
+    fun `数值键发成字符串算其他 props 问题且不进 sink`() {
+        val sink = RecordingSink()
+        TelemetryService.useSink(sink)
+        // 这是本轮修的坑：老 API 只能传字符串，服务端会按 jsonb_typeof <> 'number' 硬拒。
+        TelemetryService.report("workout_completed", mapOf("exercise_count" to "4"))
+        assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.OTHER_PROPS))
+        assertEquals(0, sink.names.size)
+    }
+
+    @Test
+    fun `枚举键发成数字算其他 props 问题`() {
+        val sink = RecordingSink()
+        TelemetryService.useSink(sink)
+        TelemetryService.report("plan_enabled", numbers = mapOf("source" to 3))
+        assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.OTHER_PROPS))
+        assertEquals(0, sink.names.size)
+    }
+
+    @Test
+    fun `负数算其他 props 问题`() {
+        TelemetryService.useSink(RecordingSink())
+        TelemetryService.report("workout_completed", numbers = mapOf("exercise_count" to -1))
+        assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.OTHER_PROPS))
+    }
+
+    @Test
+    fun `同一个键同时出现在两条通道算其他 props 问题`() {
+        TelemetryService.useSink(RecordingSink())
+        TelemetryService.report(
+            "workout_completed",
+            props = mapOf("exercise_count" to "4"),
+            numbers = mapOf("exercise_count" to 4),
+        )
+        assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.OTHER_PROPS))
+    }
+
+    @Test
+    fun `合法数值事件正常进 sink`() {
+        val sink = RecordingSink()
+        TelemetryService.useSink(sink)
+        TelemetryService.report("workout_completed", numbers = mapOf("exercise_count" to 4))
+        assertEquals(listOf("workout_completed"), sink.names)
     }
 
     /**

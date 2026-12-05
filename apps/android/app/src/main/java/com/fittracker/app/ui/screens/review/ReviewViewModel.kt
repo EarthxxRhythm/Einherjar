@@ -23,6 +23,7 @@ import com.fittracker.app.data.service.WeeklyStats
 import com.fittracker.app.data.service.WeightUnit
 import com.fittracker.app.data.service.WeightUtils
 import com.fittracker.app.data.service.WorkoutRepository
+import com.fittracker.app.data.telemetry.TelemetryService
 import com.fittracker.app.data.service.WorkoutSessionService
 import com.fittracker.app.data.service.currentLanguageTag
 import com.fittracker.app.data.service.stats.PersonalRecordService
@@ -105,6 +106,11 @@ class ReviewViewModel(application: Application) : AndroidViewModel(application) 
      * 装载回顾数据。逐行等价迁移自原 `ReviewScreen.kt:198-292` 的 `LaunchedEffect(Unit)`。
      */
     suspend fun load() {
+        // `review_viewed`：load() 由屏侧 `LaunchedEffect(Unit)` 触发，等价于「看了一次回顾」。
+        // 用 reportOnce（一次进程内最多一条）而不是 report：来回切 tab 会刷量，口径与
+        // `home_empty_state_shown` 一致。本事件无 props，**不传 props**（传空数组会让服务端
+        // 按 props_not_object 拒整行）。
+        TelemetryService.reportOnce("review_viewed")
         val res = getApplication<Application>().resources
         val now = System.currentTimeMillis()
         val settings = SettingsService.loadSettings(store)

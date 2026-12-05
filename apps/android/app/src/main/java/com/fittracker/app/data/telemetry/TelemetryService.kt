@@ -32,7 +32,14 @@ import java.util.TimeZone
  * nickname / 身高体重 / planId / sessionId / 组次重量 / 任何系统设备标识 / 自由文本。
  */
 interface TelemetrySink {
-    fun send(eventName: String, props: Map<String, String>, occurredAt: Long)
+    /**
+     * 交付一条事件。枚举型值在 [props]（字符串），数值型值在 [numbers]（真数字）。
+     *
+     * 两条通道对应服务端的两种校验：枚举值按白名单比对，数值按 `jsonb_typeof = number`
+     * 加区间。通道实现负责把两者合成同一个 `props` 对象（见 [TelemetryService.buildPayload]），
+     * **不得把数字转成字符串**（服务端会整行拒掉）。
+     */
+    fun send(eventName: String, props: Map<String, String>, numbers: Map<String, Int>, occurredAt: Long)
 }
 
 /**
@@ -117,27 +124,44 @@ object TelemetryService {
     /**
      * 上报一个事件。关闭状态、事件名不在清单、props 越界时静默丢弃。
      *
+     * 值分两条通道：[props] 是枚举型（字符串），[numbers] 是数值型（真数字）。
+     * 为什么要分开：契约里 `workout_completed.exercise_count` 是 **integer**，服务端按
+     * `jsonb_typeof(v_value) <> 'number'` 校验，发成 `"5"` 会被硬拒 400；字符串字段一律按枚举
+     * 比对。两条通道让类型在编译期就分开，不必靠调用方自觉。
+     *
      * 不抛异常：埋点是旁路，任何校验失败都不该影响用户正在做的事。
      */
-    fun report(eventName: String, props: Map<String, String> = emptyMap()) {
+    fun report(
+        eventName: String,
+        props: Map<String, String> = emptyMap(),
+        numbers: Map<String, Int> = emptyMap(),
+    ) {
         val current = sink ?: return
-        val reason = classify(eventName, props)
+        val reason = classify(eventName, props, numbers)
         if (reason != null) {
             recordDrop(reason)
             Log.w(TAG, "dropped event $eventName reason=${reason.code} count=${dropCount(reason)}")
             return
         }
-        current.send(eventName, props, System.currentTimeMillis())
+        current.send(eventName, props, numbers, System.currentTimeMillis())
     }
 
     /** 同一进程内最多上报一次（用于「卡片露出一次」这类语义）。 */
-    fun reportOnce(eventName: String, props: Map<String, String> = emptyMap()) {
+    fun reportOnce(
+        eventName: String,
+        props: Map<String, String> = emptyMap(),
+        numbers: Map<String, Int> = emptyMap(),
+    ) {
         if (!reportedOnce.add(eventName)) return
-        report(eventName, props)
+        report(eventName, props, numbers)
     }
 
     /** 按 catalog 校验（外部调用点 / 单测用）：true = 可以上报。 */
-    fun isAllowed(eventName: String, props: Map<String, String>): Boolean = classify(eventName, props) == null
+    fun isAllowed(
+        eventName: String,
+        props: Map<String, String>,
+        numbers: Map<String, Int> = emptyMap(),
+    ): Boolean = classify(eventName, props, numbers) == null
 
     /** 记一条丢弃。sink 自己拦下的（例如它认为 payload 不合规）也走这里，保证「所有丢弃都有计数」。 */
     fun recordDrop(reason: TelemetryDropReason) {
@@ -204,6 +228,7 @@ object TelemetryService {
         installId: String,
         platform: String,
         appVersion: String,
+        numbers: Map<String, Int> = emptyMap(),
     ): String {
         val body = StringBuilder("{")
             .append("\"event_name\":").append(quote(eventName))
@@ -211,9 +236,13 @@ object TelemetryService {
             .append(",\"install_id\":").append(quote(installId))
             .append(",\"platform\":").append(quote(platform))
             .append(",\"app_version\":").append(quote(appVersion))
-        if (props.isNotEmpty()) {
+        if (props.isNotEmpty() || numbers.isNotEmpty()) {
             body.append(",\"props\":{")
-            body.append(props.entries.joinToString(",") { (key, value) -> quote(key) + ":" + quote(value) })
+            // 枚举型发字符串，数值型发**真数字**（不带引号）：服务端按 jsonb_typeof 校验，
+            // `"5"` 是 string，整行会被拒。
+            val encoded = props.entries.map { (key, value) -> quote(key) + ":" + quote(value) } +
+                numbers.entries.map { (key, value) -> quote(key) + ":" + value.toString() }
+            body.append(encoded.joinToString(","))
             body.append("}")
         }
         return body.append("}").toString()
@@ -250,17 +279,35 @@ object TelemetryService {
      * 判定顺序即优先级：事件名 → 「事件声明不带 props」→ 逐条 prop 的键 → 逐条 prop 的值。
      * 顺序会决定一处错误被记成哪一类，故写死在这里（而不是散在调用点）。
      */
-    private fun classify(eventName: String, props: Map<String, String>): TelemetryDropReason? {
+    private fun classify(
+        eventName: String,
+        props: Map<String, String>,
+        numbers: Map<String, Int>,
+    ): TelemetryDropReason? {
         val spec = TelemetryEventCatalog.EVENT_SPECS.firstOrNull { it.name == eventName }
             ?: return TelemetryDropReason.UNKNOWN_EVENT
         // 事件声明不带 props 时传了 props：不是「键未知」，是形状不对（常见于复制了别的调用点）。
-        if (props.isNotEmpty() && spec.props.isEmpty()) return TelemetryDropReason.OTHER_PROPS
+        if ((props.isNotEmpty() || numbers.isNotEmpty()) && spec.props.isEmpty()) {
+            return TelemetryDropReason.OTHER_PROPS
+        }
+        // 同一个键不许同时出现在两条通道里（合成 JSON 时后者会静默覆盖前者）。
+        if (props.keys.any { numbers.containsKey(it) }) return TelemetryDropReason.OTHER_PROPS
         for ((key, value) in props) {
             val allowed = spec.props.firstOrNull { it.key == key }
                 ?: return TelemetryDropReason.UNKNOWN_PROP_KEY
-            if (allowed.values.isNotEmpty() && !allowed.values.contains(value)) {
-                return TelemetryDropReason.ENUM_VALUE_OUT_OF_RANGE
+            if (allowed.values.isEmpty()) {
+                // 数值型键（如 exercise_count）必须走 numbers：发成字符串会被服务端按
+                // `jsonb_typeof <> 'number'` 拒掉，本地先判成其他 props 问题。
+                return TelemetryDropReason.OTHER_PROPS
             }
+            if (!allowed.values.contains(value)) return TelemetryDropReason.ENUM_VALUE_OUT_OF_RANGE
+        }
+        for ((key, value) in numbers) {
+            val allowed = spec.props.firstOrNull { it.key == key }
+                ?: return TelemetryDropReason.UNKNOWN_PROP_KEY
+            // 枚举型键不许改走数值通道（会变成 number，服务端按枚举比对必然失败）。
+            if (allowed.values.isNotEmpty()) return TelemetryDropReason.OTHER_PROPS
+            if (value < 0) return TelemetryDropReason.OTHER_PROPS
         }
         return null
     }
