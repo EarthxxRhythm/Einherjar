@@ -96,6 +96,8 @@
 
 开关当前**默认关闭**（隐私政策未终审）；服务端 `telemetry_config.enabled = false` 时客户端写入不落库也不报错。放开开关属产品决策，不由客户端代码决定。
 
+上报体形状（两端 `TelemetryService.buildPayload` 同口径，单测锁住）：单条对象，字段 `event_name` / `occurred_at` / `install_id` / `platform` / `app_version`。**无 props 的事件整条省略 `props` 字段，不得发 `[]`**——服务端按 `jsonb_typeof(new.props)` 校验，数组的类型是 `array` 不是 `object`，整行会被 `telemetry_reject('props_not_object')` 拒掉；而客户端 `isAllowed()` 对 `[]` 是放行的，本地看不出问题。
+
 **客户端丢弃要按 reason 计数**（两端 `TelemetryService` 同口径）：四个本地校验类 `unknown_event` / `unknown_prop_key` / `enum_value_out_of_range` / `other_props`，两个通道回执类 `http_4xx` / `http_error`。计数只在内存里（不落盘、不上报），`dropSummary()` 给出一行可读摘要。为什么必须计数：丢弃本身是静默的，没有分类计数时「安卓少发一个事件」只能靠人肉比对漏斗。HTTP 侧的两条纪律：**4xx 不重试**（`isRetryableStatus` 对 4xx 返回 false，重发不会有不同结果）、**任何上报失败都不得冒泡**（不弹窗、不阻断、不影响登录与训练）。
 
 ## 首练卡固定动作集合（双端同值同序）

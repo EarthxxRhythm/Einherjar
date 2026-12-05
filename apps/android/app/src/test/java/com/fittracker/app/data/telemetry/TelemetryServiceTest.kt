@@ -35,6 +35,10 @@ class TelemetryServiceTest {
         }
     }
 
+    private companion object {
+        const val OCCURRED_AT = 1764928353123L
+    }
+
     @Before
     fun setUp() {
         TelemetryService.useSink(null)
@@ -87,6 +91,67 @@ class TelemetryServiceTest {
             "unknown_event=1 enum_value_out_of_range=2",
             TelemetryService.dropSummary(),
         )
+    }
+
+    /**
+     * 服务端 `20261205000000_telemetry_events.sql` 的 props_not_object 分支：
+     * `if new.props is not null and jsonb_typeof(new.props) <> 'object'` → 整行硬拒。
+     * `[]` 的类型是 array，所以**无 props 的事件必须整条省略 props 字段**；而本地
+     * `isAllowed()` 对空 props 是放行的，所以这条只能靠报文断言锁住。
+     */
+    @Test
+    fun `无 props 的事件整条省略 props 不得发空数组`() {
+        val body = TelemetryService.buildPayload(
+            "home_empty_state_shown",
+            emptyMap(),
+            OCCURRED_AT,
+            "install_abc123",
+            "android",
+            "1.0.0",
+        )
+        assertFalse(body.contains("\"props\""))
+        assertFalse(body.contains("[]"))
+        assertTrue(body.contains("\"event_name\":\"home_empty_state_shown\""))
+        assertTrue(body.contains("\"install_id\":\"install_abc123\""))
+        assertTrue(body.contains("\"platform\":\"android\""))
+        assertTrue(body.contains("\"app_version\":\"1.0.0\""))
+    }
+
+    @Test
+    fun `有 props 的事件 props 是对象而不是数组`() {
+        val body = TelemetryService.buildPayload(
+            "plan_enabled",
+            mapOf("source" to "preset"),
+            OCCURRED_AT,
+            "install_abc123",
+            "android",
+            "1.0.0",
+        )
+        assertTrue(body.contains("\"props\":{\"source\":\"preset\"}"))
+        // 转义正确性：值里带引号时不得破出字符串
+        val escaped = TelemetryService.buildPayload(
+            "review_viewed",
+            emptyMap(),
+            OCCURRED_AT,
+            "install_\"x\"",
+            "android",
+            "1.0.0",
+        )
+        assertTrue(escaped.contains("\"install_id\":\"install_\\\"x\\\"\""))
+    }
+
+    @Test
+    fun `occurred_at 是 ISO UTC 且到毫秒`() {
+        val body = TelemetryService.buildPayload(
+            "review_viewed",
+            emptyMap(),
+            OCCURRED_AT,
+            "install_abc123",
+            "android",
+            "1.0.0",
+        )
+        // 1764928353123 → 2025-12-05T09:52:33.123Z（UTC，与鸿蒙 Date.toISOString() 同形）
+        assertTrue(body.contains("\"occurred_at\":\"2025-12-05T09:52:33.123Z\""))
     }
 
     @Test

@@ -1,6 +1,9 @@
 package com.fittracker.app.data.telemetry
 
 import android.util.Log
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * 埋点上报层（Android 侧）。**默认关闭，端点未就绪时不发任何字节**。
@@ -154,6 +157,66 @@ object TelemetryService {
      * 4xx = false（重发不会有不同结果）；0 = 本地网络错误，可重发；其余（5xx / 未知）= true。
      */
     fun isRetryableStatus(statusCode: Int): Boolean = statusCode !in 400..499
+
+    /**
+     * 组装一条上报体（PostgREST 单条对象，字段名见迁移头注）。
+     *
+     * **无 props 的事件必须整条省略 `props` 字段**，不能发 `[]`：
+     * 服务端触发器按 `jsonb_typeof(new.props)` 校验，`[]` 的类型是 `array` 而不是 `object`，
+     * 整行会被 `telemetry_reject('props_not_object')` 拒掉——而客户端 [isAllowed] 只判
+     * 「声明不带 props 时不许传 props」，`[]` 在本地是**放行**的，本地看起来一切正常。
+     * 两端同口径（鸿蒙 `buildPayload`），由 [TelemetryServiceTest] 锁住。
+     *
+     * 身份字段由调用方给：本层是纯函数，不读设备、不读设置，才能被单测逐字断言。
+     * 时间戳用手写 UTC 格式化（`minSdk = 24` 不引 `java.time`，同 `StatsDashboardService` 口径），
+     * 位数固定到毫秒，与鸿蒙 `Date.toISOString()` 同形。
+     */
+    fun buildPayload(
+        eventName: String,
+        props: Map<String, String>,
+        occurredAt: Long,
+        installId: String,
+        platform: String,
+        appVersion: String,
+    ): String {
+        val body = StringBuilder("{")
+            .append("\"event_name\":").append(quote(eventName))
+            .append(",\"occurred_at\":").append(quote(isoUtc(occurredAt)))
+            .append(",\"install_id\":").append(quote(installId))
+            .append(",\"platform\":").append(quote(platform))
+            .append(",\"app_version\":").append(quote(appVersion))
+        if (props.isNotEmpty()) {
+            body.append(",\"props\":{")
+            body.append(props.entries.joinToString(",") { (key, value) -> quote(key) + ":" + quote(value) })
+            body.append("}")
+        }
+        return body.append("}").toString()
+    }
+
+    /** JSON 字符串字面量（转义引号 / 反斜杠 / 控制符）。 */
+    private fun quote(value: String): String = "\"" + value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t") + "\""
+
+    /** `yyyy-MM-ddTHH:mm:ss.SSSZ`（UTC，恒定毫秒 3 位，与鸿蒙 `toISOString()` 同形）。 */
+    private fun isoUtc(epochMillis: Long): String {
+        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US)
+        calendar.timeInMillis = epochMillis
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ",
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH) + 1,
+            calendar.get(Calendar.DAY_OF_MONTH),
+            calendar.get(Calendar.HOUR_OF_DAY),
+            calendar.get(Calendar.MINUTE),
+            calendar.get(Calendar.SECOND),
+            calendar.get(Calendar.MILLISECOND),
+        )
+    }
 
     /**
      * 按 catalog 分类一条事件：null = 合规；否则返回原因。

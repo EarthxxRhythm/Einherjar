@@ -95,7 +95,7 @@ class TelemetryService {
    *
    * 不发异常：埋点是旁路，任何校验失败都不该影响用户正在做的事。
    */
-  report(eventName: string, props: TelemetryProp[]): void {
+  report(eventName: string, props: TelemetryProp[] = []): void {
     if (this.sink === undefined) {
       return
     }
@@ -110,7 +110,7 @@ class TelemetryService {
   }
 
   /** 同一进程内最多上报一次（用于「卡片露出一次」这类语义）。 */
-  reportOnce(eventName: string, props: TelemetryProp[]): void {
+  reportOnce(eventName: string, props: TelemetryProp[] = []): void {
     if (this.reportedOnce.indexOf(eventName) >= 0) {
       return
     }
@@ -233,6 +233,41 @@ class TelemetryService {
       return false
     }
     return true
+  }
+
+  /**
+   * 组装一条上报体（PostgREST 单条对象，字段名见迁移头注）。
+   *
+   * **无 props 的事件必须整条省略 `props` 字段**，不能发 `[]`：
+   * 服务端触发器按 `jsonb_typeof(new.props)` 校验，`[]` 的类型是 `array` 而不是 `object`，
+   * 整行会被 `telemetry_reject('props_not_object')` 拒掉——而客户端 `isAllowed()` 只判
+   * 「声明不带 props 时不许传 props」，`[]` 在本地是**放行**的，本地看起来一切正常。
+   * 两端同口径（安卓 `buildPayload`），由 `TelemetryService.test.ets` 锁住。
+   *
+   * 身份字段（install_id / platform / app_version）由调用方给：本层是纯函数，
+   * 不读设备、不读设置，才能被单测逐字断言。
+   */
+  buildPayload(
+    eventName: string,
+    props: TelemetryProp[],
+    occurredAt: number,
+    installId: string,
+    platform: string,
+    appVersion: string
+  ): string {
+    let body: string = '{"event_name":' + JSON.stringify(eventName) +
+      ',"occurred_at":' + JSON.stringify(new Date(occurredAt).toISOString()) +
+      ',"install_id":' + JSON.stringify(installId) +
+      ',"platform":' + JSON.stringify(platform) +
+      ',"app_version":' + JSON.stringify(appVersion)
+    if (props.length > 0) {
+      const parts: string[] = []
+      for (let index = 0; index < props.length; index++) {
+        parts.push(JSON.stringify(props[index].key) + ':' + JSON.stringify(props[index].value))
+      }
+      body += ',"props":{' + parts.join(',') + '}'
+    }
+    return body + '}'
   }
 
   /**

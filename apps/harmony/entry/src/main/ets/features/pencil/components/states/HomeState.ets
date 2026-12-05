@@ -351,7 +351,9 @@ export class HomeState extends StateBase {
     this.firstWorkoutMuscleText = card.muscleText
     if (card.visible) {
       // 一次进程内只报一次「空态露出」，否则每次 tab 切回首页都算一次露出。
-      TelemetryService.reportOnce('home_empty_state_shown', [])
+      // 无 props 的事件**不传 props**（与安卓 `reportOnce("home_empty_state_shown")` 同形）：
+      // 传 `[]` 会让服务端按 `props_not_object` 拒掉整行——数组的类型是 array 不是 object。
+      TelemetryService.reportOnce('home_empty_state_shown')
     }
   }
 

@@ -94,6 +94,49 @@ export default function telemetryServiceTest(): void {
     })
   })
 
+  describe('TelemetryService — 上报体形状（服务端触发器口径）', () => {
+
+    /**
+     * 服务端 `20261205000000_telemetry_events.sql` 的 props_not_object 分支：
+     * `if new.props is not null and jsonb_typeof(new.props) <> 'object'` → 整行硬拒。
+     * `[]` 的类型是 array，所以**无 props 的事件必须整条省略 props 字段**；而本地
+     * `isAllowed()` 对 `[]` 是放行的（只在「声明不带 props 却传了 props」时拦），
+     * 所以这条只能靠报文断言锁住，不能靠 isAllowed。
+     */
+    const INSTALL_ID: string = 'install_abc123'
+    const PLATFORM: string = 'harmony'
+    const APP_VERSION: string = '1.0.0'
+    const OCCURRED_AT: number = 1764928353123
+
+    it('无 props 的事件：整条省略 props，不得发 []', 0, () => {
+      const body: string = TelemetryService.buildPayload(
+        'home_empty_state_shown', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
+      expect(body.indexOf('"props"')).assertEqual(-1)
+      expect(body.indexOf('[]')).assertEqual(-1)
+      expect(body.indexOf('"event_name":"home_empty_state_shown"') >= 0).assertTrue()
+      // 身份字段必须齐（服务端对 install_id / platform / app_version 都有格式校验）
+      expect(body.indexOf('"install_id":"' + INSTALL_ID + '"') >= 0).assertTrue()
+      expect(body.indexOf('"platform":"harmony"') >= 0).assertTrue()
+      expect(body.indexOf('"app_version":"1.0.0"') >= 0).assertTrue()
+    })
+
+    it('有 props 的事件：props 是对象而不是数组', 0, () => {
+      const body: string = TelemetryService.buildPayload(
+        'plan_enabled', [telemetryProp('source', 'preset')], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
+      expect(body.indexOf('"props":{"source":"preset"}') >= 0).assertTrue()
+      // 报文本身必须是合法 JSON（双引号/花括号配平），否则 PostgREST 直接 400。
+      expect(JSON.parse(body) !== undefined).assertTrue()
+    })
+
+    it('occurred_at 是 ISO UTC 且到毫秒（与安卓同形）', 0, () => {
+      const body: string = TelemetryService.buildPayload(
+        'review_viewed', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
+      const expected: string = new Date(OCCURRED_AT).toISOString()
+      expect(body.indexOf('"occurred_at":"' + expected + '"') >= 0).assertTrue()
+      expect(expected.endsWith('Z')).assertTrue()
+    })
+  })
+
   describe('TelemetryService — 4xx 不重试、绝不上抛', () => {
 
     beforeEach(() => {
