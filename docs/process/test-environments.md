@@ -308,6 +308,8 @@ node tools/device-smoke.mjs
 - **派验证任务前先确认三件事**（2026-12-05）：① 验的是哪个 sha（`git log -1` / `git merge-base --is-ancestor`）；② 命令在当前树能否命中（`-ClassNames` 是否真的匹配到用例）；③ 预期输出长什么样（例：`tests run` 应约等于多少）。
   否则“绿”可能是验了别的东西：修复前的 sha、不命中的过滤、或没跑完的批次。**“让它去验”本身也要先验。**
 - **`-ClassNames` 过滤不命中同样产出 `tests run: 0`**（2026-12-05）：`ohos-test.ps1 -ClassNames "<describe 全名>"` 在该 suite 上三次尝试均 0 tests（批次 `20261205-212749-p21556`：`status: failed · tests run: 0 · failure: 0 · result code: 0`）。也就是说 **class 过滤不生效 ≠ 没有失败**。所以：① 不得用 `-ClassNames` 作为通过依据；② 定向验证只能用全量批次 + 在日志里核到目标用例名；③ `tests run: 0` 与“过滤没命中”都要先归因再下结论。
+- **假绿第七种：校验范围被静默缩小**（2026-12-05）：门禁自身的相对路径跟调用者 cwd，于是“全仓检查”变成了“某个子树检查”。实例：`check-gates` 里的 `git diff --check` 在 `apps/harmony` 下运行时只扫鸿蒙子树，把“全仓行尾空白”悄悄缩成“子树行尾空白”。
+  与前六种的区别：前六种都在门禁**外部**（产物、路径、退出码、sink、设备选择、跑完没跑完），这一种发生在门禁**内部**——**校验器自己少看了一半，而它看起来仍在正常工作**，因此更难发现。处置要求：门禁入口 `process.chdir(appRoot)` 脱离 cwd；凡声明“全仓”的检查必须显式指定仓库根。
 - **假红（与假绿并列的独立类别）**：工作目录不同导致路径解析失败，门禁报红但代码没问题。
   实例（2026-12-05）：从仓根跑 `node apps/harmony/tools/check-gates.mjs --skip-build` → `[gate] gates ok=1 fail=10`，首条错误是 `Cannot find module '…\FitTracker\tools\content\build-content.mjs'`；从 `apps/harmony` 跑同一道 → `[gate] gates ok=11 fail=0`。
   **为什么单列一类**：假绿会让你带着缺陷上线，假红不会漏问题，但会**消耗人对红的敏感度**——一个动不动就红的环境，真红就没人当回事了。
