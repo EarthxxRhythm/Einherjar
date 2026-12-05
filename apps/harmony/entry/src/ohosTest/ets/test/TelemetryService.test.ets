@@ -11,6 +11,8 @@
  *  5. **绝不上抛**：越界调用不抛异常、不触碰 sink（埋点是旁路，不能影响登录与训练）。
  */
 import { describe, it, expect, beforeEach } from '@ohos/hypium'
+import { abilityDelegatorRegistry } from '@kit.TestKit'
+import SettingsService from '../../../main/ets/common/services/SettingsService'
 import TelemetryService, {
   TELEMETRY_DELIVERY_NOT_WIRED,
   TELEMETRY_DELIVERY_WIRED,
@@ -49,6 +51,22 @@ interface ParsedPayload {
   props?: ParsedPayloadProps
 }
 
+/**
+ * 接线并**同时**给出用户同意。
+ *
+ * 两个条件是分开的：`useSink` 只代表「有通道」，`setAnonymousEnabled(true)` 才代表「用户同意送」。
+ * 忘了后者时事件不会离开进程，断言会以「0 发送」的形式静默失败，所以凡是要断言「真的发出去了」
+ * 的用例都走这里。
+ */
+function getTestContext(): Context {
+  return abilityDelegatorRegistry.getAbilityDelegator().getAppContext()
+}
+
+function wireSink(sink: TelemetrySink): void {
+  TelemetryService.useSink(sink)
+  TelemetryService.setAnonymousEnabled(true)
+}
+
 class RecordingSink implements TelemetrySink {
   sent: TelemetryProp[][] = []
   names: string[] = []
@@ -64,12 +82,13 @@ export default function telemetryServiceTest(): void {
 
     beforeEach(() => {
       TelemetryService.useSink(undefined)
+      TelemetryService.setAnonymousEnabled(false)
       TelemetryService.resetDropCounts()
     })
 
     it('四类本地丢弃各记一条（分类不混在一起）', 0, () => {
       const sink: RecordingSink = new RecordingSink()
-      TelemetryService.useSink(sink)
+      wireSink(sink)
 
       // 1. 未知事件
       TelemetryService.report('not_in_catalog', [])
@@ -91,7 +110,7 @@ export default function telemetryServiceTest(): void {
 
     it('合规事件不被误杀，且计数不动', 0, () => {
       const sink: RecordingSink = new RecordingSink()
-      TelemetryService.useSink(sink)
+      wireSink(sink)
       TelemetryService.resetDropCounts()
 
       TelemetryService.report('workout_started', [telemetryProp('entry', 'home')])
@@ -107,7 +126,7 @@ export default function telemetryServiceTest(): void {
     })
 
     it('summary 只列非零项，可读', 0, () => {
-      TelemetryService.useSink(new RecordingSink())
+      wireSink(new RecordingSink())
       TelemetryService.report('nope', [])
       TelemetryService.report('workout_started', [telemetryProp('entry', 'nope')])
       TelemetryService.report('workout_started', [telemetryProp('entry', 'nope')])
@@ -143,7 +162,7 @@ export default function telemetryServiceTest(): void {
 
     it('注入假通道后守卫通过，且事件真的到达通道（只证明服务侧链路）', 0, () => {
       const sink: RecordingSink = new RecordingSink()
-      TelemetryService.useSink(sink)
+      wireSink(sink)
       expect(TelemetryService.deliveryState()).assertEqual(TELEMETRY_DELIVERY_WIRED)
       TelemetryService.requireWiredSink()
 
@@ -220,6 +239,7 @@ export default function telemetryServiceTest(): void {
 
     beforeEach(() => {
       TelemetryService.useSink(undefined)
+      TelemetryService.setAnonymousEnabled(false)
       TelemetryService.resetDropCounts()
     })
 
@@ -243,7 +263,7 @@ export default function telemetryServiceTest(): void {
 
     it('数值键发成字符串 → 其他 props 问题，且不进 sink', 0, () => {
       const sink: RecordingSink = new RecordingSink()
-      TelemetryService.useSink(sink)
+      wireSink(sink)
       // 这是本轮修的坑：老 API 只能传字符串，服务端会按 jsonb_typeof <> 'number' 硬拒。
       TelemetryService.report('workout_completed', [telemetryProp('exercise_count', '4')])
       expect(TelemetryService.dropCountOf(TELEMETRY_DROP_OTHER_PROPS)).assertEqual(1)
@@ -252,14 +272,14 @@ export default function telemetryServiceTest(): void {
 
     it('枚举键发成数字 → 其他 props 问题', 0, () => {
       const sink: RecordingSink = new RecordingSink()
-      TelemetryService.useSink(sink)
+      wireSink(sink)
       TelemetryService.report('plan_enabled', [telemetryNumberProp('source', 3)])
       expect(TelemetryService.dropCountOf(TELEMETRY_DROP_OTHER_PROPS)).assertEqual(1)
       expect(sink.names.length).assertEqual(0)
     })
 
     it('非整数 / 负数 → 其他 props 问题（服务端只收整数区间）', 0, () => {
-      TelemetryService.useSink(new RecordingSink())
+      wireSink(new RecordingSink())
       TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', 3.5)])
       TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', -1)])
       expect(TelemetryService.dropCountOf(TELEMETRY_DROP_OTHER_PROPS)).assertEqual(2)
@@ -267,7 +287,7 @@ export default function telemetryServiceTest(): void {
 
     it('合法数值事件正常进 sink（链路通）', 0, () => {
       const sink: RecordingSink = new RecordingSink()
-      TelemetryService.useSink(sink)
+      wireSink(sink)
       TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', 4)])
       expect(sink.names.length).assertEqual(1)
       expect(sink.names[0]).assertEqual('workout_completed')
@@ -275,10 +295,98 @@ export default function telemetryServiceTest(): void {
     })
   })
 
+  /**
+   * 闸口：`anonymous` 设置必须真的拦住上报，**不得用「sink 是否存在」代表用户意愿**。
+   *
+   * 三种「零上报」必须分开断言：
+   *   1) 没通道 → 0 发送，且**不增任何 reason**；
+   *   2) 有通道但闸口关 → 0 发送，且**不增任何 reason**（没请求，就不是坏载荷）；
+   *   3) 白名单外的事件（通道 + 同意） → 0 发送，但 `unknown_event` +1。
+   */
+  describe('TelemetryService — 匿名开关闸口（两种零上报可分辨）', () => {
+
+    beforeEach(() => {
+      TelemetryService.useSink(undefined)
+      TelemetryService.setAnonymousEnabled(false)
+      TelemetryService.resetDropCounts()
+    })
+
+    it('三种零/一上报分开：没通道、闸口关、白名单外、通道+同意', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+
+      // 1) 没通道 → 0 发送，不增任何 reason
+      TelemetryService.useSink(undefined)
+      TelemetryService.setAnonymousEnabled(true)
+      TelemetryService.report('review_viewed')
+      expect(sink.names.length).assertEqual(0)
+      expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+
+      // 2) 有通道但闸口关 → 0 发送，**也不增任何 reason**
+      TelemetryService.useSink(sink)
+      TelemetryService.setAnonymousEnabled(false)
+      expect(TelemetryService.deliveryState()).assertEqual(TELEMETRY_DELIVERY_WIRED)
+      expect(TelemetryService.isWired()).assertTrue()
+      expect(TelemetryService.isEnabled()).assertFalse()
+      TelemetryService.report('review_viewed')
+      expect(sink.names.length).assertEqual(0)
+      expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+
+      // 3) 通道 + 同意 → 真的交给 sink
+      TelemetryService.setAnonymousEnabled(true)
+      expect(TelemetryService.isEnabled()).assertTrue()
+      TelemetryService.report('review_viewed')
+      expect(sink.names.length).assertEqual(1)
+      expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+
+      // 4) 通道 + 同意 + 白名单外 → 0 发送，unknown_event +1（与前三种零可分辨）
+      TelemetryService.report('not_in_catalog', [])
+      expect(sink.names.length).assertEqual(1)
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_UNKNOWN_EVENT)).assertEqual(1)
+    })
+
+    /**
+     * 闸口必须**真的消费设置**（这正是此前缺的那一环：设置只有存储与回显、没有消费点）。
+     * 读设置与写开关两个入口都要镜像，否则「界面关掉了、进程里还是 true」。
+     */
+    it('闸口读设置：读盘与写开关都会镜像到上报层', 0, async () => {
+      const context: Context = getTestContext()
+      TelemetryService.setAnonymousEnabled(false)
+
+      await SettingsService.saveToggle(context, 'anonymous', true)
+      expect(TelemetryService.isAnonymousEnabled()).assertTrue()
+      const loaded = await SettingsService.loadSettings(context)
+      expect(loaded.anonymous).assertTrue()
+      expect(TelemetryService.isAnonymousEnabled()).assertTrue()
+
+      await SettingsService.saveToggle(context, 'anonymous', false)
+      expect(TelemetryService.isAnonymousEnabled()).assertFalse()
+      const reloaded = await SettingsService.loadSettings(context)
+      expect(reloaded.anonymous).assertFalse()
+      expect(TelemetryService.isAnonymousEnabled()).assertFalse()
+    })
+
+    it('默认不同意：装上通道也不发（默认值是 opt-in）', 0, () => {
+      TelemetryService.useSink(new RecordingSink())
+      expect(TelemetryService.isAnonymousEnabled()).assertFalse()
+      expect(TelemetryService.isWired()).assertTrue()
+      expect(TelemetryService.isEnabled()).assertFalse()
+    })
+
+    it('被闸口挡住的事件不参与 catalog 校验（不是坏载荷）', 0, () => {
+      wireSink(new RecordingSink())
+      TelemetryService.setAnonymousEnabled(false)
+      // 这条事件名本来就不在清单里；闸口先挡住，所以不应记成 unknown_event，也不记任何其它 reason。
+      TelemetryService.report('not_in_catalog', [])
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_UNKNOWN_EVENT)).assertEqual(0)
+      expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+    })
+  })
+
   describe('TelemetryService — 4xx 不重试、绝不上抛', () => {
 
     beforeEach(() => {
       TelemetryService.useSink(undefined)
+      TelemetryService.setAnonymousEnabled(false)
       TelemetryService.resetDropCounts()
     })
 
@@ -316,7 +424,7 @@ export default function telemetryServiceTest(): void {
       TelemetryService.report('unknown_event_name', [])
       expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
 
-      TelemetryService.useSink(new RecordingSink())
+      wireSink(new RecordingSink())
       let threw: boolean = false
       try {
         TelemetryService.report('unknown_event_name', [telemetryProp('a', 'b')])

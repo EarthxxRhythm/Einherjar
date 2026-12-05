@@ -100,6 +100,8 @@
 
 上报体形状（两端 `TelemetryService.buildPayload` 同口径，单测锁住）：单条对象，字段 `event_name` / `occurred_at` / `install_id` / `platform` / `app_version`。**无 props 的事件整条省略 `props` 字段，不得发 `[]`**——服务端按 `jsonb_typeof(new.props)` 校验，数组的类型是 `array` 不是 `object`，整行会被 `telemetry_reject('props_not_object')` 拒掉；而客户端 `isAllowed()` 对 `[]` 是放行的，本地看不出问题。
 
+**上报有两个条件，缺一不发**（两端同口径）：① `sink` 已接线（有通道）；② 用户在设置里开了「匿名使用数据」（`SettingsService.anonymous` / `anonymousData`，**默认 false = opt-in**）。`TelemetryService.setAnonymousEnabled()` 只在设置服务的读设置 / 写设置处被镜像，上报层不自己读盘、不缓存第二份——这样「界面上的开关」与「真的发不发」是同一份值。**不得用 `sink` 是否存在代表用户意愿**：装上通道就无视用户开关，是最坏的一种「我们的实现很守规矩」。被闸口挡住时**不记任何 reason**（没请求、没坏载荷，记成任何一类都会污染「谁被拒了」的读数）；要判断是否被闸口挡住读 `isAnonymousEnabled()`，要分辨三种零上报靠发送条数 + 是否产生 reason（白名单外才会产生 `unknown_event`）。
+
 **投递状态必须与计数分开写**：本轮不实现 `HttpTelemetrySink`（依赖迁移上线、token、重试队列，单独成任务），两端 `sink` 恒未接线，`report()` 在第一行早返回。因此「零上报」**不构成投递证据**，只能证明本地早返回。两端 `TelemetryService` 提供 `deliveryState()`（`wired` / `not_wired`）与 `requireWiredSink()`（未接线时抛错）：任何依赖「真的发出去了 / 真的没发」的测试或断言必须先在调用点过这道守卫，未接线就显式红或显式 skip，不得静默通过；本地计数类断言不受此限。
 
 **客户端丢弃要按 reason 计数**（两端 `TelemetryService` 同口径）：四个本地校验类 `unknown_event` / `unknown_prop_key` / `enum_value_out_of_range` / `other_props`，两个通道回执类 `http_4xx` / `http_error`。计数只在内存里（不落盘、不上报），`dropSummary()` 给出一行可读摘要。为什么必须计数：丢弃本身是静默的，没有分类计数时「安卓少发一个事件」只能靠人肉比对漏斗。HTTP 侧的两条纪律：**4xx 不重试**（`isRetryableStatus` 对 4xx 返回 false，重发不会有不同结果）、**任何上报失败都不得冒泡**（不弹窗、不阻断、不影响登录与训练）。

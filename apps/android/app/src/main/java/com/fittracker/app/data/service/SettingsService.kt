@@ -2,6 +2,7 @@ package com.fittracker.app.data.service
 
 import com.fittracker.app.data.persist.JsonCodec
 import com.fittracker.app.data.persist.JsonStore
+import com.fittracker.app.data.telemetry.TelemetryService
 import com.fittracker.app.data.persist.StoreNames
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -79,8 +80,9 @@ data class FtSettings(
  * （只改目标字段、其余保留）。落盘线格式见 [FtSettingsWire]——语言 / 周开始日以**原始字符串**
  * 承载并经 [normalizeLanguage] / [normalizeWeekStart] 归一，未知值不连带丢其余字段（宽容解析）。
  *
- * 与系统的联动：其余开关（提醒 / 常亮 / 匿名数据）本轮只做存储与回显，
- * **通知 / 屏幕常亮等系统行为为 V2**——值照常持久化，接入系统 API 时读同一模型即可。
+ * 与系统的联动：提醒 / 常亮两个开关本轮只做存储与回显（**通知 / 屏幕常亮等系统行为为 V2**）；
+ * `anonymousData` **已有消费点**——每次读设置 / 写该开关时镜像进 [TelemetryService]，
+ * 关掉即一条埋点都不发。它默认 false，属 opt-in。
  */
 object SettingsService {
 
@@ -115,10 +117,16 @@ object SettingsService {
             store.readString(STORE_KEY)
         } catch (error: Exception) {
             lastPersistenceError = "load_settings_failed"
+            // 读盘失败一律按「未同意」处理：宁可少发，不拿异常当同意。
+            TelemetryService.setAnonymousEnabled(false)
             return getDefaultSettings()
         }
         val wire: FtSettingsWire = if (raw.isNullOrEmpty()) getDefaultWire() else decodeWire(raw)
-        return wire.toSettings()
+        val settings: FtSettings = wire.toSettings()
+        // 埋点闸口：用户同意只从设置来（唯一真源就是这里）。上报层不自己读盘、不缓存第二份，
+        // 只在每次读/写设置时被镜像一次；`anonymousData=false` → 一条都不发。
+        TelemetryService.setAnonymousEnabled(settings.anonymousData)
+        return settings
     }
 
     /** 整份写入。 */
@@ -126,6 +134,8 @@ object SettingsService {
         lastPersistenceError = ""
         try {
             writeMutex.withLock { writeWire(store, settings.toWire()) }
+            // 整份写入同样是「用户意愿」的写入口，必须一起镜像，否则整份保存后闸口会停在旧值。
+            TelemetryService.setAnonymousEnabled(settings.anonymousData)
         } catch (error: Exception) {
             lastPersistenceError = "save_settings_failed"
         }
@@ -196,6 +206,8 @@ object SettingsService {
         lastPersistenceError = ""
         try {
             mutateWire(store) { it.copy(anonymousData = on) }
+            // 落盘成功后才镜像：写失败时上报层保持旧值，不会出现「界面显示关了、其实还会发」。
+            TelemetryService.setAnonymousEnabled(on)
         } catch (error: Exception) {
             lastPersistenceError = "save_settings_failed"
         }

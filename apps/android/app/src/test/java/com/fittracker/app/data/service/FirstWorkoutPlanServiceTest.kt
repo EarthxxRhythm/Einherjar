@@ -49,6 +49,8 @@ class FirstWorkoutPlanServiceTest {
     fun setUp() = runBlocking {
         ContentRepository.ensureLoaded(context)
         TelemetryService.useSink(null)
+        // 闸口也要复位：否则上一个用例打开的同意会漏到本类的其它断言里。
+        TelemetryService.setAnonymousEnabled(false)
         clearPlans()
     }
 
@@ -255,8 +257,10 @@ class FirstWorkoutPlanServiceTest {
         TelemetryService.report("home_empty_state_shown")
         assertEquals(0, sent)
 
-        // 注入一个假通道，验证「默认关闭」不是「没通道就崩」而是被开关挡住。
+        // 注入一个假通道 + 给出用户同意，验证「没通道就崩」不是这条链路的失败模式。
+        // 注意两个条件是分开的：useSink = 有通道；setAnonymousEnabled(true) = 用户同意。
         sent = 0
+        TelemetryService.setAnonymousEnabled(true)
         TelemetryService.useSink(object : TelemetrySink {
             override fun send(
                 eventName: String,
@@ -271,12 +275,15 @@ class FirstWorkoutPlanServiceTest {
         TelemetryService.report("home_empty_state_shown")
         assertEquals(1, sent)
         TelemetryService.useSink(null)
+        TelemetryService.setAnonymousEnabled(false)
     }
 
     @Test
     fun `清单外的事件与越界 props 被丢弃`() {
         var sent = 0
         val received = mutableListOf<String>()
+        // 先给出同意，否则所有事件都会被闸口挡住、测试会以「全 0」真空通过。
+        TelemetryService.setAnonymousEnabled(true)
         TelemetryService.useSink(object : TelemetrySink {
             override fun send(
                 eventName: String,

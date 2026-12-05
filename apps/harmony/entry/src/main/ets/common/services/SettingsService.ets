@@ -6,11 +6,15 @@
  * 归属边界：
  *  - 体重单位不在此 store —— 复用 UserProfileService.weightUnit（单一数据源，随云同步 envelope 流转）；
  *  - 云同步为恒定自动（无开关项），不在本 store。
+ *
+ * `anonymous`（匿名使用数据）**已有消费点**：每次读设置 / 写该开关时镜像进 `TelemetryService`，
+ * 关掉即一条埋点都不发（`TelemetryService.setAnonymousEnabled`）。它默认 false，属 opt-in。
  * 默认值与设置页原型（fittracker-settings.html）及现有 UI 初值一致。
  */
 import { preferences } from '@kit.ArkData'
 import { i18n } from '@kit.LocalizationKit'
 import { WeekStart } from '../utils/WeekUtils'
+import TelemetryService from '../telemetry/TelemetryService'
 
 const STORE_NAME = 'fit_tracker_settings'
 const KEY_LANGUAGE = 'language'
@@ -110,7 +114,7 @@ class SettingsService {
       const keepOn = await prefs.get(KEY_KEEP_ON, DEFAULT_SETTINGS.keepOn) as boolean
       const anonymous = await prefs.get(KEY_ANONYMOUS, DEFAULT_SETTINGS.anonymous) as boolean
       const weightGoalKg = await prefs.get(KEY_WEIGHT_GOAL, DEFAULT_SETTINGS.weightGoalKg) as number
-      return {
+      const settings: AppSettings = {
         language: this.normalizeLanguage(language),
         weekStart: this.normalizeWeekStart(weekStart),
         reminder: reminder,
@@ -120,8 +124,14 @@ class SettingsService {
         anonymous: anonymous,
         weightGoalKg: this.normalizeGoalKg(weightGoalKg)
       }
+      // 埋点闸口：用户同意只从设置来（唯一真源就是这里）。上报层不自己读盘、不缓存第二份，
+      // 只在每次读/写设置时被镜像一次；`anonymous=false` → 一条都不发。
+      TelemetryService.setAnonymousEnabled(settings.anonymous)
+      return settings
     } catch (error) {
       this.lastPersistenceError = 'load_settings_failed'
+      // 读盘失败一律按「未同意」处理：宁可少发，不拿异常当同意。
+      TelemetryService.setAnonymousEnabled(false)
       return this.getDefaultSettings()
     }
   }
@@ -154,6 +164,10 @@ class SettingsService {
       const prefs = await preferences.getPreferences(context, STORE_NAME)
       await prefs.put(this.resolveToggleStoreKey(key), enabled)
       await prefs.flush()
+      if (key === 'anonymous') {
+        // 落盘成功后才镜像：写失败时上报层保持旧值，不会出现「界面显示关了、其实还会发」。
+        TelemetryService.setAnonymousEnabled(enabled)
+      }
     } catch (error) {
       this.lastPersistenceError = 'save_toggle_failed'
     }

@@ -86,14 +86,38 @@ object TelemetryService {
     /** 本地丢弃计数（内存态，进程内累加）。 */
     private val dropCounters = linkedMapOf<TelemetryDropReason, Int>()
 
+    /**
+     * 用户的「匿名使用数据」同意（镜像自 [SettingsService.anonymousData]，默认 false = 不同意）。
+     *
+     * **与 sink 是两件事**：sink 存在 = 有通道可送；本开关 = 用户同意送。两个都成立才会发。
+     * 不能拿 `sink != null` 代表用户意愿——那等于「装上通道就无视用户开关」。
+     */
+    private var anonymousEnabled = false
+
     /** 交付状态：已注入通道（**仍不代表对端可达**，通道实现负责真正的投递）。 */
     const val DELIVERY_WIRED = "wired"
 
     /** 交付状态：未接线。本轮不实现 HttpTelemetrySink，此时只能证明本地计数。 */
     const val DELIVERY_NOT_WIRED = "not_wired"
 
-    /** 当前是否会上报（UI/单测可读，便于断言「默认关闭」这条不变量）。 */
-    fun isEnabled(): Boolean = sink != null
+    /** 通道是否已接线（只看「有没有通道」，不看用户同意）。 */
+    fun isWired(): Boolean = sink != null
+
+    /** 是否**真的会发**：有通道 且 用户同意。两个条件缺一都不发。 */
+    fun isEnabled(): Boolean = sink != null && anonymousEnabled
+
+    /** 用户的「匿名使用数据」同意（默认 false；由设置服务在读写设置时镜像进来）。 */
+    fun isAnonymousEnabled(): Boolean = anonymousEnabled
+
+    /**
+     * 设置用户同意。默认 false —— 用户不开就什么都不发（opt-in）。
+     *
+     * 调用点只有设置服务（读设置 / 写开关）与测试；这样「界面上的开关」与「真的发不发」
+     * 是同一份值，不会出现「关了还在发」。
+     */
+    fun setAnonymousEnabled(enabled: Boolean) {
+        anonymousEnabled = enabled
+    }
 
     /**
      * 交付状态。[DELIVERY_NOT_WIRED] 时**一切「已发出 / 没发出」的结论都不成立**——
@@ -137,6 +161,12 @@ object TelemetryService {
         numbers: Map<String, Int> = emptyMap(),
     ) {
         val current = sink ?: return
+        if (!anonymousEnabled) {
+            // 用户没同意：直接不发。**不记任何 reason**——没有请求、没有坏载荷、也不是投递失败，
+            // 记成任何一类都会污染「谁被拒了」的读数。要判断是不是被闸口挡住，读
+            // isAnonymousEnabled()；要分辨两种零上报，靠发送条数而不是计数。
+            return
+        }
         val reason = classify(eventName, props, numbers)
         if (reason != null) {
             recordDrop(reason)

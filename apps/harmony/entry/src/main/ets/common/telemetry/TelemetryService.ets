@@ -93,10 +93,37 @@ class TelemetryService {
     http4xx: 0,
     httpError: 0
   }
+  /**
+   * 用户的「匿名使用数据」同意（镜像自 `SettingsService.anonymous`，默认 false = 不同意）。
+   *
+   * **与 sink 是两件事**：sink 存在 = 有通道可送；本开关 = 用户同意送。两个都成立才会发。
+   * 不能拿 `sink != undefined` 代表用户意愿——那等于「装上通道就无视用户开关」。
+   */
+  private anonymousEnabled: boolean = false
 
-  /** 当前是否会上报（UI/单测可读，便于断言「默认关闭」这条不变量）。 */
-  isEnabled(): boolean {
+  /** 通道是否已接线（只看「有没有通道」，不看用户同意）。 */
+  isWired(): boolean {
     return this.sink !== undefined
+  }
+
+  /** 是否**真的会发**：有通道 且 用户同意。两个条件缺一都不发。 */
+  isEnabled(): boolean {
+    return this.sink !== undefined && this.anonymousEnabled
+  }
+
+  /** 用户的「匿名使用数据」同意（默认 false；由设置服务在读写设置时镜像进来）。 */
+  isAnonymousEnabled(): boolean {
+    return this.anonymousEnabled
+  }
+
+  /**
+   * 设置用户同意。默认 false —— 用户不开就什么都不发（opt-in）。
+   *
+   * 调用点只有设置服务（读设置 / 写开关）与测试；这样「界面上的开关」与「真的发不发」
+   * 是同一份值，不会出现「关了还在发」。
+   */
+  setAnonymousEnabled(enabled: boolean): void {
+    this.anonymousEnabled = enabled
   }
 
   /**
@@ -110,8 +137,8 @@ class TelemetryService {
   /**
    * 断言「真的会走到通道」。sink 未接线时抛错，让依赖投递的断言显式红，而不是真空通过。
    *
-   * 为什么必须有这道守卫：`isEnabled()` 就是 `sink !== undefined`，未接线时 `report()` 直接
-   * 早返回，于是「开关关闭 → 零上报」这类用例**永远为真**——它证明的只是早返回，不是投递。
+   * 为什么必须有这道守卫：未接线时 `report()` 在第一行早返回，于是「开关关闭 → 零上报」
+   * 这类用例**永远为真**——它证明的只是早返回，不是投递。
    * 写测试时把「本地计数」与「是否已投递」分开：前者不需要通道，后者必须先在调用点过这道守卫
    * （未接线时由用例自己判红或显式 skip）。
    */
@@ -135,6 +162,12 @@ class TelemetryService {
    */
   report(eventName: string, props: TelemetryProp[] = []): void {
     if (this.sink === undefined) {
+      return
+    }
+    if (!this.anonymousEnabled) {
+      // 用户没同意：直接不发。**不记任何 reason**——没有请求、没有坏载荷、也不是投递失败，
+      // 记成任何一类都会污染「谁被拒了」的读数。要判断是不是被闸口挡住，读
+      // isAnonymousEnabled()；要分辨两种零上报，靠发送条数而不是计数。
       return
     }
     const reason: string = this.classify(eventName, props)

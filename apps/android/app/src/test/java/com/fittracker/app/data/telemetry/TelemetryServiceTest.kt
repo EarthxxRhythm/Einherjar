@@ -1,5 +1,10 @@
 package com.fittracker.app.data.telemetry
 
+import androidx.test.core.app.ApplicationProvider
+import com.fittracker.app.data.persist.JsonStore
+import com.fittracker.app.data.persist.appDataStore
+import com.fittracker.app.data.service.SettingsService
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,13 +53,26 @@ class TelemetryServiceTest {
     @Before
     fun setUp() {
         TelemetryService.useSink(null)
+        TelemetryService.setAnonymousEnabled(false)
         TelemetryService.resetDropCounts()
+    }
+
+    /**
+     * 接线并**同时**给出用户同意。
+     *
+     * 两个条件是分开的：`useSink` 只代表「有通道」，`setAnonymousEnabled(true)` 才代表
+     * 「用户同意送」。忘了后者时事件不会离开进程，断言会以「0 发送」的形式静默失败，
+     * 所以凡是要断言「真的发出去了」的用例都走这里。
+     */
+    private fun wireSink(sink: TelemetrySink) {
+        TelemetryService.useSink(sink)
+        TelemetryService.setAnonymousEnabled(true)
     }
 
     @Test
     fun `四类本地丢弃各记一条`() {
         val sink = RecordingSink()
-        TelemetryService.useSink(sink)
+        wireSink(sink)
 
         TelemetryService.report("not_in_catalog")                                   // 未知事件
         TelemetryService.report("workout_started", mapOf("where" to "home"))        // 未知 prop 键
@@ -73,7 +91,7 @@ class TelemetryServiceTest {
     @Test
     fun `合规事件不被误杀且计数不动`() {
         val sink = RecordingSink()
-        TelemetryService.useSink(sink)
+        wireSink(sink)
 
         TelemetryService.report("workout_started", mapOf("entry" to "home"))
         TelemetryService.report("home_empty_state_shown")
@@ -85,7 +103,7 @@ class TelemetryServiceTest {
 
     @Test
     fun `summary 只列非零项且可读`() {
-        TelemetryService.useSink(RecordingSink())
+        wireSink(RecordingSink())
 
         TelemetryService.report("nope")
         TelemetryService.report("workout_started", mapOf("entry" to "nope"))
@@ -124,7 +142,7 @@ class TelemetryServiceTest {
     @Test
     fun `注入假通道后守卫通过且事件真的到达通道`() {
         val sink = RecordingSink()
-        TelemetryService.useSink(sink)
+        wireSink(sink)
         assertEquals(TelemetryService.DELIVERY_WIRED, TelemetryService.deliveryState())
         TelemetryService.requireWiredSink()
 
@@ -167,7 +185,7 @@ class TelemetryServiceTest {
     @Test
     fun `数值键发成字符串算其他 props 问题且不进 sink`() {
         val sink = RecordingSink()
-        TelemetryService.useSink(sink)
+        wireSink(sink)
         // 这是本轮修的坑：老 API 只能传字符串，服务端会按 jsonb_typeof <> 'number' 硬拒。
         TelemetryService.report("workout_completed", mapOf("exercise_count" to "4"))
         assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.OTHER_PROPS))
@@ -177,7 +195,7 @@ class TelemetryServiceTest {
     @Test
     fun `枚举键发成数字算其他 props 问题`() {
         val sink = RecordingSink()
-        TelemetryService.useSink(sink)
+        wireSink(sink)
         TelemetryService.report("plan_enabled", numbers = mapOf("source" to 3))
         assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.OTHER_PROPS))
         assertEquals(0, sink.names.size)
@@ -185,14 +203,14 @@ class TelemetryServiceTest {
 
     @Test
     fun `负数算其他 props 问题`() {
-        TelemetryService.useSink(RecordingSink())
+        wireSink(RecordingSink())
         TelemetryService.report("workout_completed", numbers = mapOf("exercise_count" to -1))
         assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.OTHER_PROPS))
     }
 
     @Test
     fun `同一个键同时出现在两条通道算其他 props 问题`() {
-        TelemetryService.useSink(RecordingSink())
+        wireSink(RecordingSink())
         TelemetryService.report(
             "workout_completed",
             props = mapOf("exercise_count" to "4"),
@@ -204,7 +222,7 @@ class TelemetryServiceTest {
     @Test
     fun `合法数值事件正常进 sink`() {
         val sink = RecordingSink()
-        TelemetryService.useSink(sink)
+        wireSink(sink)
         TelemetryService.report("workout_completed", numbers = mapOf("exercise_count" to 4))
         assertEquals(listOf("workout_completed"), sink.names)
     }
@@ -316,14 +334,101 @@ class TelemetryServiceTest {
 
     @Test
     fun `越界上报不抛异常`() {
-        // 关闭态调用是空操作：不计数、不抛。
+        // 无通道：直接早返回，不计数、不抛。
         assertFalse(TelemetryService.isEnabled())
         TelemetryService.report("unknown_event_name")
         assertEquals("无丢弃", TelemetryService.dropSummary())
 
-        TelemetryService.useSink(RecordingSink())
+        // 有通道 + 同意：越界事件只记计数，不抛。
+        wireSink(RecordingSink())
         TelemetryService.report("unknown_event_name", mapOf("a" to "b"))
         assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.UNKNOWN_EVENT))
+    }
+
+    /**
+     * 闸口：三种「零上报」必须分开断言。
+     *
+     * 1) 没通道 → 0 发送，且**不增任何 reason**；
+     * 2) 有通道但闸口关 → 0 发送，且**不增任何 reason**（没请求，就不是坏载荷）；
+     * 3) 通道 + 同意 → 1 发送；
+     * 4) 通道 + 同意 + 白名单外 → 0 发送，但 `unknown_event` +1（与前三种零可分辨）。
+     *
+     * 参考口径同 `FirstWorkoutPlanServiceTest`「注入假 sink 数 sent」那三条。
+     */
+    @Test
+    fun `三种零与一次真发送可分：没通道、闸口关、白名单外、通道加同意`() {
+        var sent = 0
+        val sink = object : TelemetrySink {
+            override fun send(
+                eventName: String,
+                props: Map<String, String>,
+                numbers: Map<String, Int>,
+                occurredAt: Long,
+            ) {
+                sent++
+            }
+        }
+
+        // 1) 没通道 → 0 发送、不增任何 reason
+        TelemetryService.useSink(null)
+        TelemetryService.setAnonymousEnabled(true)
+        TelemetryService.report("review_viewed")
+        assertEquals(0, sent)
+        assertTrue(TelemetryService.dropCounts().isEmpty())
+
+        // 2) 有通道但闸口关 → 0 发送、也不增任何 reason
+        TelemetryService.useSink(sink)
+        TelemetryService.setAnonymousEnabled(false)
+        assertEquals(TelemetryService.DELIVERY_WIRED, TelemetryService.deliveryState())
+        assertTrue(TelemetryService.isWired())
+        assertFalse(TelemetryService.isEnabled())
+        TelemetryService.report("review_viewed")
+        assertEquals(0, sent)
+        assertTrue(TelemetryService.dropCounts().isEmpty())
+
+        // 3) 通道 + 同意 → 真的交给 sink
+        TelemetryService.setAnonymousEnabled(true)
+        assertTrue(TelemetryService.isEnabled())
+        TelemetryService.report("review_viewed")
+        assertEquals(1, sent)
+        assertTrue(TelemetryService.dropCounts().isEmpty())
+
+        // 4) 通道 + 同意 + 白名单外 → 不发送，但计一类 reason
+        TelemetryService.report("not_in_catalog")
+        assertEquals(1, sent)
+        assertEquals(1, TelemetryService.dropCount(TelemetryDropReason.UNKNOWN_EVENT))
+    }
+
+    /**
+     * 闸口必须**真的消费设置**（这正是此前缺的那一环：设置只有存储与回显，没有消费点）。
+     *
+     * 读设置与写开关两个入口都要镜像，否则「界面关掉了、进程里还是 true」。
+     */
+    @Test
+    fun `闸口读设置：读盘与写开关都会镜像到上报层`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = JsonStore(context.appDataStore)
+
+        TelemetryService.setAnonymousEnabled(false)
+        SettingsService.setAnonymousData(store, true)
+        assertTrue(TelemetryService.isAnonymousEnabled())
+        // 读盘同样镜像（启动路径就是这一支）
+        assertEquals(true, SettingsService.loadSettings(store).anonymousData)
+        assertTrue(TelemetryService.isAnonymousEnabled())
+
+        SettingsService.setAnonymousData(store, false)
+        assertFalse(TelemetryService.isAnonymousEnabled())
+        SettingsService.loadSettings(store)
+        assertFalse(TelemetryService.isAnonymousEnabled())
+    }
+
+    @Test
+    fun `默认不同意：装上通道也不发`() {
+        // 默认值是 opt-in（false）。这条锁的是「不得用通道是否存在代表用户意愿」。
+        TelemetryService.useSink(RecordingSink())
+        assertFalse(TelemetryService.isAnonymousEnabled())
+        assertFalse(TelemetryService.isEnabled())
+        assertTrue(TelemetryService.isWired())
     }
 
     @Test
