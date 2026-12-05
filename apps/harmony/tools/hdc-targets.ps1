@@ -109,6 +109,11 @@ function Assert-HdcTargetsReady {
 # the cheap status line describes intent, not readiness.
 #
 # So after the status line looks right we run one actual shell command and require its marker.
+# Last probe record, surfaced into ohos-test summaries as `device_probe:`.
+# 'not-run' is a distinct state: it means readiness was never even checked (aborted earlier),
+# which must not be read as "probe passed".
+$script:LastDeviceProbe = @{ Command = ''; Result = 'not-run' }
+
 function Test-DeviceResponsive {
   param([string]$DeviceId = '')
 
@@ -117,15 +122,25 @@ function Test-DeviceResponsive {
     $hdcArgs += @('-t', $DeviceId)
   }
   $hdcArgs += @('shell', 'echo', '__hdc_probe_ok__')
+  $commandText = 'hdc ' + ($hdcArgs -join ' ')
 
+  $ok = $false
   try {
     $out = & hdc @hdcArgs 2>&1
-    if ($LASTEXITCODE -ne 0) { return $false }
-    $text = (@($out) | ForEach-Object { $_.ToString() }) -join ' '
-    return $text.Contains('__hdc_probe_ok__')
+    if ($LASTEXITCODE -eq 0) {
+      $text = (@($out) | ForEach-Object { $_.ToString() }) -join ' '
+      $ok = $text.Contains('__hdc_probe_ok__')
+    }
   } catch {
-    return $false
+    $ok = $false
   }
+
+  # Recorded for summaries: the command and its verdict, not just a boolean.
+  $script:LastDeviceProbe = @{
+    Command = $commandText
+    Result = if ($ok) { 'ok' } else { 'failed' }
+  }
+  return $ok
 }
 
 function Wait-HdcTargetsReady {

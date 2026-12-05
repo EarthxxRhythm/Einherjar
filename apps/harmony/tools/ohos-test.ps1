@@ -557,6 +557,17 @@ function Write-TestSummary {
   $summaryLines += '- default hap bytes: ' + $defaultFacts.Bytes
   $summaryLines += '- test hap mtime: ' + $testFacts.Mtime
   $summaryLines += '- test hap bytes: ' + $testFacts.Bytes
+  # device_probe: the ONE line that separates "environment was broken" from "code was broken".
+  # `hdc list targets` saying Connected is not availability (an emulator that is still booting
+  # reports Connected and fails every real command); so we record the actual probe command and
+  # its verdict. 'not-run' means readiness was never checked -- not a pass.
+  $probe = $script:LastDeviceProbe
+  if ($null -eq $probe -or $probe.Result -eq 'not-run') {
+    # Aborted before readiness was ever checked: say so plainly instead of printing an empty command.
+    $summaryLines += '- device_probe: not-run'
+  } else {
+    $summaryLines += '- device_probe: ' + $probe.Command + ' -> ' + $probe.Result
+  }
   $summaryLines += '- run root: ' + $RunRoot
   $summaryLines += '- raw log: ' + $RunLogPath
   $summaryLines += '- tests run: ' + $Report.TestsRun.ToString()

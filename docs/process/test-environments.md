@@ -328,6 +328,10 @@ node tools/device-smoke.mjs
   **工作目录无关**：`check-gates` 启动时切到自身所在的 `apps/harmony`，从仓库根调用与在工程根
   调用结果一致（此前从仓库根跑会得到 10 条「Cannot find module」的**假红**——看着红但不是，
   会浪费半天去查一个不存在的回归）；`git diff --check` 仍显式在仓库根执行，不会被缩成子树。
+- **报告里要把「验收能力受限」与「测试失败」分开写**（2026-12-06）：设备/环境不稳时写
+  「**验收能力受限**」并附 summary 里的 `device_probe: <命令> -> ok|failed|not-run`，
+  **不要写“测试偶尔失败”**——后者会让人去查代码，前者指向环境。`not-run` 是独立状态：
+  还没走到探针就中止了，**不等于探针通过**。
 - **设备可用性必须用真实探针判定，不能看 `hdc list targets`**（2026-12-06）：
   `list targets` 说 `Connected` 不等于可用——启动中的模拟器会显示 Connected，随后每条真实命令都报
   `listed but not usable yet ... Offline`。这与「`exit 0` 不等于通过」是同一类错误：
