@@ -6,8 +6,6 @@ import com.fittracker.app.data.service.DateUtils
 import com.fittracker.app.data.service.WeekStart
 import com.fittracker.app.data.service.WeekWindow
 import java.util.Calendar
-import kotlin.math.abs
-import kotlin.math.floor
 
 /** 周训练统计（源 `StatsDashboardService.ets:9` `WeeklyTrainingStats`）。 */
 data class WeeklyTrainingStats(
@@ -287,7 +285,7 @@ object StatsDashboardService {
         if (sessionCount <= 0) {
             return "$dateText 无训练"
         }
-        return "$dateText $sessionCount 次训练 ${numText(totalVolume)} kg"
+        return "$dateText $sessionCount 次训练 ${ReviewService.formatVolumeTons(totalVolume)}"
     }
 
     /** 源 `formatMonthTitle`（`:232`）：`YYYY 年 M 月`。 */
@@ -321,15 +319,4 @@ object StatsDashboardService {
 
     /** 从 epoch 毫秒构造本地 Calendar（对齐 JS `new Date(timestamp)`）。 */
     private fun calendarFrom(timestamp: Long): Calendar = Calendar.getInstance().apply { timeInMillis = timestamp }
-
-    /**
-     * JS `Number.prototype.toString` 口径：整数去掉尾随 `.0`
-     * （Kotlin `1000.0.toString()` = `"1000.0"`，JS = `"1000"`）。
-     */
-    private fun numText(value: Double): String =
-        if (value.isFinite() && value == floor(value) && abs(value) < 1e15) {
-            value.toLong().toString()
-        } else {
-            value.toString()
-        }
 }

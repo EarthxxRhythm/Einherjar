@@ -36,6 +36,26 @@ $ScriptRoot = $PSScriptRoot
 $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $ScriptRoot ".."))
 $DevEcoEnvScriptPath = Join-Path $ScriptRoot "deveco-env.ps1"
 $HdcTargetsScriptPath = Join-Path $ScriptRoot "hdc-targets.ps1"
+
+# Anchor every path parameter to the HarmonyOS project root (`apps/harmony`); the caller's cwd
+# must never take part in resolving them.
+# Why: the defaults are relative (`entry/build/...`) and the rest of the script feeds them to
+# Test-Path / hvigor / `hdc install` unmodified. Invoked from the repo root that means:
+#   - Ensure-HapExists cannot see the file it just built -> bogus "Default HAP not found";
+#   - Get-HapFacts cannot see it either -> the summary's hap mtime/bytes degrade to 'missing'.
+# Same root cause as check-gates doing `process.chdir(appRoot)`: a tool must not depend on cwd.
+# Keep this block ASCII-only: the file has no BOM, so Windows PowerShell 5.1 reads it as ANSI
+# and any UTF-8 comment here would be mis-decoded into a parse error.
+$DefaultHapPath = if ([System.IO.Path]::IsPathRooted($DefaultHapPath)) {
+  [System.IO.Path]::GetFullPath($DefaultHapPath)
+} else {
+  [System.IO.Path]::GetFullPath((Join-Path $RepoRoot $DefaultHapPath))
+}
+$TestHapPath = if ([System.IO.Path]::IsPathRooted($TestHapPath)) {
+  [System.IO.Path]::GetFullPath($TestHapPath)
+} else {
+  [System.IO.Path]::GetFullPath((Join-Path $RepoRoot $TestHapPath))
+}
 $DefaultRunBase = Join-Path $RepoRoot "test_run\ohosTest"
 
 if ([string]::IsNullOrWhiteSpace($RunTag)) {

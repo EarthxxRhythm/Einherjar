@@ -4,6 +4,7 @@
  * Feature #24: weekly training statistics and calendar heatmap.
  */
 import { WorkoutSession, WorkoutSet } from '../models/TrainingModels'
+import ReviewService from './ReviewService'
 import WorkoutSummaryService from './WorkoutSummaryService'
 import { resolveWeekStart, WeekStart } from '../../common/utils/WeekUtils'
 
@@ -266,7 +267,9 @@ class StatsDashboardService {
     if (sessionCount <= 0) {
       return dateText + ' 无训练'
     }
-    return dateText + ' ' + sessionCount.toString() + ' 次训练 ' + totalVolume.toString() + ' kg'
+    // totalVolume 是 **容量**（kg·次），只能走吨；读屏用户听到的单位必须与视觉一致。
+    // （1RM/重量类文案不在此列：那也是 kg，但量纲真是 kg，别改错。）
+    return dateText + ' ' + sessionCount.toString() + ' 次训练 ' + ReviewService.formatVolumeTons(totalVolume)
   }
 
   private formatMonthTitle(timestamp: number): string {

@@ -79,7 +79,13 @@ export interface TrainingPlan {
 export interface WorkoutSet {
   setId: string
   exerciseId: string
+  /** 重量，kg（**重量**，不是容量）。 */
   weight: number
+  /**
+   * 次数——**整数**。上游写入时 `Math.floor`（`ActiveWorkoutService.createWorkoutSetFromEntry`、
+   * `WorkoutSessionEditService` 同口径），聚合（如 `ReviewService.calculateTotalReps`）仍逐组取整，
+   * 不依赖“反正已经是整数”这个隐式假设。
+   */
   reps: number
   rpe: number
   isWarmup: boolean

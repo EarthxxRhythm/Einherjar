@@ -306,15 +306,15 @@ object ReviewInsightsService {
             "${createSignedText(completionDelta, "%")}。"
     }
 
-    /** 源 `createSignedText`（`ReviewInsightsService.ets:279`）。训练量增量（入参 kg·次，输出吨文本）。 */
+    /** 源 `createSignedText`（`ReviewInsightsService.ets:279`）。训练量增量（入参 kg·次，走差值口径：≥1 吨用吨，<1 吨用 kg·次）。 */
     private fun createSignedText(delta: Double, kind: String): String {
         if (kind == "volume") {
-            val volumeText = ReviewService.formatVolumeTons(abs(delta))
+            val deltaText = ReviewService.formatVolumeDelta(delta)
             if (delta > 0) {
-                return "增加 $volumeText"
+                return "增加 $deltaText"
             }
             if (delta < 0) {
-                return "减少 $volumeText"
+                return "减少 $deltaText"
             }
             return "持平"
         }

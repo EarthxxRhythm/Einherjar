@@ -115,7 +115,12 @@ data class TrainingPlan(
 data class WorkoutSet(
     val setId: String,
     val exerciseId: String,
+    /** 重量，kg（**重量**，不是容量）。 */
     val weight: Double,
+    /**
+     * 次数——**整数**（`Int` 类型即约束）。上游 `createWorkoutSetFromEntry` 以
+     * `parsePositiveNumber(...).toInt()` 写入（正数截断即 floor，与鸿蒙 `Math.floor` 同口径）。
+     */
     val reps: Int,
     val rpe: Double,
     val isWarmup: Boolean,

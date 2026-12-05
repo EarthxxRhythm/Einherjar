@@ -2,6 +2,7 @@ package com.fittracker.app.data.service.stats
 
 import com.fittracker.app.data.model.WorkoutSet
 import com.fittracker.app.data.model.estimateOneRepMax
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -37,12 +38,21 @@ object ReviewService {
         return volume
     }
 
+    /** 次数缺失时的展示占位。`0` 是数据，`—` 是缺失——两者不可互换（与空态规则同源）。 */
+    const val TOTAL_REPS_MISSING_TEXT = "—"
+
     /**
      * 总次数 = **非热身组** `reps` 求和（回顾页 A 卡「次数」的唯一聚合点）。
      *
      * 口径与 [calculateVolume] 逐条一致：同一份 `sets`、同一条「`isWarmup` 排除」判据，
      * 保证「容量」与「次数」永远描述同一批组（热身组在两边都不计）。
      * 入参 `sets` 通常已是已完成组，故不再重复判定 `isComplete`。
+     *
+     * **`reps` 是整数**：`WorkoutSet.reps` 类型即 `Int`（上游 `parsePositiveNumber(...).toInt()`
+     * 写入）。鸿蒙侧同字段是 `number`、由 `Math.floor` 取整后相加，两端同 fixture 必须同值。
+     *
+     * 返回 `0` 有两种含义——「确实 0 次」与「没有数据」——展示必须走 [formatTotalReps]，
+     * 由它把「没有数据」渲染为 `—`。
      */
     fun calculateTotalReps(sets: List<WorkoutSet>): Int {
         var totalReps = 0
@@ -55,10 +65,26 @@ object ReviewService {
     }
 
     /**
-     * 训练容量的展示文本：把 **kg·次** 折成「吨」，保留 3 位小数并去掉尾零。
+     * 次数的展示文本：**无任何组记录时返回 `—`（缺失），不是 `0`（数据）**。
+     *
+     * 「算不出来」的判据只有一条：`sets` 为空。开发期之外没有真实存量会话会走到这里
+     * （本产品零真实用户），所以不为了它去给 `WorkoutSession` 加字段——那会同时动
+     * contracts、快照同步与迁移，是拿最高风险换最低价值。将来真有存量再立迁移。
+     */
+    fun formatTotalReps(sets: List<WorkoutSet>): String {
+        if (sets.isEmpty()) {
+            return TOTAL_REPS_MISSING_TEXT
+        }
+        return calculateTotalReps(sets).toString()
+    }
+
+    /**
+     * 训练容量的展示文本（**绝对量**，一律用吨）：把 **kg·次** 折成「吨」，
+     * 保留 3 位小数并去掉尾零。
      *
      * 3 位小数 = 1 kg·次 的精度，换算不丢数；口径写在 [calculateVolume] 上，
-     * 调用方无需要再自己 `/1000`（散落的 1000 正是这次量纲事故的成因）。
+     * 调用方无需再自己 `/1000`（散落的 1000 正是这次量纲事故的成因）。
+     * 差值不要用它——见 [formatVolumeDelta]。
      */
     fun formatVolumeTons(kgReps: Double): String {
         if (!kgReps.isFinite()) {
@@ -66,9 +92,33 @@ object ReviewService {
         }
         val tons = round(kgReps / VOLUME_KG_REPS_PER_TON * 1000.0) / 1000.0
         // 整数值不带 `.0`：1200 kg·次 → `1.2 吨`、2000 kg·次 → `2 吨`。
-        val tonsText = if (tons == floor(tons)) tons.toLong().toString() else tons.toString()
-        return "$tonsText 吨"
+        return "${numberText(tons)} 吨"
     }
+
+    /**
+     * 训练容量的**差值**文本，带量纲边界：**≥ 1 吨用吨，< 1 吨用 kg·次**。
+     *
+     * 为什么不是一种单位到底：`本周 12.4 吨` 好读，但 `增加 0.1 吨` 难读——
+     * 干一天练的就是几百 kg·次，差值落在 0.x 吨时读者要先在脑子里乘 1000。
+     * 边界只在这里定义一次（`VOLUME_KG_REPS_PER_TON`），调用方不得自行判。
+     * 入参取绝对值；「增加 / 减少」的符号由调用方拼。
+     */
+    fun formatVolumeDelta(kgReps: Double): String {
+        val magnitude = abs(if (kgReps.isFinite()) kgReps else 0.0)
+        if (magnitude >= VOLUME_KG_REPS_PER_TON) {
+            return formatVolumeTons(magnitude)
+        }
+        // < 1 吨：整数去尾零（620 → `620 kg·次`），非整数保留到两位（0.5 → `0.5 kg·次`）。
+        return "${numberText(round(magnitude * 100.0) / 100.0)} kg·次"
+    }
+
+    /** JS `Number.prototype.toString` 口径：整数去掉尾随 `.0`。 */
+    private fun numberText(value: Double): String =
+        if (value.isFinite() && value == floor(value) && abs(value) < 1e15) {
+            value.toLong().toString()
+        } else {
+            value.toString()
+        }
 
     /**
      * 最佳估算 1RM——非热身组取最大值，保持 `estimateOneRepMax` 的**两位小数**口径

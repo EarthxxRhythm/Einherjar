@@ -7,7 +7,6 @@ import com.fittracker.app.data.model.WorkoutSet
 import com.fittracker.app.data.service.ContentRepository
 import com.fittracker.app.data.service.DateUtils
 import com.fittracker.app.data.service.generatePlan
-import kotlin.math.abs
 
 /** 单条最近训练记录（源 `ReviewDashboardService.ets:31` `ReviewRecentSessionRecord`）。 */
 data class ReviewRecentSessionRecord(
@@ -313,11 +312,11 @@ object ReviewDashboardService {
         )
     }
 
-    /** 源 `createVolumeTrendText`（`:305`）。`delta` 是 kg·次，必须先换算再拼字符串。 */
+    /** 源 `createVolumeTrendText`（`:305`）。`delta` 是 kg·次，走差值口径（≥1 吨用吨，<1 吨用 kg·次）。 */
     private fun createVolumeTrendText(delta: Double): String {
-        val deltaTons = ReviewService.formatVolumeTons(abs(delta))
-        if (delta > 0) return "训练量上升 $deltaTons"
-        if (delta < 0) return "训练量下降 $deltaTons"
+        val deltaText = ReviewService.formatVolumeDelta(delta)
+        if (delta > 0) return "训练量上升 $deltaText"
+        if (delta < 0) return "训练量下降 $deltaText"
         return "训练量持平"
     }
 

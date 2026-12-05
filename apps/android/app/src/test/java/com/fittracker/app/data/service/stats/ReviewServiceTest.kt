@@ -68,6 +68,29 @@ class ReviewServiceTest {
     }
 
     @Test
+    fun `totalReps 无组记录显示破折号而不是零`() {
+        // `0` 是数据、`—` 是缺失——两者不可互换。
+        assertEquals("—", ReviewService.formatTotalReps(emptyList()))
+
+        // 有组就一定是数字：全热身组是「0 次」这个**数据**，不是缺失。
+        val warmupsOnly = listOf(set("warmup_only_1", 40.0, 10, isWarmup = true))
+        assertEquals("0", ReviewService.formatTotalReps(warmupsOnly))
+        assertEquals("7", ReviewService.formatTotalReps(parityFixture()))
+    }
+
+    @Test
+    fun `容量差值按一吨边界切量纲`() {
+        // 差值：≥1 吨用吨，<1 吨用 kg·次（边界只在一处定义）。
+        assertEquals("0 kg·次", ReviewService.formatVolumeDelta(0.0))
+        assertEquals("620 kg·次", ReviewService.formatVolumeDelta(620.0))
+        assertEquals("999 kg·次", ReviewService.formatVolumeDelta(999.0))
+        assertEquals("1 吨", ReviewService.formatVolumeDelta(1000.0))
+        assertEquals("1.6 吨", ReviewService.formatVolumeDelta(1600.0))
+        // 入参取绝对值，符号由调用方拼
+        assertEquals("1.6 吨", ReviewService.formatVolumeDelta(-1600.0))
+    }
+
+    @Test
     fun `周趋势窗口为 7 周`() {
         // 回顾页 A 卡画 7 周（源 `ReviewInsightsService.ets` weeklyTrendLimit 由 6 改 7）。
         val now = Calendar.getInstance().apply {

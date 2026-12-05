@@ -149,8 +149,8 @@ export default function reviewInsightsServiceTest(): void {
       expect(currentWeek.completionRate).assertEqual(83)
       expect(currentWeek.dominantDayId).assertEqual('pull_day')
       expect(currentWeek.dominantDayLabel).assertEqual('拉日')
-      // 训练量 delta = 700 - 600 = 100 kg·次 → 0.1 吨（展示层统一 /1000，不再是「100 kg」）
-      expect(currentWeek.summaryText.indexOf('0.1 吨') >= 0).assertTrue()
+      // 训练量 delta = 700 - 600 = 100 kg·次 → 差值 <1 吨走 kg·次（≥1 吨才用吨）
+      expect(currentWeek.summaryText.indexOf('100 kg·次') >= 0).assertTrue()
       expect(currentWeek.summaryText.indexOf('33') >= 0).assertTrue()
 
       expect(previousWeek.weekId).assertEqual('2026-06-01')

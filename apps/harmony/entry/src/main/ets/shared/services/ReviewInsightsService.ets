@@ -482,12 +482,12 @@ class ReviewInsightsService {
   /**
    * 带符号的增减文本。
    *
-   * `kind` 只有两种：`volume`（训练容量，入参是 **kg·次**，输出吨文本）与 `%`（完成率）。
+   * `kind` 只有两种：`volume`（训练容量，入参是 **kg·次**，输出带走差口径的文本）与 `%`（完成率）。
    * 保留 `kind` 而不是直接传单位串，是因为容量已经没有 `kg` 这个可传的单位了。
    */
   private createSignedText(delta: number, kind: string): string {
     if (kind === 'volume') {
-      const volumeText: string = ReviewService.formatVolumeTons(Math.abs(delta))
+      const volumeText: string = ReviewService.formatVolumeDelta(delta)
       if (delta > 0) {
         return '增加 ' + volumeText
       }

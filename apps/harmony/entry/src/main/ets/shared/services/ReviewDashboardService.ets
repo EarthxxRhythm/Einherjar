@@ -308,13 +308,13 @@ class ReviewDashboardService {
   }
 
   private createVolumeTrendText(delta: number): string {
-    // delta 也是 kg·次；先换算再拼字符串，否则会出现「下降 1200 吨」这种量纲漂移。
-    const deltaTons: string = ReviewService.formatVolumeTons(Math.abs(delta))
+    // delta 也是 kg·次，走差值口径：≥1 吨用吨、<1 吨用 kg·次（边界在 ReviewService 里定义）。
+    const deltaText: string = ReviewService.formatVolumeDelta(delta)
     if (delta > 0) {
-      return '训练量上升 ' + deltaTons
+      return '训练量上升 ' + deltaText
     }
     if (delta < 0) {
-      return '训练量下降 ' + deltaTons
+      return '训练量下降 ' + deltaText
     }
     return '训练量持平'
   }

@@ -435,7 +435,7 @@ class StatsServicesTest {
         val day = summary.heatmapDays.first { it.sessionCount == 1 }
         assertEquals(1200.0, day.totalVolume, 1e-9)
         assertEquals(3, day.level)
-        assertEquals("${day.dateText} 1 次训练 1200 kg", day.accessibilityText)
+        assertEquals("${day.dateText} 1 次训练 1.2 吨", day.accessibilityText)
         // 空白日：无训练
         val emptyDay = summary.heatmapDays.first { it.sessionCount == 0 }
         assertEquals("${emptyDay.dateText} 无训练", emptyDay.accessibilityText)

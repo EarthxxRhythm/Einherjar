@@ -47,5 +47,36 @@ export default function reviewServiceTest(): void {
       expect(ReviewService.formatVolumeTons(2000)).assertEqual('2 吨')
       expect(ReviewService.formatVolumeTons(0)).assertEqual('0 吨')
     })
+
+    it('total_reps_无组记录显示破折号而不是零', 0, () => {
+      // `0` 是数据、`—` 是缺失——两者不可互换。
+      expect(ReviewService.formatTotalReps([])).assertEqual('—')
+
+      // 有组就一定是数字：全热身组是「0 次」这个**数据**，不是缺失。
+      const warmupsOnly: WorkoutSet[] = [
+        createWorkoutSet('warmup_only_1', 'ex_barbell_squat', 40, 10, 5, true)
+      ]
+      expect(ReviewService.formatTotalReps(warmupsOnly)).assertEqual('0')
+      expect(ReviewService.formatTotalReps(createParityFixture())).assertEqual('7')
+    })
+
+    it('total_reps_显式取整不依赖上游隐式假设', 0, () => {
+      // reps 应该是整数；这里故意给 2.5，验证聚合并不会把小数带下去。
+      const fractional: WorkoutSet[] = [
+        createWorkoutSet('fractional_1', 'ex_barbell_squat', 50, 2.5, 8, false)
+      ]
+      expect(ReviewService.calculateTotalReps(fractional)).assertEqual(2)
+    })
+
+    it('volume_delta_按一吨边界切量纲', 0, () => {
+      // 差值：≥1 吨用吨，<1 吨用 kg·次（边界只在一处定义）。
+      expect(ReviewService.formatVolumeDelta(0)).assertEqual('0 kg·次')
+      expect(ReviewService.formatVolumeDelta(620)).assertEqual('620 kg·次')
+      expect(ReviewService.formatVolumeDelta(999)).assertEqual('999 kg·次')
+      expect(ReviewService.formatVolumeDelta(1000)).assertEqual('1 吨')
+      expect(ReviewService.formatVolumeDelta(1600)).assertEqual('1.6 吨')
+      // 入参取绝对值，符号由调用方拼
+      expect(ReviewService.formatVolumeDelta(-1600)).assertEqual('1.6 吨')
+    })
   })
 }
