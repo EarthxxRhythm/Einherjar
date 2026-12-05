@@ -1,3 +1,11 @@
+# Runtime: Windows PowerShell 5.1 (.NET Framework) -- that is what DevEco's invocations give us.
+# Two rules follow from it, both learned the hard way on 2026-12-06:
+#   1. No .NET Core-only APIs: [System.IO.Path]::Join / ::GetRelativePath do not exist in 5.1.
+#      (A call to GetRelativePath ran 38 passing cases, then killed the script while it was
+#      writing the summary -- "tests finished" and "evidence exists" are two different things.)
+#   2. Keep comments ASCII. This file has no BOM, so PS 5.1 reads it as ANSI; UTF-8 Chinese in a
+#      comment decodes into garbage and surfaces as a parse error pointing at syntax, not encoding.
+
 param(
   [string]$DeviceId = "",
   [string]$BundleName = "com.earthrhythm.fittracker",
