@@ -101,6 +101,33 @@ function Assert-HdcTargetsReady {
   throw ('HDC targets are listed but not usable yet: ' + (($summary.UsableTargets | ForEach-Object { $_.Raw }) -join '; '))
 }
 
+# Real availability probe.
+#
+# `hdc list targets` saying Connected is NOT the same as the device being usable: an emulator
+# that is still booting shows up as Connected while every real command fails with
+# "listed but not usable yet ... Offline". Same class of mistake as "exit 0 means passed":
+# the cheap status line describes intent, not readiness.
+#
+# So after the status line looks right we run one actual shell command and require its marker.
+function Test-DeviceResponsive {
+  param([string]$DeviceId = '')
+
+  $hdcArgs = @()
+  if (-not [string]::IsNullOrWhiteSpace($DeviceId)) {
+    $hdcArgs += @('-t', $DeviceId)
+  }
+  $hdcArgs += @('shell', 'echo', '__hdc_probe_ok__')
+
+  try {
+    $out = & hdc @hdcArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { return $false }
+    $text = (@($out) | ForEach-Object { $_.ToString() }) -join ' '
+    return $text.Contains('__hdc_probe_ok__')
+  } catch {
+    return $false
+  }
+}
+
 function Wait-HdcTargetsReady {
   param(
     [string]$DeviceId = '',
@@ -120,20 +147,33 @@ function Wait-HdcTargetsReady {
 
   $attempts = [Math]::Max([int][Math]::Ceiling($MaxWaitSeconds / [Math]::Max($PollSeconds, 1)), 1)
   for ($attempt = 0; $attempt -lt $attempts; $attempt++) {
+    $statusReady = $false
+    $statusError = $null
     try {
       Assert-HdcTargetsReady -RawOutput $lastRawOutput -DeviceId $DeviceId
-      return $lastRawOutput
+      $statusReady = $true
     } catch {
-      if ($attempt -eq ($attempts - 1)) {
-        throw
-      }
-      Start-Sleep -Seconds $PollSeconds
-      $rawOutput = & hdc list targets -v
-      if ($LASTEXITCODE -ne 0) {
-        throw 'Failed to query HDC targets.'
-      }
-      $lastRawOutput = (@($rawOutput) | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+      $statusError = $_
     }
+
+    if ($statusReady -and (Test-DeviceResponsive -DeviceId $DeviceId)) {
+      return $lastRawOutput
+    }
+
+    if ($attempt -eq ($attempts - 1)) {
+      if (-not $statusReady) {
+        throw $statusError
+      }
+      # Status line says ready but a real command did not answer: do NOT report success.
+      throw ('HDC target ' + $DeviceId + ' (or the only target) is listed but does not respond to a shell command within ' + $MaxWaitSeconds.ToString() + 's. `hdc list targets` showing Connected is not availability; wait for the device to finish booting and retry.')
+    }
+
+    Start-Sleep -Seconds $PollSeconds
+    $rawOutput = & hdc list targets -v
+    if ($LASTEXITCODE -ne 0) {
+      throw 'Failed to query HDC targets.'
+    }
+    $lastRawOutput = (@($rawOutput) | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
   }
 
   return $lastRawOutput

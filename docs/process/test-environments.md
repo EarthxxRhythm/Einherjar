@@ -328,6 +328,12 @@ node tools/device-smoke.mjs
   **工作目录无关**：`check-gates` 启动时切到自身所在的 `apps/harmony`，从仓库根调用与在工程根
   调用结果一致（此前从仓库根跑会得到 10 条「Cannot find module」的**假红**——看着红但不是，
   会浪费半天去查一个不存在的回归）；`git diff --check` 仍显式在仓库根执行，不会被缩成子树。
+- **设备可用性必须用真实探针判定，不能看 `hdc list targets`**（2026-12-06）：
+  `list targets` 说 `Connected` 不等于可用——启动中的模拟器会显示 Connected，随后每条真实命令都报
+  `listed but not usable yet ... Offline`。这与「`exit 0` 不等于通过」是同一类错误：
+  **廉价的状态行描述的是意图，不是就绪**。`tools/hdc-targets.ps1` 的 `Wait-HdcTargetsReady`
+  现在在状态行通过之后，再跑一次 `hdc -t <serial> shell echo __hdc_probe_ok__` 并要求回显标记；
+  探针在等待窗口内一直失败就抛错，绝不带着「看起来 Connected」的设备继续跑。
 - **`ohos-test.ps1` 默认强制重建；旧 HAP 默认进不了证据链**（2026-12-05）：
   默认行为**不再是**「HAP 在就直接复用」——那正是「旧 HAP 假绿」的入口。现在：
   - 不传参数 = `build: forced`（先重建两份 HAP 再跑）；`-SkipBuild` 保留，但**必须显式传**；
