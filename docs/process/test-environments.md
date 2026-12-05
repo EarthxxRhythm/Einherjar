@@ -282,6 +282,8 @@ node tools/device-smoke.mjs
   已知不稳定线索（未归因、未复现）：同一棵树、同一参数下设备侧偶发 `App died`，位置集中在备份相关用例附近；重跑即通过。
 - **多设备环境必须显式 `-DeviceId`，否则 `tests run: 0` 会被当成通过**（2026-12-05）：同时开着 Narrow320 + Pura 90 时，`ohos-test.ps1` 未指定设备会选中无目标设备的实例，产出 `status: failed · device id: (空) · tests run: 0 · failure: 0`——批次目录、summary、退出码一应俱全，**但一条测试都没跑**。这是第六种假绿，也是目前最接近“无数据”的一种。
   操作性要求：多设备环境跑 ohosTest 必须 `-DeviceId 127.0.0.1:5555`（其余设备停掉），且 `tests run: 0` **一律判未执行，不得当通过**。
+- **判“跑的是新代码”看独有输出，不看 mtime / 退出码**（2026-12-05）：`-ForceBuild` 时 hvigor 可能报 `UP-TO-DATE`、HAP mtime 仍是上一次构建的时间，这**不能**当作“跑的是旧包”，也**不能**当作“跑的是新包”。可靠判据是**只有新代码才会产生的输出**——例如本次跑出了 `class=TelemetryService — 4xx 不重试`、`FirstWorkoutPlanService — D5 启用时点` 这两组只存在于新文件的用例，旧包不可能产生它们。
+  反过来同样成立：要断言“跑的确实是旧包/旧 sha”，也须给这种结构性证据，而不是引用文件时间。**报告里写“已重跑”时，必须附一条“为什么能确定它跑的是新代码”。**
 - **派验证任务前先确认三件事**（2026-12-05）：① 验的是哪个 sha（`git log -1` / `git merge-base --is-ancestor`）；② 命令在当前树能否命中（`-ClassNames` 是否真的匹配到用例）；③ 预期输出长什么样（例：`tests run` 应约等于多少）。
   否则“绿”可能是验了别的东西：修复前的 sha、不命中的过滤、或没跑完的批次。**“让它去验”本身也要先验。**
 - **`-ClassNames` 过滤不命中同样产出 `tests run: 0`**（2026-12-05）：`ohos-test.ps1 -ClassNames "<describe 全名>"` 在该 suite 上三次尝试均 0 tests（批次 `20261205-212749-p21556`：`status: failed · tests run: 0 · failure: 0 · result code: 0`）。也就是说 **class 过滤不生效 ≠ 没有失败**。所以：① 不得用 `-ClassNames` 作为通过依据；② 定向验证只能用全量批次 + 在日志里核到目标用例名；③ `tests run: 0` 与“过滤没命中”都要先归因再下结论。
