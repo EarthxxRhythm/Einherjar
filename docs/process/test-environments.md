@@ -280,4 +280,6 @@ node tools/device-smoke.mjs
   反面实例：批次 `20261205-203739-p22944` 的 summary 是 `status: failed · tests run: 177`，日志末尾 `TestFinished-ResultCode: -1 / App died`（崩在 `SystemBackupBridgeService` 附近，178/443 处）；同参数重跑即完整跑完（443 例），未重现。**如果只看“跑过一次”或只看失败数，这批会被当成一次完整执行。**
   这是第五种假绿：前四类（旧 HAP / C: 联结路径 / `ohos-test.ps1` 失败回 0 / sink 未接线）是“结果错或条件不满足”，这一类是**范围静默缩小**——入口不同，成因也不同。
   已知不稳定线索（未归因、未复现）：同一棵树、同一参数下设备侧偶发 `App died`，位置集中在备份相关用例附近；重跑即通过。
+- **多设备环境必须显式 `-DeviceId`，否则 `tests run: 0` 会被当成通过**（2026-12-05）：同时开着 Narrow320 + Pura 90 时，`ohos-test.ps1` 未指定设备会选中无目标设备的实例，产出 `status: failed · device id: (空) · tests run: 0 · failure: 0`——批次目录、summary、退出码一应俱全，**但一条测试都没跑**。这是第六种假绿，也是目前最接近“无数据”的一种。
+  操作性要求：多设备环境跑 ohosTest 必须 `-DeviceId 127.0.0.1:5555`（其余设备停掉），且 `tests run: 0` **一律判未执行，不得当通过**。
 - 本文档只覆盖模拟器路径，真机路径见各端的 release runbook

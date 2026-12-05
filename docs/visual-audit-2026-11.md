@@ -23,6 +23,7 @@
 2. 双端色板不同源（鸿蒙 #09100F/#16211F/ERROR 红 vs 安卓 #0F0F0F/#171717/warn 浅杏）——归 dual-platform-parity 管辖，修复需用户拍板色阶方向。
 3. legacy.css 约 20 个类名仍在「零 JSX 引用」清单但属保守保留（复合片段 + 运行时 classList + 与活类同块），后续如需可二次精修。
 4. 根级 `node tools/run-tests.mjs` 未跑（`tools\run-tests.mjs` 有并发会话未提交改动，混跑污染归因）。
+5. **窄屏 320vp 训练页底部重叠**（2026-12-05 发现，未修）：训练页底部「俯卧撑 / 第 1 组」一行与下方「本动作已完成 + 已完成」面板有重叠观感。证据 `apps/harmony/test_run/ui-320/4-after-tap-entered-training.png`。不阻塞新用户首练主路径，排在指标分母（`login_success`）与隐私闸口（fail-closed 用例）之后。首页 320vp 的同类问题已修（`6d190881`：内容根 `Column → Scroll`），本条是**训练页**的另一处，勿与首页混为一谈。
 
 ## 修复波验证汇总（本轮 /team 执行）
 
