@@ -139,6 +139,7 @@ function main() {
 
   const steps = [
     {
+      // 计数单位：生成的**动作条目数**（ok=N 表示 N 条动作进了生成物）。
       name: 'content build',
       requireCount: true,
       command: 'node',
@@ -146,6 +147,7 @@ function main() {
       help: '修正 content/exercises/*.jsonl 里的数据错误后重试，关注报错行号中的 id/file/line。'
     },
     {
+      // 计数单位：**注册页面数**（ok=N 表示 N 个注册页通过 @Entry 校验）。
       name: 'main page check',
       requireCount: true,
       command: 'node',
@@ -162,9 +164,23 @@ function main() {
       // 必须显式给仓库根：main() 已 chdir 到 apps/harmony，沿用 cwd 只会查这个子树，
       // 悄悄把「全仓行尾空白」缩小成「鸿蒙子树行尾空白」。
       cwd: repoRoot,
+      // 计数单位：**1 = 全仓一次行尾空白检查**（不是“检查了多少文件”）。
+      // `git diff --check` 成功时本就不输出任何东西，所以数量由这里给出：
+      // ok = 1 次整体检查，fail = 它报出的问题行数（正常为 0）。
+      countAs: 'git-whitespace',
+      countFrom: (text) => {
+        // 只数*真正的行尾空白报告*（形如 `path:12: trailing whitespace.`）。
+        // `git diff --check` 还会把 CRLF 转换提示打到 stderr（`warning: ... will be replaced`），
+        // 那是本仓 autocrlf=input 的常态噪音，不是缺陷——把它计成 fail 会让这道门禁永远红。
+        const problems = text
+          .split(/\r?\n/)
+          .filter((line) => line.trim().length > 0 && !line.startsWith('warning:'))
+        return { ok: 1, fail: problems.length }
+      },
       help: '清理制表符/尾随空白后重跑。'
     },
     {
+      // 计数单位：**路径断言条数**（ok=N 表示核过 N 条断言）。
       name: 'doc dead-refs',
       requireCount: true,
       command: 'node',
@@ -172,6 +188,7 @@ function main() {
       help: '文档/配置里引用了仓库内已不存在的路径。改为当前路径；若该引用本就是「已归档/已删除」说明，请在同一句带上失效措辞（脚本据此豁免）。'
     },
     {
+      // 计数单位：**1 = 整体判定**（该门禁按“全部裸引用都有定义”一次性判定，不枚举条目）。
       name: 'web css vars',
       requireCount: true,
       command: 'node',
@@ -179,6 +196,7 @@ function main() {
       help: 'web 站点 CSS 引用了未定义的变量（var(--x) 无 fallback 且无 --x: 定义）。357b9d5 曾因此让圆角/过渡/间距整体失效。修法：在 web/src/index.css 的 :root 兼容层补上定义（颜色指向 @theme），或给引用加 fallback。'
     },
     {
+      // 计数单位：**1 = 整体判定**（规范登记表整体一致）。
       name: 'spec registry',
       requireCount: true,
       command: 'node',
@@ -186,6 +204,7 @@ function main() {
       help: '注册表与规范文档头部不一致。修法：文件不存在改注册表路径；缺头部补 6 行（层级/最后核对/上位文档/状态/路径基准/适用端）；状态不一致统一两处。'
     },
     {
+      // 计数单位：**1 = 整体判定**（术语闸门整体通过，内部按规则逐条判但出口是 0/1）。
       name: 'glossary',
       requireCount: true,
       command: 'node',
@@ -193,6 +212,7 @@ function main() {
       help: '按 [GL-xx] 定位：GL-01 术语（复盘→回顾）GL-02 云后端事实（AGC 不得作后端）GL-03 凭据文件名（supabase.json）GL-04 必须登记。现行层改真文；历史材料同行补失效措辞；规则依据见 docs/glossary.md §3/§5。'
     },
     {
+      // 计数单位：**文档份数**（ok=N 表示 N 份知识库文档通过一致性检查）。
       name: 'knowledge base',
       requireCount: true,
       command: 'node',
@@ -200,6 +220,7 @@ function main() {
       help: '知识库（docs/knowledge/）指针腐烂。KB-02/03 列与枚举改错；KB-06 指针指向已不存在的文件；KB-07 生成物被手改或文档增删后没重新生成（跑 node tools/build-kb-index.mjs）；KB-08 清单收录了 .gitignore 覆盖的路径。维护纪律见 docs/knowledge/README.md。'
     },
     {
+      // 计数单位：**逐项比对条目数之和**（21 对等关系 + 3 豁免 + 18 屏目录 + 6 服务端事件 + 6 契约事件 + 4 政策文本 + 8 渠道映射 + 4 首练卡 id + 5 头像色键 = 75）。
       name: 'dual-platform parity',
       command: 'node',
       args: ['tools/check-parity.mjs'],
@@ -208,6 +229,7 @@ function main() {
       help: '双端对等清单与代码不一致。修法：新屏加到 docs/process/dual-platform-parity.md 的对等清单，或加进已知不对称表并写清理由与复核方式；上架身份不一致时对齐 applicationId 与 bundleName。'
     },
     {
+      // 计数单位：**1 = 整体判定**（规则引擎按全部规则扫描后给一个结论）。
       name: 'code rules',
       requireCount: true,
       command: 'node',
@@ -250,21 +272,28 @@ function main() {
     }
     passed += 1
     console.log(`[build-gates] ${step.name} passed`)
+    if (typeof step.countFrom === 'function') {
+      // 脚本自身不打 [gate] 行（如 `git diff --check` 成功时完全静默）：由本调度器按声明的
+      // 单位给出计数，并在下面统一汇总——避免出现「这道门禁只有 exit 0」的盲区。
+      const own = step.countFrom(text)
+      emitCountLine(step.countAs === undefined ? step.name : step.countAs, own.ok, own.fail)
+      continue
+    }
     const counted = parseCountLine(text)
     if (counted !== null) {
-      console.log(`[build-gates] ${step.name} 计数 ${counted.name} ok=${counted.ok} fail=${counted.fail}`)
-    } else if (step.requireCount === true) {
-      // 声明了 requireCount 的步骤必须给可解析计数行，否则按「未执行/不可核」判红。
+      // 用规范形态再打一遍：无论计数来自子脚本还是 node:test 汇总，顶层输出里
+      // 每道门禁都有一行 `[gate] <name> ok=N fail=M`，验收时无需翻子进程输出。
+      emitCountLine(counted.name, counted.ok, counted.fail)
+    } else {
+      // 每道门禁都必须给出可核计数：缺了就是「不知道它干了多少」，按判红处理，
+      // 而不是留一句「仅凭 exit 0 判定通过」的过渡标记（留着会变成永久噪音）。
       failures.push({
         name: step.name,
         detail:
           `[build-gates] ${step.name} 通过但未输出可解析计数行（预期 [gate] <name> ok=N fail=M）\n` +
-          '建议: 在该脚本正常结束处调用 gate-cli.mjs 的 emitCountLine；零输出/无计数不得当通过。',
+          '建议: 在该脚本正常结束处调用 gate-cli.mjs 的 emitCountLine，并在该步骤声明计数单位。',
       })
       continue
-    } else {
-      // 还没接计数行的步骤：显式记录「没有可核计数」，不让它冒充「已核对」。
-      console.log(`[build-gates] ${step.name} 未输出计数行（仅凭 exit 0 判定通过）`)
     }
   }
 

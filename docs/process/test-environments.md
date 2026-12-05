@@ -290,13 +290,26 @@ node tools/device-smoke.mjs
   同时 `check-gates.mjs` 不再 fail-fast（每道门禁都跑完再汇总），并且对「本该有输出却零输出」的步骤
   直接判红（`git diff --check` 这类成功后本就静默的步骤显式标 `quietOnSuccess`）。
   变异证据：`tools/gate-cli.test.mjs` 用**目录联结**与 **subst 盘**真实复现「经联结调用」，
-  断言「不得零字节输出，且必须有可解析计数行或非零退出」。
-  可解析计数行（`[gate] <name> ok=N fail=M`）现已覆盖 10 道门禁：content build / main page check /
-  dead-refs / css vars / specs / glossary / knowledge base / parity / code rules / gif regression
-  （`node --test` 的 `ℹ pass/fail` 汇总也视为可解析计数）。唯一例外是 **git whitespace**：
-  `git diff --check` 成功后本就零输出，显式标 `quietOnSuccess`，不参与计数要求。
-  `check-gates` 对声明 `requireCount` 的步骤缺计数行即判红，剩下的「未输出计数行」字样
-  只应出现在 git 那一步。
+  断言「不得零字节输出，且必须有可解析计数行或非零退出」；另有实测三变体（真实路径 / C: 目录联结 /
+  subst 盘 / 大小写变体）跑同一道门禁，四种路径下**输出字节数完全相同（706 B）、退出码均为 0**。
+  两种 cwd（仓库根 / `apps/harmony`）下输出也逐字节一致（1044 B）。
+  可解析计数行（`[gate] <name> ok=N fail=M`）现已覆盖 **11/11 道门禁**，`check-gates` 顶层固定输出
+  12 行（11 道 + 汇总 `[gate] gates ok=11 fail=0`），不再出现「未输出计数行/仅凭 exit 0」这类过渡标记。
+  **每一道的计数单位都写在该步骤定义上方**，因为 ok=N 的 N 如果没人看得懂，这个数就只是噪音：
+
+  | 门禁 | ok=N 的含义 |
+  |---|---|
+  | content build | 生成的动作条目数 |
+  | main page check | 通过 `@Entry` 校验的注册页数 |
+  | git whitespace/style | **1 = 全仓一次行尾空白检查**（fail = 真正的问题行数；git 的 CRLF `warning:` 不算） |
+  | doc dead-refs | 核过的路径断言条数 |
+  | web css vars / spec registry / glossary / code rules | **1 = 一次整体判定**（内部不枚举条目） |
+  | knowledge base | 通过一致性检查的文档份数 |
+  | dual-platform parity | 逐项比对条目数之和（21 对等 + 3 豁免 + 18 屏目录 + 6 服务端事件 + 6 契约事件 + 4 政策文本 + 8 渠道映射 + 4 首练卡 id + 5 头像色键 = 75） |
+  | content gif regression | `node --test` 的 pass 数 |
+
+  `git whitespace` 的计数由 `check-gates` 按声明单位给出（`countFrom`）：`git diff --check` 成功时
+  本就零输出，无法自己打计数行；把它的 **CRLF `warning:` 噪音**计成失败会让这道门禁永远红，故显式过滤。
   **工作目录无关**：`check-gates` 启动时切到自身所在的 `apps/harmony`，从仓库根调用与在工程根
   调用结果一致（此前从仓库根跑会得到 10 条「Cannot find module」的**假红**——看着红但不是，
   会浪费半天去查一个不存在的回归）；`git diff --check` 仍显式在仓库根执行，不会被缩成子树。
