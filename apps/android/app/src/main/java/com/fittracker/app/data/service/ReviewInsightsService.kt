@@ -25,6 +25,7 @@ data class ReviewWeeklyTrendItem(
     val sessionCount: Int,
     val totalDurationSeconds: Int,
     val totalDurationText: String,
+    /** 量纲 **kg·次**（非热身组 weight × reps 求和）；展示吨走 ReviewService.formatVolumeTons。 */
     val totalVolume: Double,
     val completionRate: Int,
     val completionText: String,
@@ -52,7 +53,12 @@ data class ReviewWeeklyTrendItem(
 object ReviewInsightsService {
 
     private const val RECENT_RECORD_LIMIT = 6
-    private const val WEEKLY_TREND_LIMIT = 6
+
+    /**
+     * 周趋势窗口——回顾页 A 卡画 7 周，所以这里必须是 7（源 `ReviewInsightsService.ets:39`
+     * 已同步改为 7，原为 6，比卡片少一列）。返回项数恒为 N（当周在最前）。
+     */
+    private const val WEEKLY_TREND_LIMIT = 7
     private const val COMPLETED_SETS_PREFIX = "completed_sets="
     private const val TARGET_SETS_PREFIX = "target_sets="
 
@@ -113,7 +119,7 @@ object ReviewInsightsService {
         return filterId
     }
 
-    /** 源 `createWeeklyTrendItems`（`ReviewInsightsService.ets:94`）。近 6 周（本周在前）汇总。 */
+    /** 源 `createWeeklyTrendItems`（`ReviewInsightsService.ets:94`）。近 7 周（本周在前）汇总。 */
     fun createWeeklyTrendItems(
         sessions: List<WorkoutSession>,
         now: Long,
@@ -208,7 +214,8 @@ object ReviewInsightsService {
             completionRate = completionRate,
             completionText = "$completedSets/$targetSets 组",
             totalVolume = totalVolume,
-            volumeText = "${numText(totalVolume)} kg",
+            // totalVolume 量纲是 kg·次；展示走统一换算（/1000 → 吨）。
+            volumeText = ReviewService.formatVolumeTons(totalVolume),
         )
     }
 
@@ -292,20 +299,30 @@ object ReviewInsightsService {
         val volumeDelta = current.totalVolume - previous.totalVolume
         val completionDelta = current.completionRate - previous.completionRate
         if (index == 0) {
-            return "相比上周，训练量${createSignedText(volumeDelta, "kg")}，完成率" +
+            return "相比上周，训练量${createSignedText(volumeDelta, "volume")}，完成率" +
                 "${createSignedText(completionDelta, "%")}。"
         }
-        return "相比更早一周，训练量${createSignedText(volumeDelta, "kg")}，完成率" +
+        return "相比更早一周，训练量${createSignedText(volumeDelta, "volume")}，完成率" +
             "${createSignedText(completionDelta, "%")}。"
     }
 
-    /** 源 `createSignedText`（`ReviewInsightsService.ets:279`）。训练量增量（JS `number.toString` 口径）。 */
-    private fun createSignedText(delta: Double, unit: String): String {
+    /** 源 `createSignedText`（`ReviewInsightsService.ets:279`）。训练量增量（入参 kg·次，输出吨文本）。 */
+    private fun createSignedText(delta: Double, kind: String): String {
+        if (kind == "volume") {
+            val volumeText = ReviewService.formatVolumeTons(abs(delta))
+            if (delta > 0) {
+                return "增加 $volumeText"
+            }
+            if (delta < 0) {
+                return "减少 $volumeText"
+            }
+            return "持平"
+        }
         if (delta > 0) {
-            return "增加 ${numText(delta)} $unit"
+            return "增加 ${numText(delta)} $kind"
         }
         if (delta < 0) {
-            return "减少 ${numText(-delta)} $unit"
+            return "减少 ${numText(-delta)} $kind"
         }
         return "持平"
     }

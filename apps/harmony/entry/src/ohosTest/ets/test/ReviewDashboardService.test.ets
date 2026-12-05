@@ -82,7 +82,7 @@ export default function reviewDashboardServiceTest(): void {
       expect(latestRecord.dateText).assertEqual('2024-05-15')
       expect(latestRecord.durationText).assertEqual('1 小时')
       expect(latestRecord.completionText).assertEqual('4/5 组 · 80%')
-      expect(latestRecord.volumeText).assertEqual('1200 kg')
+      expect(latestRecord.volumeText).assertEqual('1.2 吨')
       expect(summary.latestDayLabel).assertEqual('第 3 天')
 
       const trend: ReviewTrendSummary = summary.trendSummary
@@ -91,7 +91,7 @@ export default function reviewDashboardServiceTest(): void {
       expect(trend.previousSessionCount).assertEqual(1)
       expect(trend.recentTotalVolume).assertEqual(2100)
       expect(trend.previousTotalVolume).assertEqual(500)
-      expect(trend.volumeTrendText).assertEqual('训练量上升 1600 kg')
+      expect(trend.volumeTrendText).assertEqual('训练量上升 1.6 吨')
       expect(trend.completionTrendText).assertEqual('完成率上升 20%')
       expect(trend.summaryText).assertEqual('最近 2 次训练量和完成率均高于此前记录。')
     })
@@ -182,7 +182,7 @@ export default function reviewDashboardServiceTest(): void {
       expect(summary.recentRecords[4].sessionId).assertEqual('session_review_limit_1')
       expect(summary.recentRecords[0].dayLabel).assertEqual('第 5 天')
       expect(summary.recentRecords[0].totalVolume).assertEqual(360)
-      expect(summary.recentRecords[0].volumeText).assertEqual('360 kg')
+      expect(summary.recentRecords[0].volumeText).assertEqual('0.36 吨')
     })
 
     it('formats named day ids into readable Chinese labels in recent review records', 0, () => {

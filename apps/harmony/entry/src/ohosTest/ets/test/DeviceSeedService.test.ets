@@ -81,7 +81,7 @@ export default function deviceSeedServiceTest(): void {
       expect(summary.averageCompletionRate).assertEqual(78)
       expect(recentRecords.length).assertEqual(2)
       expect(recentRecords[0].sessionId).assertEqual('session_review_metrics_2')
-      expect(recentRecords[0].volumeText).assertEqual('357 kg')
+      expect(recentRecords[0].volumeText).assertEqual('0.357 吨')
       expect(statsSummary.weeklyStats.totalVolume).assertEqual(1364)
       expect(recordDetails.length > 0).assertTrue()
       expect(recordDetails[0].exerciseId).assertEqual('ex_barbell_bench_press')

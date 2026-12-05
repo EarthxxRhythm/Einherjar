@@ -245,7 +245,7 @@ class WorkoutSummaryTest {
         assertEquals(3, first.targetSets)
         assertEquals(100, first.completionRate)
         assertEquals("3/3 组", first.completionText) // 源 :177（无 ` · R%` 后缀）
-        assertEquals("0 kg", first.volumeText)
+        assertEquals("0 吨", first.volumeText) // 容量量纲是 kg·次，展示走 /1000 → 吨
     }
 
     @Test
@@ -263,7 +263,7 @@ class WorkoutSummaryTest {
     }
 
     @Test
-    fun `周趋势近 6 周聚合与文案`() {
+    fun `周趋势近 7 周聚合与文案`() {
         // 源 createWeeklyTrendItems :94 / createWeeklyTrendItem :203 / createWeeklySummaryText :256 / createWeekStart :306
         val now = lt(2024, 1, 17, 12) // 周三 → 本周一 2024-01-15
         val sessions = listOf(
@@ -278,7 +278,7 @@ class WorkoutSummaryTest {
             session(sessionId = "old", startedAt = lt(2023, 12, 1, 10)),
         )
         val items = ReviewInsightsService.createWeeklyTrendItems(sessions, now, WeekStart.MONDAY)
-        assertEquals(6, items.size)
+        assertEquals(7, items.size)
 
         val thisWeek = items[0]
         assertEquals("本周", thisWeek.weekLabel)

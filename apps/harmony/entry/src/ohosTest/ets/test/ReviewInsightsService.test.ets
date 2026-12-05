@@ -141,7 +141,7 @@ export default function reviewInsightsServiceTest(): void {
       const currentWeek = items[0]
       const previousWeek = items[1]
 
-      expect(items.length).assertEqual(6)
+      expect(items.length).assertEqual(7)
       expect(currentWeek.weekId).assertEqual('2026-06-08')
       expect(currentWeek.sessionCount).assertEqual(2)
       expect(currentWeek.totalDurationSeconds).assertEqual(4200)
@@ -149,7 +149,8 @@ export default function reviewInsightsServiceTest(): void {
       expect(currentWeek.completionRate).assertEqual(83)
       expect(currentWeek.dominantDayId).assertEqual('pull_day')
       expect(currentWeek.dominantDayLabel).assertEqual('拉日')
-      expect(currentWeek.summaryText.indexOf('100') >= 0).assertTrue()
+      // 训练量 delta = 700 - 600 = 100 kg·次 → 0.1 吨（展示层统一 /1000，不再是「100 kg」）
+      expect(currentWeek.summaryText.indexOf('0.1 吨') >= 0).assertTrue()
       expect(currentWeek.summaryText.indexOf('33') >= 0).assertTrue()
 
       expect(previousWeek.weekId).assertEqual('2026-06-01')

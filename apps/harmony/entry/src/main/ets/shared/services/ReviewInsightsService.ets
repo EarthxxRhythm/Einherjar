@@ -25,6 +25,7 @@ export class ReviewWeeklyTrendItem {
   sessionCount: number = 0
   totalDurationSeconds: number = 0
   totalDurationText: string = '0 分钟'
+  /** 量纲 **kg·次**（非热身组 weight × reps 求和）；展示吨走 ReviewService.formatVolumeTons。 */
   totalVolume: number = 0
   completionRate: number = 0
   completionText: string = '0/0 组'
@@ -36,7 +37,11 @@ export class ReviewWeeklyTrendItem {
 
 class ReviewInsightsService {
   private readonly recentRecordLimit: number = 6
-  private readonly weeklyTrendLimit: number = 6
+  /**
+   * 周趋势窗口——回顾页 A 卡画 7 周，所以这里必须是 7（原为 6，比卡片少一列）。
+   * 返回项数恒为 N（当周在最前），与数据量无关。
+   */
+  private readonly weeklyTrendLimit: number = 7
   private currentReferenceTime: number = 0
   private weekStart: WeekStart = 'monday'
 
@@ -378,7 +383,8 @@ class ReviewInsightsService {
       completionRate: completionRate,
       completionText: completedSets.toString() + '/' + targetSets.toString() + ' 组',
       totalVolume: totalVolume,
-      volumeText: totalVolume.toString() + ' kg'
+      // totalVolume 量纲是 kg·次；展示走统一换算（/1000 → 吨）。
+      volumeText: ReviewService.formatVolumeTons(totalVolume)
     }
     return record
   }
@@ -466,19 +472,35 @@ class ReviewInsightsService {
     const volumeDelta: number = current.totalVolume - previous.totalVolume
     const completionDelta: number = current.completionRate - previous.completionRate
     if (index === 0) {
-      return '相比上周，训练量' + this.createSignedText(volumeDelta, 'kg') + '，完成率' +
+      return '相比上周，训练量' + this.createSignedText(volumeDelta, 'volume') + '，完成率' +
         this.createSignedText(completionDelta, '%') + '。'
     }
-    return '相比更早一周，训练量' + this.createSignedText(volumeDelta, 'kg') + '，完成率' +
+    return '相比更早一周，训练量' + this.createSignedText(volumeDelta, 'volume') + '，完成率' +
       this.createSignedText(completionDelta, '%') + '。'
   }
 
-  private createSignedText(delta: number, unit: string): string {
+  /**
+   * 带符号的增减文本。
+   *
+   * `kind` 只有两种：`volume`（训练容量，入参是 **kg·次**，输出吨文本）与 `%`（完成率）。
+   * 保留 `kind` 而不是直接传单位串，是因为容量已经没有 `kg` 这个可传的单位了。
+   */
+  private createSignedText(delta: number, kind: string): string {
+    if (kind === 'volume') {
+      const volumeText: string = ReviewService.formatVolumeTons(Math.abs(delta))
+      if (delta > 0) {
+        return '增加 ' + volumeText
+      }
+      if (delta < 0) {
+        return '减少 ' + volumeText
+      }
+      return '持平'
+    }
     if (delta > 0) {
-      return '增加 ' + delta.toString() + ' ' + unit
+      return '增加 ' + delta.toString() + ' ' + kind
     }
     if (delta < 0) {
-      return '减少 ' + Math.abs(delta).toString() + ' ' + unit
+      return '减少 ' + Math.abs(delta).toString() + ' ' + kind
     }
     return '持平'
   }

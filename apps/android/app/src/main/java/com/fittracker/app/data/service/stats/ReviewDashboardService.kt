@@ -7,6 +7,7 @@ import com.fittracker.app.data.model.WorkoutSet
 import com.fittracker.app.data.service.ContentRepository
 import com.fittracker.app.data.service.DateUtils
 import com.fittracker.app.data.service.generatePlan
+import kotlin.math.abs
 
 /** 单条最近训练记录（源 `ReviewDashboardService.ets:31` `ReviewRecentSessionRecord`）。 */
 data class ReviewRecentSessionRecord(
@@ -20,6 +21,7 @@ data class ReviewRecentSessionRecord(
     val completionRate: Int,
     val completionText: String,
     val totalVolume: Double,
+    /** `totalVolume` 的展示文本（吨）。源字段量纲是 **kg·次**，1000 kg·次 = 1 吨，换算在 ReviewService.formatVolumeTons。 */
     val volumeText: String,
 )
 
@@ -182,7 +184,7 @@ object ReviewDashboardService {
             completionRate = completionRate,
             completionText = "$completedSets/$targetSets 组 · $completionRate%",
             totalVolume = totalVolume,
-            volumeText = "${numText(totalVolume)} kg",
+            volumeText = ReviewService.formatVolumeTons(totalVolume),
         )
     }
 
@@ -311,10 +313,11 @@ object ReviewDashboardService {
         )
     }
 
-    /** 源 `createVolumeTrendText`（`:305`）。 */
+    /** 源 `createVolumeTrendText`（`:305`）。`delta` 是 kg·次，必须先换算再拼字符串。 */
     private fun createVolumeTrendText(delta: Double): String {
-        if (delta > 0) return "训练量上升 ${numText(delta)} kg"
-        if (delta < 0) return "训练量下降 ${numText(-delta)} kg"
+        val deltaTons = ReviewService.formatVolumeTons(abs(delta))
+        if (delta > 0) return "训练量上升 $deltaTons"
+        if (delta < 0) return "训练量下降 $deltaTons"
         return "训练量持平"
     }
 
@@ -541,12 +544,4 @@ object ReviewDashboardService {
         if (hours > 0) return "$hours 小时"
         return "$minutes 分钟"
     }
-
-    /** JS `Number.prototype.toString` 口径：整数去掉尾随 `.0`。 */
-    private fun numText(value: Double): String =
-        if (value.isFinite() && value == kotlin.math.floor(value) && kotlin.math.abs(value) < 1e15) {
-            value.toLong().toString()
-        } else {
-            value.toString()
-        }
 }

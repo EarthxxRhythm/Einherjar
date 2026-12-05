@@ -24,6 +24,7 @@ import workoutSessionEditServiceTest from './WorkoutSessionEditService.test'
 import trainingDayLabelServiceTest from './TrainingDayLabelService.test'
 import reviewDashboardServiceTest from './ReviewDashboardService.test'
 import reviewInsightsServiceTest from './ReviewInsightsService.test'
+import reviewServiceTest from './ReviewService.test'
 import userProfileServiceTest from './UserProfileService.test'
 import settingsServiceTest from './SettingsService.test'
 import weekUtilsTest from './WeekUtils.test'
@@ -80,6 +81,7 @@ export default function testsuite(): void {
   trainingDayLabelServiceTest()
   reviewDashboardServiceTest()
   reviewInsightsServiceTest()
+  reviewServiceTest()
   userProfileServiceTest()
   settingsServiceTest()
   weekUtilsTest()

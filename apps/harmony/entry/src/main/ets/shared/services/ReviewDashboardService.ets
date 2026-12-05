@@ -37,7 +37,9 @@ export interface ReviewRecentSessionRecord {
   targetSets: number
   completionRate: number
   completionText: string
+  /** 量纲 **kg·次**（非热身组 weight × reps 求和），不是 kg。展示用 `volumeText`。 */
   totalVolume: number
+  /** `totalVolume` 的展示文本（吨）。1000 kg·次 = 1 吨，换算在 ReviewService.formatVolumeTons。 */
   volumeText: string
 }
 
@@ -45,7 +47,9 @@ export interface ReviewTrendSummary {
   hasTrend: boolean
   recentSessionCount: number
   previousSessionCount: number
+  /** 最近窗口的训练容量，量纲 **kg·次**（与 `ReviewRecentSessionRecord.totalVolume` 同源）。 */
   recentTotalVolume: number
+  /** 对比窗口的训练容量，量纲 **kg·次**。 */
   previousTotalVolume: number
   recentCompletionRate: number
   previousCompletionRate: number
@@ -159,7 +163,8 @@ class ReviewDashboardService {
       completionRate: completionRate,
       completionText: completedSets.toString() + '/' + targetSets.toString() + ' 组 · ' + completionRate.toString() + '%',
       totalVolume: totalVolume,
-      volumeText: totalVolume.toString() + ' kg'
+      // totalVolume 量纲是 kg·次；展示走统一换算（/1000 → 吨），不在这里手写 1000。
+      volumeText: ReviewService.formatVolumeTons(totalVolume)
     }
     return record
   }
@@ -303,11 +308,13 @@ class ReviewDashboardService {
   }
 
   private createVolumeTrendText(delta: number): string {
+    // delta 也是 kg·次；先换算再拼字符串，否则会出现「下降 1200 吨」这种量纲漂移。
+    const deltaTons: string = ReviewService.formatVolumeTons(Math.abs(delta))
     if (delta > 0) {
-      return '训练量上升 ' + delta.toString() + ' kg'
+      return '训练量上升 ' + deltaTons
     }
     if (delta < 0) {
-      return '训练量下降 ' + Math.abs(delta).toString() + ' kg'
+      return '训练量下降 ' + deltaTons
     }
     return '训练量持平'
   }
