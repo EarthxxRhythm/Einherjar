@@ -3,6 +3,8 @@ package com.fittracker.app.data.service
 import android.content.Context
 import com.fittracker.app.data.persist.JsonStore
 import com.fittracker.app.data.sync.SyncOrchestrator
+import com.fittracker.app.data.telemetry.LoginMethodTelemetry
+import com.fittracker.app.data.telemetry.TelemetryService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -32,7 +34,18 @@ object LoginOrchestrator {
         store: JsonStore,
         syncScope: CoroutineScope,
         onNavigate: (String) -> Unit,
+        /**
+         * 本次登录用的渠道标识（`phone_code` / `email_password` / `phone_password` /
+         * `wechat` / `qq` / `huawei`）。映射不到就不上报，见 [LoginMethodTelemetry]。
+         */
+        channelId: String,
     ) {
+        // 登录成功埋点（漏斗分母）：PRD 的分母是「`login_success` 的安装数」，分子是 24h 内
+        // `workout_started`；没有分母，首练转化率算不出来。只接这一个出口，不在各登录屏重复接。
+        val method: String? = LoginMethodTelemetry.loginMethodFor(channelId)
+        if (method != null) {
+            TelemetryService.report("login_success", mapOf("method" to method))
+        }
         // 登录成功钩子（源 CloudSyncService.onSignIn）：后台首次同步、不阻塞跳转
         syncScope.launch {
             SyncOrchestrator.onSignIn(

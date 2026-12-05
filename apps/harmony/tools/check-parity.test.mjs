@@ -24,7 +24,9 @@ import {
   parseContractTelemetry,
   checkTelemetryContractParity,
   parsePolicyEventNames,
-  checkPolicyTelemetryParity
+  checkPolicyTelemetryParity,
+  parseLoginMethodTable,
+  checkLoginMethodParity
 } from './check-parity.mjs'
 
 /** 造一份最小对等文档：parity 4 列、豁免 5 列。 */
@@ -542,4 +544,67 @@ test('checkPolicyTelemetryParity：契约解析失败 → 红', function () {
   const findings = checkPolicyTelemetryParity(null, [{ label: '鸿蒙政策', names: parsePolicyEventNames(POLICY_ZH) }])
   assert.equal(findings.length, 1)
   assert.match(findings[0], /无法与隐私政策比对/)
+})
+
+// ── 登录渠道映射表（第 10 项） ──────────────────────────────────
+
+const HARMONY_LOGIN_SRC = `export const LOGIN_METHOD_TABLE: string[][] = [
+  ['phone_code', 'phone'],
+  ['email_password', 'email'],
+  ['wechat', 'wechat']
+]`
+
+const ANDROID_LOGIN_SRC = `    val TABLE: List<Pair<String, String>> = listOf(
+        "phone_code" to "phone",
+        "email_password" to "email",
+        "wechat" to "wechat",
+    )`
+
+test('parseLoginMethodTable：两种写法都能逐对取出', function () {
+  assert.deepEqual(parseLoginMethodTable(HARMONY_LOGIN_SRC), [
+    ['phone_code', 'phone'],
+    ['email_password', 'email'],
+    ['wechat', 'wechat']
+  ])
+  assert.deepEqual(parseLoginMethodTable(ANDROID_LOGIN_SRC), [
+    ['phone_code', 'phone'],
+    ['email_password', 'email'],
+    ['wechat', 'wechat']
+  ])
+  assert.deepEqual(parseLoginMethodTable('没有任何表'), [])
+})
+
+test('checkLoginMethodParity：两端同值 → 绿', function () {
+  const findings = checkLoginMethodParity(
+    parseLoginMethodTable(HARMONY_LOGIN_SRC),
+    parseLoginMethodTable(ANDROID_LOGIN_SRC)
+  )
+  assert.deepEqual(findings, [])
+})
+
+test('checkLoginMethodParity：一端多一个渠道 → 红', function () {
+  const findings = checkLoginMethodParity(
+    parseLoginMethodTable(HARMONY_LOGIN_SRC),
+    parseLoginMethodTable(`${ANDROID_LOGIN_SRC}
+        "qq" to "qq",`)
+  )
+  assert.deepEqual(findings, ['登录渠道「qq」只在安卓映射表里，鸿蒙缺'])
+})
+
+test('checkLoginMethodParity：同一个渠道映射值不同 → 红（这正是会静默变少的那类不对称）', function () {
+  const findings = checkLoginMethodParity(
+    parseLoginMethodTable(HARMONY_LOGIN_SRC),
+    parseLoginMethodTable(`    val TABLE = listOf(
+        "phone_code" to "phone",
+        "email_password" to "phone",
+        "wechat" to "wechat",
+    )`)
+  )
+  assert.deepEqual(findings, ['登录渠道「email_password」两端映射不一致：鸿蒙「email」 vs 安卓「phone」'])
+})
+
+test('checkLoginMethodParity：任一侧解析出 0 条 → 红（不退化成通过）', function () {
+  const findings = checkLoginMethodParity(parseLoginMethodTable(HARMONY_LOGIN_SRC), [])
+  assert.equal(findings.length, 1)
+  assert.match(findings[0], /安卓 LoginMethodTelemetry.kt 解析出 0 条渠道映射/)
 })

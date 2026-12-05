@@ -115,7 +115,9 @@ fun FtScreen(
                             if (error == null) {
                                 toast = AuthToastState.next(toast, resources.getString(AUTH_LOGIN_SUCCESS_TOAST))
                                 // 后续编排（首次同步 + 900ms 后跳首页）见 LoginOrchestrator
-                                LoginOrchestrator.onLoginSucceeded(context, store, scope, onNavigate)
+                                // 渠道：账号带 @ 视为邮箱密码，否则手机号+密码（同一入口两种形状）
+                                val channel = if (account.contains("@")) "email_password" else "phone_password"
+                                LoginOrchestrator.onLoginSucceeded(context, store, scope, onNavigate, channel)
                             } else {
                                 toast = AuthToastState.next(toast, error)
                             }
@@ -125,7 +127,7 @@ fun FtScreen(
                         // 手机验证码登录成功（凭据已在 provider 内校验并落会话）——编排同密码成功路径
                         toast = AuthToastState.next(toast, resources.getString(AUTH_LOGIN_SUCCESS_TOAST))
                         scope.launch {
-                            LoginOrchestrator.onLoginSucceeded(context, store, scope, onNavigate)
+                            LoginOrchestrator.onLoginSucceeded(context, store, scope, onNavigate, "phone_code")
                         }
                     },
                     onNavigate = onNavigate,
@@ -141,7 +143,8 @@ fun FtScreen(
                             if (error == null) {
                                 toast = AuthToastState.next(toast, resources.getString(AUTH_REGISTER_SUCCESS_TOAST))
                                 // 注册成功即登录（沙盒语义 / Supabase 直通）——收尾同密码登录路径
-                                LoginOrchestrator.onLoginSucceeded(context, store, scope, onNavigate)
+                                val channel = if (account.contains("@")) "email_password" else "phone_password"
+                                LoginOrchestrator.onLoginSucceeded(context, store, scope, onNavigate, channel)
                             } else {
                                 toast = AuthToastState.next(toast, error)
                             }

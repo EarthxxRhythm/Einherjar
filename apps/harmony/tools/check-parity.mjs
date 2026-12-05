@@ -17,6 +17,8 @@
 //      的 exerciseId 列表逐项逐序一致，且每个 id 都在内容库种子里真实存在。
 //      为什么必须盯：两端各写一套 id 列表就是这个门禁立项的原因——名字可改、id 不改，
 //      任何一端少一个 / 拼错一个，首练卡会静默缩水（用户看到 3 个动作而不是 4 个）。
+//  10. 登录渠道 → 埋点 method 枚举值的映射表双端同值：新增渠道时一端上报成功、一端被服务端
+//      400 是不对称失败，不会报错，只会让漏斗分母静默变小。
 //   9. 隐私政策与实际事件清单一致：政策里的「使用行为统计」事件表必须与契约**同集**
 //      （政策列了却没实现 = 对用户承诺了不存在的采集；实现了却没列 = 上线即违规）。
 //      为什么必须门禁：政策是用户签认的文本，埋点清单是代码，两边靠人盯必然漂。
@@ -78,6 +80,11 @@ const POLICY_FILES = [
   ['安卓政策（英文）', resolve(repoRoot, 'apps/android/app/src/main/assets/legal/privacy-policy.en.txt')],
   ['政策主真源', resolve(repoRoot, 'docs/legal/privacy-policy.md')]
 ]
+const HARMONY_LOGIN_METHOD = resolve(appRoot, 'entry/src/main/ets/common/telemetry/LoginMethodTelemetry.ets')
+const ANDROID_LOGIN_METHOD = resolve(
+  repoRoot,
+  'apps/android/app/src/main/java/com/fittracker/app/data/telemetry/LoginMethodTelemetry.kt'
+)
 /** 跨端埋点契约（生成物）：`node tools/export-telemetry-catalog.mjs` 从迁移白名单导出。 */
 const TELEMETRY_CONTRACT = resolve(repoRoot, 'contracts/telemetry-events.json')
 
@@ -448,6 +455,72 @@ export function checkTelemetryParity(server, harmony, android) {
     }
   }
 
+  return findings
+}
+
+/**
+ * 解析登录渠道映射表，取出 `渠道标识 → 枚举值` 的键值对。
+ *
+ * 两端写法不同（鸿蒙 `['a', 'b']` 二维数组 / 安卓 `"a" to "b"`），所以用同一条正则抓成对：
+ * 只认「一对相邻的引号字符串」，忽略表头与注释；任一文件解析出 0 对即由调用方判红。
+ *
+ * @param {string} text 源码全文
+ * @returns {Array<[string, string]>} 键值对（保持书写顺序）
+ */
+export function parseLoginMethodTable(text) {
+  const pairs = []
+  const source = String(text)
+  const arrayLike = /\[\s*'([a-z0-9_]+)'\s*,\s*'([a-z0-9_]+)'\s*\]/g
+  const kotlinLike = /"([a-z0-9_]+)"\s*to\s*"([a-z0-9_]+)"/g
+  let match = arrayLike.exec(source)
+  while (match !== null) {
+    pairs.push([match[1], match[2]])
+    match = arrayLike.exec(source)
+  }
+  if (pairs.length === 0) {
+    match = kotlinLike.exec(source)
+    while (match !== null) {
+      pairs.push([match[1], match[2]])
+      match = kotlinLike.exec(source)
+    }
+  }
+  return pairs
+}
+
+/**
+ * 登录渠道映射表双端同值（第 10 项校验）。
+ *
+ * 顺序不比（映射表语义是集合），但**双向**比：任何一侧多一对、少一对、值不同都点名。
+ * 为什么值也要比：渠道映射错到错的枚举值时，服务端会用 `props_value_not_allowed` 拒掉整行，
+ * 而客户端 `isAllowed()` 只看「值在枚举里」——两端都写错成同一个错值才会一起绿，所以
+ * 这一项只保证「两端一致」，枚举合法性由第 6/8 项对 contracts 保证。
+ *
+ * @param {Array<[string, string]>} harmonyPairs
+ * @param {Array<[string, string]>} androidPairs
+ * @returns {string[]} findings
+ */
+export function checkLoginMethodParity(harmonyPairs, androidPairs) {
+  const findings = []
+  if (harmonyPairs.length === 0) {
+    findings.push('鸿蒙 LoginMethodTelemetry.ets 解析出 0 条渠道映射（写法变了？）')
+  }
+  if (androidPairs.length === 0) {
+    findings.push('安卓 LoginMethodTelemetry.kt 解析出 0 条渠道映射（写法变了？）')
+  }
+  if (findings.length > 0) return findings
+
+  const harmonyMap = new Map(harmonyPairs)
+  const androidMap = new Map(androidPairs)
+  for (const [key, value] of harmonyMap) {
+    if (!androidMap.has(key)) {
+      findings.push(`登录渠道「${key}」只在鸿蒙映射表里，安卓缺`)
+    } else if (androidMap.get(key) !== value) {
+      findings.push(`登录渠道「${key}」两端映射不一致：鸿蒙「${value}」 vs 安卓「${androidMap.get(key)}」`)
+    }
+  }
+  for (const key of androidMap.keys()) {
+    if (!harmonyMap.has(key)) findings.push(`登录渠道「${key}」只在安卓映射表里，鸿蒙缺`)
+  }
   return findings
 }
 
@@ -945,6 +1018,15 @@ function main() {
   }
   findings.push(...checkPolicyTelemetryParity(contractTelemetry, policyStates))
 
+  // 10. 登录渠道 → 埋点 method 枚举值：两端映射表同值（否则一端上报成功、一端被 400）
+  const harmonyLoginMethodText = readOrNull(HARMONY_LOGIN_METHOD)
+  if (harmonyLoginMethodText === null) fail(`鸿蒙登录渠道映射表不存在：${HARMONY_LOGIN_METHOD}`)
+  const androidLoginMethodText = readOrNull(ANDROID_LOGIN_METHOD)
+  if (androidLoginMethodText === null) fail(`安卓登录渠道映射表不存在：${ANDROID_LOGIN_METHOD}`)
+  const harmonyLoginPairs = parseLoginMethodTable(harmonyLoginMethodText)
+  const androidLoginPairs = parseLoginMethodTable(androidLoginMethodText)
+  findings.push(...checkLoginMethodParity(harmonyLoginPairs, androidLoginPairs))
+
   if (findings.length > 0) {
     console.error(`[dual-platform] ${findings.length} 处不一致：`)
     for (const finding of findings) console.error(`  - ${finding}`)
@@ -958,7 +1040,8 @@ function main() {
       `埋点事件 ${serverTelemetry.size} 个 · props 键 ${[...serverTelemetry.values()].reduce((n, p) => n + p.size, 0)} 个三方一致、` +
       `埋点契约 ${contractTelemetry === null ? 0 : contractTelemetry.size} 个事件与 contracts/telemetry-events.json 逐事件逐枚举值一致、` +
       `首练卡动作 id ${harmonyFirstWorkoutIds.length} 个两端同序且均在内容库种子里、` +
-      `隐私政策 ${policyStates.length} 份事件表与契约同集`
+      `隐私政策 ${policyStates.length} 份事件表与契约同集、` +
+      `登录渠道映射 ${harmonyLoginPairs.length} 条两端同值`
   )
 }
 

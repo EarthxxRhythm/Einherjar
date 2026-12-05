@@ -1,15 +1,22 @@
 package com.fittracker.app.data.telemetry
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import com.fittracker.app.data.persist.JsonStore
 import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.SettingsService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -49,6 +56,9 @@ class TelemetryServiceTest {
     private companion object {
         const val OCCURRED_AT = 1764928353123L
     }
+
+    @get:Rule
+    val tempFolder: org.junit.rules.TemporaryFolder = org.junit.rules.TemporaryFolder()
 
     @Before
     fun setUp() {
@@ -420,6 +430,93 @@ class TelemetryServiceTest {
         assertFalse(TelemetryService.isAnonymousEnabled())
         SettingsService.loadSettings(store)
         assertFalse(TelemetryService.isAnonymousEnabled())
+    }
+
+    /**
+     * fail-closed 失败注入：**读设置真的失败**时，闸口必须关上。
+     *
+     * 先前只验过「值为 false」；没验「读不出来」。两者对实现的要求不同：前者靠逻辑分支，
+     * 后者靠异常路径也必须按「未同意」处理——否则坏盘时会退回默认值之外的任何状态。
+     *
+     * 注入手段：把 DataStore 的落盘路径放一个「父级是普通文件」的位置，读盘必抛。
+     */
+    @Test
+    fun `读设置失败时闸口关闭且不记任何 reason`() = runBlocking {
+        val blocker = java.io.File(tempFolder.root, "not_a_dir")
+        blocker.writeText("x")
+        val brokenFile = java.io.File(blocker, "settings.preferences_pb")
+        val brokenStore = JsonStore(
+            PreferenceDataStoreFactory.create(
+                scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+            ) { brokenFile },
+        )
+
+        // 先显式打开，证明「关掉」是读失败造成的，而不是它本来就没开
+        TelemetryService.setAnonymousEnabled(true)
+        assertTrue(TelemetryService.isAnonymousEnabled())
+
+        SettingsService.loadSettings(brokenStore)
+
+        assertFalse(TelemetryService.isAnonymousEnabled())
+        assertFalse(TelemetryService.isEnabled())
+
+        // 闸口关着时上报：不发送、也不记任何 reason
+        var sent = 0
+        val sink = object : TelemetrySink {
+            override fun send(
+                eventName: String,
+                props: Map<String, String>,
+                numbers: Map<String, Int>,
+                occurredAt: Long,
+            ) {
+                sent++
+            }
+        }
+        TelemetryService.useSink(sink)
+        TelemetryService.report("login_success", mapOf("method" to "email"))
+        assertEquals(0, sent)
+        assertTrue(TelemetryService.dropCounts().isEmpty())
+    }
+
+    /**
+     * 登录渠道映射表：已知渠道→枚举值；**映射不到返回 null（不发）**。
+     *
+     * 为什么这条重要：发 `unknown` 之类未枚举值会被服务端整行拒（`props_value_not_allowed`），
+     * 而客户端 `isAllowed()` 只认枚举——两端映射错成同一个错值时会一起绿，所以这里只锁
+     * 「映射不到就不发」，枚举合法性另由 catalog 保证。
+     */
+    @Test
+    fun `登录渠道映射表已知渠道有值且未知渠道不发`() {
+        assertEquals("phone", LoginMethodTelemetry.loginMethodFor("phone_code"))
+        assertEquals("phone", LoginMethodTelemetry.loginMethodFor("phone_password"))
+        assertEquals("email", LoginMethodTelemetry.loginMethodFor("email_password"))
+        assertEquals("wechat", LoginMethodTelemetry.loginMethodFor("wechat"))
+        assertEquals("qq", LoginMethodTelemetry.loginMethodFor("qq"))
+        assertEquals("huawei", LoginMethodTelemetry.loginMethodFor("huawei"))
+        assertEquals(null, LoginMethodTelemetry.loginMethodFor("carrier_sms"))
+        assertEquals(null, LoginMethodTelemetry.loginMethodFor(""))
+
+        // 服务端枚举里没有的值，本地也造不出来
+        LoginMethodTelemetry.TABLE.forEach { (_, value) ->
+            assertTrue(
+                "映射值「$value」不在服务端枚举内",
+                value in listOf("phone", "email", "wechat", "qq", "huawei"),
+            )
+        }
+    }
+
+    @Test
+    fun `login_success 走映射后才进 sink，未映射渠道不进`() {
+        val sink = RecordingSink()
+        wireSink(sink)
+
+        val mapped = LoginMethodTelemetry.loginMethodFor("phone_code")
+        assertNotNull(mapped)
+        TelemetryService.report("login_success", mapOf("method" to mapped!!))
+
+        val unmapped = LoginMethodTelemetry.loginMethodFor("carrier_sms")
+        assertEquals(null, unmapped) // 调用方据此不发
+        assertEquals(listOf("login_success"), sink.names)
     }
 
     @Test

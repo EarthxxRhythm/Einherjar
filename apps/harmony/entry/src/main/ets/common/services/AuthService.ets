@@ -13,6 +13,8 @@ import SupabaseAuthProvider from './auth/SupabaseAuthProvider'
 import CloudEnvironment, { CloudBackend } from './CloudEnvironment'
 import SessionManager from './SessionManager'
 import { AuthResult, AuthSession, VerifyCodeResult } from './auth/AuthTypes'
+import TelemetryService, { telemetryProp } from '../telemetry/TelemetryService'
+import { loginMethodFor } from '../telemetry/LoginMethodTelemetry'
 
 /** 历史 mock 存储（旧版明文用户目录），仅用于清理残留。 */
 const LEGACY_STORE_NAME: string = 'fit_tracker_auth'
@@ -46,6 +48,7 @@ class AuthService {
     const provider: AuthProvider = await this.prepare(context)
     const result: AuthResult = await provider.loginWithPhoneCode(phone, code)
     await this.persistSessionIfNeeded(context, result)
+    this.reportLoginSuccess(result, 'phone_code')
     return result
   }
 
@@ -71,6 +74,7 @@ class AuthService {
     const provider: AuthProvider = await this.prepare(context)
     const result: AuthResult = await provider.loginWithEmailPassword(email, password)
     await this.persistSessionIfNeeded(context, result)
+    this.reportLoginSuccess(result, 'email_password')
     return result
   }
 
@@ -87,6 +91,7 @@ class AuthService {
     const provider: AuthProvider = await this.prepare(context)
     const result: AuthResult = await provider.loginWithThirdParty(thirdPartyId, authCode)
     await this.persistSessionIfNeeded(context, result)
+    this.reportLoginSuccess(result, thirdPartyId)
     return result
   }
 
@@ -124,6 +129,27 @@ class AuthService {
     } catch (error) {
       // 历史存储不存在时无需处理
     }
+  }
+
+  /**
+   * 登录成功埋点（漏斗分母）。
+   *
+   * 为什么必须在这里：PRD 漏斗的分母是「`login_success` 的安装数」，分子是 24h 内
+   * `workout_started` 的安装；没有分母，首练转化率根本算不出来——即使闸口开了、数据能采。
+   * `AuthService` 是三条登录流程的**唯一成功出口**（Provider 层只负责换票），所以只接这里，
+   * 不在各个 Provider 里重复接。
+   *
+   * 失败不报；渠道映射不到（`loginMethodFor` 返回空）也不报——绝不发未枚举值。
+   */
+  private reportLoginSuccess(result: AuthResult, channelId: string): void {
+    if (!result.success) {
+      return
+    }
+    const method: string = loginMethodFor(channelId)
+    if (method.length === 0) {
+      return
+    }
+    TelemetryService.report('login_success', [telemetryProp('method', method)])
   }
 
   private async persistSessionIfNeeded(context: Context, result: AuthResult): Promise<void> {

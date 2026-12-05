@@ -13,6 +13,7 @@
 import { describe, it, expect, beforeEach } from '@ohos/hypium'
 import { abilityDelegatorRegistry } from '@kit.TestKit'
 import SettingsService from '../../../main/ets/common/services/SettingsService'
+import { LOGIN_METHOD_TABLE, loginMethodFor } from '../../../main/ets/common/telemetry/LoginMethodTelemetry'
 import TelemetryService, {
   TELEMETRY_DELIVERY_NOT_WIRED,
   TELEMETRY_DELIVERY_WIRED,
@@ -381,6 +382,56 @@ export default function telemetryServiceTest(): void {
       TelemetryService.report('not_in_catalog', [])
       expect(TelemetryService.dropCountOf(TELEMETRY_DROP_UNKNOWN_EVENT)).assertEqual(0)
       expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+    })
+  })
+
+  /**
+   * 登录渠道映射：已知→枚举值，未知→空串（调用方据此**不发**）。
+   *
+   * 发 `unknown` 之类未枚举值会被服务端整行拒（`props_value_not_allowed`），而客户端
+   * `isAllowed()` 只认枚举——所以「映射不到就不发」必须锁住，不能兜底。
+   */
+  describe('TelemetryService — login_success 渠道映射', () => {
+
+    beforeEach(() => {
+      TelemetryService.useSink(undefined)
+      TelemetryService.setAnonymousEnabled(false)
+      TelemetryService.resetDropCounts()
+    })
+
+    it('已知渠道映射到服务端枚举值', 0, () => {
+      expect(loginMethodFor('phone_code')).assertEqual('phone')
+      expect(loginMethodFor('phone_password')).assertEqual('phone')
+      expect(loginMethodFor('email_password')).assertEqual('email')
+      expect(loginMethodFor('wechat')).assertEqual('wechat')
+      expect(loginMethodFor('qq')).assertEqual('qq')
+      expect(loginMethodFor('huawei')).assertEqual('huawei')
+    })
+
+    it('未知渠道返回空串，且表里所有值都在服务端枚举内', 0, () => {
+      expect(loginMethodFor('carrier_sms')).assertEqual('')
+      expect(loginMethodFor('')).assertEqual('')
+      const allowed: string[] = ['phone', 'email', 'wechat', 'qq', 'huawei']
+      for (let index = 0; index < LOGIN_METHOD_TABLE.length; index++) {
+        expect(allowed.indexOf(LOGIN_METHOD_TABLE[index][1]) >= 0).assertTrue()
+      }
+    })
+
+    it('login_success 走映射后才进 sink，未映射渠道不发', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+      wireSink(sink)
+
+      const mapped: string = loginMethodFor('phone_code')
+      expect(mapped.length).assertEqual(5)
+      TelemetryService.report('login_success', [telemetryProp('method', mapped)])
+
+      const unmapped: string = loginMethodFor('carrier_sms')
+      if (unmapped.length > 0) {
+        TelemetryService.report('login_success', [telemetryProp('method', unmapped)])
+      }
+
+      expect(sink.names.length).assertEqual(1)
+      expect(sink.names[0]).assertEqual('login_success')
     })
   })
 
