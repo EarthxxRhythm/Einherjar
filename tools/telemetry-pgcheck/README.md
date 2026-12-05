@@ -36,12 +36,16 @@ node run.mjs     # 或 npm run check
 每条一行 `PASS` / `FAIL` + 末尾一行可解析汇总：
 
 ```
-[pgcheck] ok=40 fail=0
+[pgcheck] ok=N fail=0
 ```
 
-`ok` 是断言条数（当前 40，会随断言增加而变），解析时只认 `ok=` / `fail=` 两个数字，
-不要把它写死到别的文档里：**引用结果时请带命令**（`node run.mjs` → `[pgcheck] ok=40 fail=0`），
-不然数字一漂，验收报告就引用了不存在的数。
+`N` 是本次跑过的断言条数（会随用例增减而变，不要在任何文档里写死具体数字）。
+解析只认 `ok=` / `fail=` 两个值；**引用结果时请带命令**：
+
+```
+$ cd tools/telemetry-pgcheck && node run.mjs
+[pgcheck] ok=N fail=0      # N 以实际输出为准
+```
 
 有 `FAIL` 时退出码为 1，并在汇总后列出失败项。脚本中断（例如依赖没装）时也会打印
 `[pgcheck] ok=… fail=…` 一行，便于机器解析。
