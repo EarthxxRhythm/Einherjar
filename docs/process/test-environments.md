@@ -354,6 +354,11 @@ node tools/device-smoke.mjs
     `default hap mtime` / `default hap bytes` / `test hap mtime` / `test hap bytes`，外加 `build: forced|skipped`。
     mtime 取 `Get-Item.LastWriteTime`：hvigor 报 up-to-date 时它就是上一次构建的真实时间——
     **不允许用 `Date.now()` 填**，那会把旧产物写成“看起来新鲜”。
+  - **两行 hap 路径是绝对路径，另有一行 `hap root:` 给相对前缀**（2026-12-06）：
+    `default hap` / `test hap` 锚定 `apps/harmony` 后输出绝对路径，调用方 cwd 不能把“找不到文件”
+    伪装成“产物缺失”（这正是 `$DefaultHapPath` 曾经污染 mtime/bytes 的同一根因）；
+    同时多写一行 `hap root: entry/build/default/outputs`（相对工程根），让惯于 grep 相对前缀的
+    人不断——**这是兼容旧观察习惯的桥，不是回退到相对路径**。
   - **`build: skipped` 的批次不得用于归因**（只能当「跑没跑通」的胶水证据）。要在脚本注释与
     评审里都写死这条，否则下一次有人为了快会专门用 skipped。
   - **报告层规则**：任何带执行结果的报告，第一行附 `build: forced|skipped` + 两份 HAP 的

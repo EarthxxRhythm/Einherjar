@@ -80,10 +80,10 @@ class ReviewServiceTest {
 
     @Test
     fun `容量差值按一吨边界切量纲`() {
-        // 差值：≥1 吨用吨，<1 吨用 kg·次（边界只在一处定义）。
-        assertEquals("0 kg·次", ReviewService.formatVolumeDelta(0.0))
-        assertEquals("620 kg·次", ReviewService.formatVolumeDelta(620.0))
-        assertEquals("999 kg·次", ReviewService.formatVolumeDelta(999.0))
+        // 差值：≥1 吨用吨，<1 吨用「千克次」（展示串不带间隔号，读屏不会念成「千克点次」）。
+        assertEquals("0 千克次", ReviewService.formatVolumeDelta(0.0))
+        assertEquals("620 千克次", ReviewService.formatVolumeDelta(620.0))
+        assertEquals("999 千克次", ReviewService.formatVolumeDelta(999.0))
         assertEquals("1 吨", ReviewService.formatVolumeDelta(1000.0))
         assertEquals("1.6 吨", ReviewService.formatVolumeDelta(1600.0))
         // 入参取绝对值，符号由调用方拼

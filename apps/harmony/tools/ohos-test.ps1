@@ -547,6 +547,28 @@ function Test-IncompleteHypiumOutput {
   return $Report.TestsRun -lt $Report.AdvertisedTestCount
 }
 
+function Get-HapRootRelative {
+  # Deepest directory that contains both HAPs, rendered relative to the project root with '/'.
+  # Only used for the summary's `hap root:` line (a grep-friendly bridge for the old habit).
+  $dirs = @(
+    [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($DefaultHapPath)),
+    [System.IO.Path]::GetDirectoryName([System.IO.Path]::GetFullPath($TestHapPath))
+  ) | Select-Object -Unique
+  $common = $dirs[0]
+  if ($dirs.Count -gt 1) {
+    while (-not $dirs[1].StartsWith($common, [System.StringComparison]::OrdinalIgnoreCase)) {
+      $parent = [System.IO.Path]::GetDirectoryName($common)
+      if ([string]::IsNullOrEmpty($parent) -or $parent -eq $common) { break }
+      $common = $parent
+    }
+  }
+  # PS 5.1 (.NET Framework) has no [System.IO.Path]::GetRelativePath — build it via Uri instead.
+  $fromUri = New-Object System.Uri (($RepoRoot.TrimEnd('\') + '\'))
+  $toUri = New-Object System.Uri (($common.TrimEnd('\') + '\'))
+  $relative = [System.Uri]::UnescapeDataString($fromUri.MakeRelativeUri($toUri).ToString())
+  return $relative.Replace('\', '/').TrimEnd('/')
+}
+
 function Write-TestSummary {
   param(
     [string]$Status,
@@ -565,6 +587,10 @@ function Write-TestSummary {
   $summaryLines += '- test runner: ' + $TestRunner
   $summaryLines += '- preset: ' + $Preset
   $summaryLines += '- class filter: ' + ((Resolve-ClassNames) -join ', ')
+  # hap root: the two paths below are absolute on purpose (anchored to apps/harmony, so the caller's
+  # cwd cannot fake or hide them). This extra line keeps the old habit working: anyone grepping
+  # for the project-relative prefix still gets a stable string. Bridge, not a rollback.
+  $summaryLines += '- hap root: ' + (Get-HapRootRelative)
   $summaryLines += '- default hap: ' + $DefaultHapPath
   $summaryLines += '- test hap: ' + $TestHapPath
   # build / hap facts: the two fields that turn "artifacts are fresh" from folklore into a check.

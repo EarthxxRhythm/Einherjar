@@ -69,10 +69,10 @@ export default function reviewServiceTest(): void {
     })
 
     it('volume_delta_按一吨边界切量纲', 0, () => {
-      // 差值：≥1 吨用吨，<1 吨用 kg·次（边界只在一处定义）。
-      expect(ReviewService.formatVolumeDelta(0)).assertEqual('0 kg·次')
-      expect(ReviewService.formatVolumeDelta(620)).assertEqual('620 kg·次')
-      expect(ReviewService.formatVolumeDelta(999)).assertEqual('999 kg·次')
+      // 差值：≥1 吨用吨，<1 吨用「千克次」（展示串不带间隔号，读屏不会念成「千克点次」）。
+      expect(ReviewService.formatVolumeDelta(0)).assertEqual('0 千克次')
+      expect(ReviewService.formatVolumeDelta(620)).assertEqual('620 千克次')
+      expect(ReviewService.formatVolumeDelta(999)).assertEqual('999 千克次')
       expect(ReviewService.formatVolumeDelta(1000)).assertEqual('1 吨')
       expect(ReviewService.formatVolumeDelta(1600)).assertEqual('1.6 吨')
       // 入参取绝对值，符号由调用方拼

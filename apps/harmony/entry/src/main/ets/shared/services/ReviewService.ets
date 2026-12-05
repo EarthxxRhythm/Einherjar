@@ -93,15 +93,18 @@ class ReviewServiceImpl {
    * 干一天练的就是几百 kg·次，差值落在 0.x 吨时读者要先在脑子里乘 1000。
    * 边界只在这里定义一次（`VOLUME_KG_REPS_PER_TON`），调用方不得自行判。
    * 入参取绝对值；「增加 / 减少」的符号由调用方拼。
+   *
+   * **展示串写「千克次」而不是 `kg·次`**：读屏会把间隔号念成「千克点次」，那是噪声。
+   * （注释里仍用 `kg·次`，那是量纲记号，不是要念给人听的串。）
    */
   formatVolumeDelta(kgReps: number): string {
     const magnitude: number = Math.abs(Number.isNaN(kgReps) ? 0 : kgReps)
     if (magnitude >= VOLUME_KG_REPS_PER_TON) {
       return this.formatVolumeTons(magnitude)
     }
-    // <1 吨：整数去尾零（620 → `620 kg·次`），非整数保留原样（0.5 → `0.5 kg·次`）。
+    // <1 吨：整数去尾零（620 → `620 千克次`），非整数保留原样（0.5 → `0.5 千克次`）。
     const rounded: number = Math.round(magnitude * 100) / 100
-    return rounded.toString() + ' kg·次'
+    return rounded.toString() + ' 千克次'
   }
 
   calculateBestEstimatedOneRepMax(sets: WorkoutSet[]): number {
