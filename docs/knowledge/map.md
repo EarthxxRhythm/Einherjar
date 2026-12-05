@@ -81,3 +81,4 @@
 | 认证链路回归覆盖现状 | `docs/process/regression-flow-status.md` | 证据 | 仅鸿蒙 | 部分失效 | 2026-12-05 | 已覆盖/未覆盖清单 | 是当时的状态快照而非规范；判断当前覆盖度应直接跑回归脚本 |
 | 知识库入口与检索顺序 | `docs/knowledge/README.md` | 索引 | 双端 | 现行 | 2026-12-05 | 四份文件的分工 | 新增第五份知识库文档却没在入口说明；入口描述与实际文件不符 |
 | 知识库全量清单（生成物） | `docs/knowledge/_inventory.generated.md` | 索引 | 双端 | 现行 | 2026-12-05 | 文档增删、头部状态 | 清单里出现磁盘上不存在的文件，或删了文档清单没重新生成（`check-kb` KB-07/KB-08） |
+| 回顾页重构的开工前置与已推翻前提 | `docs/review-refactor-preconditions.md` | 证据 | 双端 | 现行 | 2026-12-06 | 开工前必须补齐的三项（`totalReps` 聚合、量纲口径、周趋势窗口）、WebP 体积实测口径、资产许可结论与其置信档位 | 三项前置已在代码里落地（`ReviewService.calculateTotalReps` / `formatVolumeTons` / `weeklyTrendLimit = 7`）后，本文件会变成「当时的决定」而不是「当前缺口」——判断现状请看代码与 `.rivet\COMMAND.md`；资产许可条款改了版本（尤其 BodyParts3D 两处原文冲突）时，4.x 节的结论整段失效 |

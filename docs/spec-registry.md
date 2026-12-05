@@ -60,6 +60,7 @@
 | L3 | `docs\ui\ui-design-review-packet.md` | 设计评审包模板 | 双端 | 现行 | 否 | `check-specs`（仅存在） |
 | L3 | `docs\ui\ui-sample-spot-check.md` | 抽样检查说明 | 双端 | 现行 | 否 | `check-specs`（仅存在） |
 | L3 | `docs\ui\midscene-regression-report-template.md` | Midscene 回归报告模板 | 双端 | 现行 | 否 | `check-specs`（仅存在） |
+| L3 | `docs\review-refactor-preconditions.md` | 回顾页重构的开工前置：三项数据缺口（`totalReps` 聚合 / 量纲口径 / 周趋势窗口）、WebP 体积实测口径、3D 资产许可结论与置信档位（证据，非规范） | 双端 | 现行 | 是 | `check-specs`（仅存在） |
 | L3 | `docs\产品需求文档（PRD）.md` | 历史产品需求（2026-08-19 华为 AGC 方案，已被取代，仅作背景参考） | 双端 | 已被取代 | 是 | `check-specs`（仅存在） |
 
 ## 已删除的规范
