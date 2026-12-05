@@ -17,11 +17,23 @@ export struct HomeContent {
   // 由 PencilAppShell 传入：「继续训练」直接进训练页（不过预览、不过体重 gate）。
   // gate 的语义是「开始新一场前先记账」，续练不需要再记一次体重。
   onResumeWorkout?: () => void
+  // 由 PencilAppShell 传入：首练卡主 CTA。与 onStartWorkout 分开是因为它不走体重 gate、
+  // 也不开预览——语义是「现在就练」，直接进训练页（静默启用计划也由壳层在那里做）。
+  onStartFirstWorkout?: () => void
   // 状态层：由 PencilAppShell 传入。数据态与装载已迁入 HomeState，此处只留 UI 交互态。
   @ObjectLink state: HomeState
   private static readonly CHINESE_FONT_FAMILY: string = 'Noto Sans SC'
   private static readonly NUMBER_FONT_FAMILY: string = 'Inter'
+  /**
+   * 主 CTA 的前景色（强调底上的深字）。
+   *
+   * 与安卓 `FtColor.onAccent2` 同值（#08110D）：两端主按钮的文字色必须是同一个值，
+   * 否则同一颗按钮在两端会差一档亮度。收成命名常量是为了不在 `.fontColor()` 里写裸色值（DS-01）。
+   */
+  private static readonly CTA_TEXT_ON_ACCENT: string = '#08110D'
   @State private primaryPressed: boolean = false
+  /** 首练卡实测宽度（vp，含卡片左右 padding）；0 = 尚未量到，按宽屏渲染。 */
+  @State private firstWorkoutWidth: number = 0
   @State private topInsetVp: number = 0
   // 入场错峰：三块分别在 0 / 40 / 80ms 启动，各 320ms 上浮淡入。
   // 与 Android `HomeScreen.kt:114-135` 的 DURATION_ENTER / DURATION_STAGGER 同节奏。
@@ -205,6 +217,18 @@ export struct HomeContent {
     }
   }
 
+  /** 首练卡主 CTA：进训练页（静默启用计划由壳层在进入时做，不在首页写盘）。 */
+  private startFirstWorkout(): void {
+    if (this.onStartFirstWorkout !== undefined) {
+      this.onStartFirstWorkout()
+    }
+  }
+
+  /** 首练卡是否用紧凑态（时长并入状态行）。未量到宽度时按宽屏渲染。 */
+  private isFirstWorkoutCompact(): boolean {
+    return this.firstWorkoutWidth > 0 && this.firstWorkoutWidth < FIRST_WORKOUT_COMPACT_WIDTH
+  }
+
   private async resolveTopInset(): Promise<void> {
     // 原型 .home-content 以屏幕顶为坐标原点（padding-top 53 已把状态栏含在内）；设备侧页面区域
     // 本身就落在状态栏之下，故须从 53 中扣掉状态栏高度，内容才会落在与原型相同的 53vp。
@@ -253,7 +277,11 @@ export struct HomeContent {
             Row()
               .height(19)
             Column() {
-              this.todayCard()
+              if (this.state.firstWorkoutVisible) {
+                this.firstWorkoutCard()
+              } else {
+                this.todayCard()
+              }
             }
             .width('100%')
             .opacity(this.todayIn)
@@ -457,7 +485,7 @@ export struct HomeContent {
         .fontSize(13.6)
         .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
         .fontWeight(FontWeight.Bold)
-        .fontColor('#08110D')
+        .fontColor(HomeContent.CTA_TEXT_ON_ACCENT)
         .backgroundColor(PrototypeTokens.ACCENT)
         .borderRadius(20)
         .onTouch((event: TouchEvent) => {
@@ -506,6 +534,226 @@ export struct HomeContent {
     .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .shadow({ radius: 44, color: 'rgba(0,0,0,0.24)', offsetX: 0, offsetY: 22 })
   }
+
+  /**
+   * 首练空态卡（新账号首屏）：4 个徒手动作为主、主 CTA 直接进训练页。
+   *
+   * 与 `todayCard()` 同卡位、同容器样式（padding 19/18/18/18、WHITE_A03 底、radius 26、
+   * WHITE_A10 1px 边、shadow 22/44/24%），只有卡内结构不同：
+   * 三格指标位换成动作表，环形进度位换成「20 / 分钟」。
+   *
+   * 只实现设计稿的「全新用户」一态：另一个「有草稿」态在当前实现下不可达——
+   * `HomeState.applyEmptyState()` 会清草稿展示态，而且按 D5 进训练页时就静默启用计划，
+   * 回到首页已经不是空态了。写了就是死代码。
+   */
+  @Builder
+  private firstWorkoutCard() {
+    Column() {
+      Row()
+        .width('100%')
+        .height(1)
+        .backgroundColor(PrototypeTokens.WHITE_A05_ALT)
+        .offset({ x: 0, y: -18 })
+      Row({ space: 12 }) {
+        Column({ space: 8 }) {
+          Text('\u4eca\u65e5\u8bad\u7ec3')
+            .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+            .fontSize(12.7)
+            .lineHeight(19)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(PrototypeTokens.ACCENT)
+            .letterSpacing(0.762)
+          // 标题必须单行：320 / 1.3× 下「今天练这个」+ 徽章共 ~191vp，卡内宽 252vp 仍有余量。
+          Row({ space: 8 }) {
+            Text(FIRST_WORKOUT_TITLE)
+              .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+              .fontSize(22)
+              .lineHeight(24.64)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(PrototypeTokens.TEXT_HI)
+              .maxLines(1)
+            Text('\u63a8\u8350')
+              .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+              .fontSize(9)
+              .lineHeight(10.8)
+              .fontWeight(FontWeight.Bold)
+              .letterSpacing(0.18)
+              .fontColor(PrototypeTokens.ACCENT)
+              .backgroundColor(PrototypeTokens.ACCENT_A12)
+              .border({ width: 1, color: '#2B50ECA7' })
+              .borderRadius(999)
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+          }
+          Text(this.state.firstWorkoutMuscleText)
+            .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+            .fontSize(12.7)
+            .lineHeight(19)
+            .fontColor(PrototypeTokens.WHITE_A62)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Row({ space: 7 }) {
+            Stack({ alignContent: Alignment.Center }) {
+              Circle({ width: 12, height: 12 })
+                .fill(PrototypeTokens.ACCENT_A12)
+              Circle({ width: 6, height: 6 })
+                .fill(PrototypeTokens.ACCENT)
+            }
+            .width(12)
+            .height(12)
+            // 窄屏 / 大字号时时长并入本行；不强写 maxLines —— 宁可折成两行也不截断。
+            Text(this.isFirstWorkoutCompact() ? FIRST_WORKOUT_STATUS_COMPACT : FIRST_WORKOUT_STATUS)
+              .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+              .fontSize(10.9)
+              .lineHeight(16)
+              .fontWeight(FontWeight.Medium)
+              // 对比度：WHITE_A54（5.0:1）。不得降回 WHITE_A40（3.2:1）。
+              .fontColor(PrototypeTokens.WHITE_A54)
+              .layoutWeight(1)
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          // 原型 .today-id .day 是 margin-top:9px，其余为 8px：补回这 1vp。
+          .margin({ top: 1 })
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        if (!this.isFirstWorkoutCompact()) {
+          Column() {
+            Text(FIRST_WORKOUT_MINUTES)
+              .fontFamily(HomeContent.NUMBER_FONT_FAMILY)
+              .fontSize(26)
+              .lineHeight(28)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(PrototypeTokens.TEXT_HI)
+            Text(FIRST_WORKOUT_MINUTES_UNIT)
+              .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+              .fontSize(9.5)
+              .lineHeight(13)
+              .fontColor(PrototypeTokens.WHITE_A54)
+          }
+          .alignItems(HorizontalAlign.End)
+          .margin({ top: 2 })
+        }
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.SpaceBetween)
+      .alignItems(VerticalAlign.Top)
+      Row()
+        .height(14)
+      // 动作表：名称 / 组数 / 肌群。名称列 layoutWeight(1) + 单行，肌群右对齐——
+      // 不写死「肌群列 86vp」：该宽度是 390 下的排版值，在 320 / 1.3× 下会把名称挤掉，
+      // 而「无截断」是硬判据。右对齐已足够让四行的肌群对齐。
+      ForEach(this.state.firstWorkoutItems, (item: FirstWorkoutItem, index: number) => {
+        this.firstWorkoutRow(item, index)
+      }, (item: FirstWorkoutItem) => item.name)
+      Row()
+        .height(12)
+      Text(FIRST_WORKOUT_NOTE)
+        .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+        .fontSize(10.9)
+        .lineHeight(16)
+        // 对比度：WHITE_A54（5.0:1），与 docs/visual-audit-2026-11.md 的 P1 口径一致。
+        .fontColor(PrototypeTokens.WHITE_A54)
+        .width('100%')
+      Row()
+        .height(14)
+      Button('\u5f00\u59cb\u8bad\u7ec3')
+        .width('100%')
+        .height(40)
+        .fontSize(13.6)
+        .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(HomeContent.CTA_TEXT_ON_ACCENT)
+        .backgroundColor(PrototypeTokens.ACCENT)
+        .borderRadius(20)
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) {
+            this.primaryPressed = true
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.primaryPressed = false
+          }
+        })
+        .border({
+          width: { bottom: this.primaryPressed ? 0 : DuTokens.PRESS_DEPTH },
+          color: { bottom: PrototypeTokens.ACCENT_DEEP }
+        })
+        .translate({ y: this.primaryPressed ? DuTokens.PRESS_SHIFT : 0 })
+        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .padding(0)
+        .onClick(() => {
+          this.startFirstWorkout()
+        })
+      Row()
+        .height(8)
+      Button('\u67e5\u770b\u9884\u89c8')
+        .width('100%')
+        .height(40)
+        .fontSize(13.6)
+        .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(PrototypeTokens.TEXT_HI)
+        .backgroundColor(PrototypeTokens.WHITE_A03)
+        .borderRadius(20)
+        .padding(0)
+        .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+        .onClick(() => {
+          this.openPreview()
+        })
+    }
+    .width('100%')
+    .padding({ left: 18, right: 18, top: 19, bottom: 18 })
+    .backgroundColor(PrototypeTokens.WHITE_A03)
+    .borderRadius(26)
+    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    .shadow({ radius: 44, color: 'rgba(0,0,0,0.24)', offsetX: 0, offsetY: 22 })
+    // 量宽度算紧凑态：阈值见 FIRST_WORKOUT_COMPACT_WIDTH 的注释。
+    .onAreaChange((oldArea: Area, newArea: Area) => {
+      const width: number = Number(newArea.width)
+      if (width > 0 && Math.abs(width - this.firstWorkoutWidth) > 0.5) {
+        this.firstWorkoutWidth = width
+      }
+    })
+  }
+
+  /** 首练卡动作表的一行：名称（单行）/ 组数 / 肌群（右对齐），行高 30，行间 6% 白分隔线。 */
+  @Builder
+  private firstWorkoutRow(item: FirstWorkoutItem, index: number) {
+    Column() {
+      if (index > 0) {
+        Row()
+          .width('100%')
+          .height(1)
+          .backgroundColor(PrototypeTokens.WHITE_A06)
+      }
+      Row({ space: 8 }) {
+        Text(item.name)
+          .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+          .fontSize(13.6)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PrototypeTokens.TEXT_HI)
+          .maxLines(1)
+          .layoutWeight(1)
+        Text(item.setsText)
+          .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+          .fontSize(11)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PrototypeTokens.ACCENT)
+          .maxLines(1)
+        Text(item.muscleText)
+          .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
+          .fontSize(11)
+          .fontColor(PrototypeTokens.WHITE_A54)
+          .maxLines(1)
+          .textAlign(TextAlign.End)
+          .width(56)
+      }
+      .width('100%')
+      .height(30)
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+  }
+
 
   @Builder
   private weekPanel() {

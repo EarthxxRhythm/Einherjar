@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,11 +45,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,7 @@ import com.fittracker.app.R
 import com.fittracker.app.data.persist.JsonStore
 import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.SettingsService
+import com.fittracker.app.data.service.FirstWorkoutPlanService
 import com.fittracker.app.data.service.TrainingPlanRepository
 import com.fittracker.app.data.service.WeekStart
 import com.fittracker.app.data.service.WeekWindow
@@ -74,6 +78,7 @@ import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtShape
 import com.fittracker.app.ui.theme.FtType
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -98,6 +103,7 @@ fun HomeScreen(
     // tab 切换（`saveState=true`）取回同一实例：首帧即真数据、装载只跑一次
     // （`LaunchedEffect(Unit)` 只在组件首次组合触发）。
     LaunchedEffect(Unit) { vm.load() }
+    val scope = rememberCoroutineScope()
 
     val dateText = vm.dateText
     val greetingText = vm.greetingText
@@ -158,21 +164,40 @@ fun HomeScreen(
             greeting = greetingText,
             modifier = Modifier.enterFromBelow(headIn),
         )
-        TodayCard(
-            todayTitle = todayTitle,
-            muscleText = todayMuscleText,
-            statusText = todayStatusText,
-            exerciseCount = todayExerciseCount,
-            durationMinutes = todayDurationMinutes,
-            muscleGroupCount = todayMuscleGroupCount,
-            progressPercent = weeklyProgressPercent,
-            resumeAvailable = vm.resumeAvailable,
-            // 有草稿时主 CTA 就是「继续训练」：直达 active 屏，不经过预览
-            // （预览会用今日计划覆盖草稿，导致动作不匹配、收起后无胶囊）
-            onStart = { onNavigate(if (vm.resumeAvailable) "active" else "start-workout") },
-            onPreview = { onNavigate("workout") },
-            modifier = Modifier.padding(top = 19.dp).enterFromBelow(todayIn),
-        )
+        if (vm.firstWorkoutVisible) {
+            // 新账号首屏：4 个徒手动作 + 主 CTA 直接进训练页（进页时静默启用计划）。
+            // 与 TodayCard 同卡位、同卡宽，只换卡内结构。
+            FirstWorkoutCard(
+                items = vm.firstWorkoutItems,
+                muscleText = vm.firstWorkoutMuscleText,
+                onStart = {
+                    // 先启用再跳：训练页靠「当前计划」编译今日动作（loadTodayWorkoutPreview），
+                    // 计划没落地就会撞到空训练。启用失败也照样放行，不拦用户。
+                    scope.launch {
+                        vm.startFirstWorkout()
+                        onNavigate("active")
+                    }
+                },
+                onPreview = { onNavigate("workout") },
+                modifier = Modifier.padding(top = 19.dp).enterFromBelow(todayIn),
+            )
+        } else {
+            TodayCard(
+                todayTitle = todayTitle,
+                muscleText = todayMuscleText,
+                statusText = todayStatusText,
+                exerciseCount = todayExerciseCount,
+                durationMinutes = todayDurationMinutes,
+                muscleGroupCount = todayMuscleGroupCount,
+                progressPercent = weeklyProgressPercent,
+                resumeAvailable = vm.resumeAvailable,
+                // 有草稿时主 CTA 就是「继续训练」：直达 active 屏，不经过预览
+                // （预览会用今日计划覆盖草稿，导致动作不匹配、收起后无胶囊）
+                onStart = { onNavigate(if (vm.resumeAvailable) "active" else "start-workout") },
+                onPreview = { onNavigate("workout") },
+                modifier = Modifier.padding(top = 19.dp).enterFromBelow(todayIn),
+            )
+        }
         WeekCard(
             days = weekDays,
             trainedCount = weeklyTrainedCount,
@@ -297,6 +322,203 @@ private fun TodayCard(
             weight = 500,
             borderColor = FtColor.line10,
         )
+    }
+}
+
+/**
+ * 首练空态卡（新账号首屏）。
+ *
+ * 与 [TodayCard] 同卡位、同容器样式（padding 19/18/18/18、`CardFill` 底、`FtShape.panelLg`、
+ * `line10` 1px 边），只换卡内结构：三格指标位 → 动作表，环形进度位 → 「20 / 分钟」。
+ *
+ * 只实现设计稿的「全新用户」一态：另一个「有草稿」态在当前实现下不可达——首页空态分支会把
+ * 草稿展示态清掉，而且按 D5 进训练页时就静默启用计划，回首页已经不是空态了。写了就是死代码。
+ *
+ * 紧凑条件：卡宽 < 328dp（= 屏宽 < 360）或 fontScale > 1.15 时时长并入状态行。
+ */
+@Composable
+private fun FirstWorkoutCard(
+    items: List<FirstWorkoutPlanService.Item>,
+    muscleText: String,
+    onStart: () -> Unit,
+    onPreview: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val compact = maxWidth < 328.dp || LocalDensity.current.fontScale > 1.15f
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(FtShape.panelLg)
+                .background(CardFill)
+                .border(1.dp, FtColor.line10, FtShape.panelLg)
+                .padding(start = 18.dp, end = 18.dp, top = 19.dp, bottom = 18.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.home_today_label),
+                        color = FtColor.accent,
+                        fontSize = 12.7.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.762.sp,
+                    )
+                    Row(
+                        modifier = Modifier.padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.first_workout_title),
+                            color = FtColor.txtHi,
+                            fontSize = 22.sp,
+                            lineHeight = 24.64.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        RecommendChip()
+                    }
+                    Text(
+                        text = muscleText,
+                        modifier = Modifier.padding(top = 8.dp),
+                        color = FtColor.white62,
+                        fontSize = 12.7.sp,
+                        maxLines = 1,
+                    )
+                    Row(
+                        modifier = Modifier.padding(top = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(FtColor.accent12),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(FtColor.accent),
+                            )
+                        }
+                        // 不强写行数：窄屏 / 大字号下宁可变两行也不截断。
+                        Text(
+                            text = if (compact) {
+                                stringResource(
+                                    R.string.first_workout_status_compact,
+                                    items.size,
+                                    FirstWorkoutPlanService.DURATION_MINUTES,
+                                )
+                            } else {
+                                stringResource(R.string.first_workout_status, items.size)
+                            },
+                            // 对比度：white54（5.0:1）。不得降回 white40（3.2:1）。
+                            color = FtColor.white54,
+                            fontSize = 10.9.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                if (!compact) {
+                    Column(
+                        modifier = Modifier.padding(top = 2.dp),
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        Text(
+                            text = FirstWorkoutPlanService.DURATION_MINUTES.toString(),
+                            color = FtColor.txtHi,
+                            fontSize = 26.sp,
+                            lineHeight = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = stringResource(R.string.first_workout_minutes_unit),
+                            color = FtColor.white54,
+                            fontSize = 9.5.sp,
+                            lineHeight = 13.sp,
+                        )
+                    }
+                }
+            }
+
+            items.forEachIndexed { index, item ->
+                Column(modifier = Modifier.padding(top = if (index == 0) 14.dp else 0.dp)) {
+                    if (index > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(FtColor.glass6),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(30.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = item.name,
+                            modifier = Modifier.weight(1f),
+                            color = FtColor.txtHi,
+                            fontSize = 13.6.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = item.setsText,
+                            color = FtColor.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = item.muscleText,
+                            modifier = Modifier.width(56.dp),
+                            color = FtColor.white54,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.first_workout_note),
+                modifier = Modifier.padding(top = 12.dp),
+                // 对比度：white54（5.0:1），与 docs/visual-audit-2026-11.md 的 P1 口径一致。
+                color = FtColor.white54,
+                fontSize = 10.9.sp,
+                lineHeight = 16.sp,
+            )
+
+            CtaButton(
+                text = stringResource(R.string.home_action_start),
+                onClick = onStart,
+                modifier = Modifier.padding(top = 14.dp),
+                bg = FtColor.accent,
+                fg = FtColor.onAccent2,
+                weight = 700,
+            )
+            CtaButton(
+                text = stringResource(R.string.home_action_preview),
+                onClick = onPreview,
+                modifier = Modifier.padding(top = 8.dp),
+                bg = GhostFill,
+                fg = FtColor.txtHi,
+                weight = 500,
+                borderColor = FtColor.line10,
+            )
+        }
     }
 }
 

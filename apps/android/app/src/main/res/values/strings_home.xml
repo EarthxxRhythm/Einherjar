@@ -36,6 +36,20 @@
     <string name="home_empty_plan_subtitle">前往计划组选择训练计划</string>
     <string name="home_status_pending">待安排</string>
 
+    <!--
+      首练空态卡（设计稿 `design/work/fittracker-first-workout/`）。
+      只在「无启用计划 且 无目标」的三级全空分支下出现；有任一者时回落到上面的原空态卡。
+      `_status` 与 `_status_compact` 是同一个意思的两种排版：窄屏 / 大字号时时长并入状态行
+      （时长块让位），名字不以设计稿为转移，改了要同步鸿蒙侧常量。
+    -->
+    <string name="first_workout_title">今天练这个</string>
+    <string name="first_workout_status">%1$d 个动作 · 无需器械</string>
+    <string name="first_workout_status_compact">%1$d 个动作 · 约 %2$d 分钟 · 无需器械</string>
+    <string name="first_workout_minutes_unit">分钟</string>
+    <!-- 说明句：对比度 5.0:1（WHITE_A54），不得降回 3.2:1（WHITE_A40），见 docs/visual-audit-2026-11.md -->
+    <string name="first_workout_note">按顺序做，每个动作 3 组，组间约 60 秒</string>
+    <string name="first_workout_sets">%1$d 组</string>
+
     <!-- 指标格（`.today-metrics`） -->
     <string name="home_metric_exercises">动作数</string>
     <string name="home_metric_exercises_unit">个动作</string>

@@ -12,6 +12,10 @@ import { HomeState } from '../features/pencil/components/states/HomeState'
 import { AppRoutes } from './AppRoutes'
 import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
+import TrainingPlanService, { TrainingDay, UserPlan } from '../common/services/TrainingPlanService'
+import WorkoutPreviewService, { WorkoutPreviewSummary } from '../shared/services/WorkoutPreviewService'
+import FirstWorkoutPlanService from '../shared/services/FirstWorkoutPlanService'
+import TelemetryService, { telemetryProp } from '../common/telemetry/TelemetryService'
 import { FontTokens, MotionTokens, SpacingTokens, TouchTokens } from '../common/styles/DesignTokens'
 import { PrototypeTokens } from '../common/styles/PrototypeTokens'
 
@@ -187,6 +191,44 @@ export struct PencilAppShell {
   private openActiveWorkout(): void {
     this.showPreview = false
     this.getUIContext().getRouter().pushUrl({ url: AppRoutes.ACTIVE_WORKOUT })
+  }
+
+  /**
+   * 首练卡主 CTA：**进入训练页时**静默启用计划（PRD D5），不是训练完成时。
+   *
+   * 为什么必须是「进入时」：训练中途退出回首页时，`HomeState.load` 先看 `getCurrentPlan`——
+   * 计划还没启用就会撞空态，而 `applyEmptyState()` 会清掉草稿展示态，首页就再也给不出
+   * 「继续训练」入口（胶囊还在，但卡片内的入口没了）。进页即启用让「回首页」始终落到计划卡上。
+   *
+   * 写盘只走一处：`FirstWorkoutPlanService.enable` → `TrainingPlanService.enableCustomPlan`，
+   * 与计划组「使用此计划」同一条 my_plans + 当前计划指针链路，不在壳层另写一份，也不重复调用。
+   */
+  private async enterFirstWorkout(): Promise<void> {
+    const context: Context | undefined = this.getUIContext().getHostContext()
+    let plan: UserPlan | null = null
+    if (context !== undefined) {
+      plan = await FirstWorkoutPlanService.enable(context)
+      // 启用后首页不再是空态：立即重读，否则从训练页返回时首屏还停在首练卡上。
+      this.refreshHome(context)
+    }
+    TelemetryService.report('workout_started', [telemetryProp('entry', 'first_workout')])
+    if (plan === null || plan.days.length === 0) {
+      // 启用失败（写盘异常）：不拦用户，直接进训练页，由训练页自己走草稿 / 空态兜底。
+      this.openActiveWorkout()
+      return
+    }
+    let day: TrainingDay | null = null
+    day = plan.days[0]
+    // 与预览页 / 首页同一条派生链路：动作、dayId（current_plan_day_N）、组次都出自这里，
+    // 不在壳层另拼一份 preview，否则训练页的动作与计划卡会漂移。
+    const preview: WorkoutPreviewSummary = WorkoutPreviewService.createPreviewForCurrentPlan(
+      plan,
+      '',
+      TrainingPlanService.getTodayLabel(),
+      day
+    )
+    this.showPreview = false
+    this.getUIContext().getRouter().pushUrl({ url: AppRoutes.ACTIVE_WORKOUT, params: { preview: preview } })
   }
 
   /** 底栏当前占位高度（收起 / 体重 gate 时为 0，与 build() 里的高度表达式同源）。 */
@@ -482,6 +524,10 @@ export struct PencilAppShell {
           // 与「开始训练」分开是因为它不该过体重 gate——gate 是开新一场前的记账。
           onResumeWorkout: () => {
             this.openActiveWorkout()
+          },
+          // 首练卡主 CTA：不走体重 gate、不开预览，直接进训练页（进页即静默启用计划）。
+          onStartFirstWorkout: () => {
+            this.enterFirstWorkout()
           },
           onOpenPreview: () => {
             this.showPreview = true

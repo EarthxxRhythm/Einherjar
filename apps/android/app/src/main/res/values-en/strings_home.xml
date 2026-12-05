@@ -30,6 +30,14 @@
     <string name="home_empty_plan_subtitle">Pick a training plan in Plan Group</string>
     <string name="home_status_pending">Not scheduled</string>
 
+    <!-- First-workout empty card (design: design/work/fittracker-first-workout/) -->
+    <string name="first_workout_title">Train this today</string>
+    <string name="first_workout_status">%1$d moves · no equipment</string>
+    <string name="first_workout_status_compact">%1$d moves · about %2$d min · no equipment</string>
+    <string name="first_workout_minutes_unit">min</string>
+    <string name="first_workout_note">Go in order, 3 sets each, rest about 60 seconds between sets</string>
+    <string name="first_workout_sets">%1$d sets</string>
+
     <!-- Metrics -->
     <string name="home_metric_exercises">Exercises</string>
     <string name="home_metric_exercises_unit">exercises</string>

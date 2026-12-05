@@ -13,6 +13,7 @@ import com.fittracker.app.data.service.ContentRepository
 import com.fittracker.app.data.service.GoalRepository
 import com.fittracker.app.data.service.generatePlan
 import com.fittracker.app.data.service.TrainingPlanRepository
+import com.fittracker.app.data.service.FirstWorkoutPlanService
 import com.fittracker.app.data.service.WeekStart
 import com.fittracker.app.data.service.WeekWindow
 import com.fittracker.app.data.service.WorkoutDraftService
@@ -21,6 +22,7 @@ import com.fittracker.app.data.service.WorkoutSessionService
 import com.fittracker.app.data.service.currentLanguageTag
 import com.fittracker.app.data.service.stats.HomePlanService
 import com.fittracker.app.data.service.stats.StatsDashboardService
+import com.fittracker.app.data.telemetry.TelemetryService
 import com.fittracker.app.ui.screens.plan.dayFocusMuscles
 
 /**
@@ -74,12 +76,27 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     var weekDays by mutableStateOf<List<HomeWeekDay>>(emptyList())
         private set
 
+    // ── 首练空态卡（只在「无启用计划 且 无目标」的三级全空分支下可见） ──────────
+    // 标题/时长/说明等文案是资源字符串，由首页屏直接取；这里只存「随数据变」的三项。
+    var firstWorkoutVisible by mutableStateOf(false)
+        private set
+    var firstWorkoutItems by mutableStateOf<List<FirstWorkoutPlanService.Item>>(emptyList())
+        private set
+    var firstWorkoutMuscleText by mutableStateOf("")
+        private set
+
     /**
      * 装载首页数据。逐行等价迁移自原 `HomeScreen.kt:98-175` 的 `LaunchedEffect(Unit)`。
      * 见 [HomeWeekDay]/[buildHomeWeekDays]/[weekDateKey] 的迁入说明。
      */
     suspend fun load() {
         val res = getApplication<Application>().resources
+
+        // 首练卡先归零：本次装载若命中「有计划 / 有目标」任一分支，它就不得再留上一轮的值
+        // （否则启用计划后从训练页回来，卡片还会停在首练态）。只在三级全空分支里重新置真。
+        firstWorkoutVisible = false
+        firstWorkoutItems = emptyList()
+        firstWorkoutMuscleText = ""
 
         // 草稿态先读：它只影响主 CTA 的文案与去向，不参与今日训练卡的派生。
         // 读盘口径与壳层悬浮条（FtApp）共用 WorkoutDraftService.resumeSnapshot。
@@ -189,8 +206,51 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 todayMuscleGroupCount = 0
                 weeklyPlannedDays = 0
                 weeklyProgressPercent = 0
+                // 三级数据源全空（① 无当前计划、② 无目标）—— 首练卡适用。
+                applyFirstWorkoutCard(hasCurrentPlan = false, hasGoal = false)
             }
         }
+    }
+
+    /**
+     * 铺首练卡数据。
+     *
+     * [hasCurrentPlan] / [hasGoal] 是**调用点实测**的两级数据源结果，不是常量：卡片是否适用由
+     * [FirstWorkoutPlanService.isEligible] 统一判定，不允许这里再写一套「只看有无计划」——那会把
+     * 「有目标但未启用计划」的老用户错拉进首练卡。
+     */
+    private suspend fun applyFirstWorkoutCard(hasCurrentPlan: Boolean, hasGoal: Boolean) {
+        firstWorkoutVisible = false
+        firstWorkoutItems = emptyList()
+        firstWorkoutMuscleText = ""
+        if (!FirstWorkoutPlanService.isEligible(hasCurrentPlan, hasGoal)) return
+        val application = getApplication<Application>()
+        ContentRepository.ensureLoaded(application)
+        val card = FirstWorkoutPlanService.buildCardData(application)
+        if (!card.visible) return
+        firstWorkoutVisible = true
+        firstWorkoutItems = card.items
+        firstWorkoutMuscleText = card.muscleText
+        // 一次进程内只报一次「空态露出」，否则每次 tab 切回首页都算一次露出。
+        TelemetryService.reportOnce("home_empty_state_shown")
+    }
+
+    /**
+     * 首练卡主 CTA：**进入训练页时**静默启用计划（PRD D5），不是训练完成时。
+     *
+     * 为什么必须是「进入时」：训练中途退出回首页时 [load] 先看 `getCurrentPlan`——计划还没启用就会
+     * 撞空态，而空态分支会清掉草稿入口，首页就再也给不出「继续训练」。进页即启用让「回首页」始终
+     * 落到计划卡上。
+     *
+     * 写盘只走一处： [FirstWorkoutPlanService.enable] → [TrainingPlanRepository.enableCustomPlan]，
+     * 与计划组「使用此计划」同一条 my_plans + 当前计划指针链路，不在这里另写一份。
+     *
+     * 返回是否成功启用；调用方无论如何都要放行到训练页（不阻塞用户）。
+     */
+    suspend fun startFirstWorkout(): Boolean {
+        val plan = FirstWorkoutPlanService.enable(getApplication(), store)
+        TelemetryService.report("workout_started", mapOf("entry" to "first_workout"))
+        return plan != null
     }
 }
 

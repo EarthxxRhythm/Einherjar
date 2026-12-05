@@ -50,6 +50,7 @@ import workoutReminderServiceTest from './WorkoutReminderService.test'
 import achievementNoticeServiceTest from './AchievementNoticeService.test'
 import supabaseCloudSnapshotStoreTest from './SupabaseCloudSnapshotStore.test'
 import streakUtilsTest from './StreakUtils.test'
+import firstWorkoutPlanServiceTest from './FirstWorkoutPlanService.test'
 
 export default function testsuite(): void {
   abilityTest()
@@ -104,4 +105,5 @@ export default function testsuite(): void {
   achievementNoticeServiceTest()
   supabaseCloudSnapshotStoreTest()
   streakUtilsTest()
+  firstWorkoutPlanServiceTest()
 }

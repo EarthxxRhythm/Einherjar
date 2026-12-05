@@ -26,6 +26,12 @@ import WorkoutDraftService, {
   WorkoutDraftSnapshot,
   WorkoutExerciseDraft
 } from '../../../../common/services/WorkoutDraftService'
+import FirstWorkoutPlanService, {
+  FirstWorkoutCardData,
+  FirstWorkoutItem,
+  isFirstWorkoutEligible
+} from '../../../../shared/services/FirstWorkoutPlanService'
+import TelemetryService from '../../../../common/telemetry/TelemetryService'
 
 export interface HomeWeekDayItem {
   label: string
@@ -45,6 +51,12 @@ export class HomeState extends StateBase {
   todayExerciseCount: number = 0
   todayDurationMinutes: number = 0
   todayMuscleGroupCount: number = 0
+  // 首练空态卡（只在「无启用计划 且 无目标」的三级全空分支下可见）。
+  // 标题/时长/说明等文案是常量，由 HomeContent 直接从 FirstWorkoutPlanService 读，
+  // 状态里只存「随数据变」的三项：是否可见、动作表、覆盖肌群。
+  firstWorkoutVisible: boolean = false
+  firstWorkoutItems: FirstWorkoutItem[] = []
+  firstWorkoutMuscleText: string = ''
   weeklyTrainedCount: number = 0
   weeklyPlannedDays: number = 0
   // 数据一致性收口：本周进度去重所需的活动计划上下文（计划 id + 训练日 id 集合）。
@@ -92,6 +104,11 @@ export class HomeState extends StateBase {
   /** 装载主体（等价迁移自 HomeContent.loadDynamicContent）。 */
   private async load(context: Context): Promise<void> {
     const now: number = Date.now()
+    // 首练卡先归零：本次装载若命中「有计划 / 有目标」任一分支，它就不得再留上一轮的值
+    // （否则启用计划后从训练页回来，卡片还会停在首练态）。只在三级全空分支里重新置真。
+    this.firstWorkoutVisible = false
+    this.firstWorkoutItems = []
+    this.firstWorkoutMuscleText = ''
     const weeklyStats: WeeklyStats = await WorkoutSessionService.getWeeklyStats(context)
     const trainingDates: string[] = await WorkoutSessionService.getTrainingDates(context)
     this.weekDays = this.createWeekDayItems(trainingDates)
@@ -141,7 +158,9 @@ export class HomeState extends StateBase {
       this.activePlanId = plan.planId
       this.activePlanDayIds = this.createGoalPlanDayIds(plan.days)
     } else {
+      // 三级数据源全空（① 无启用计划、② 无目标）—— 首练卡适用。
       this.applyEmptyState()
+      this.applyFirstWorkoutCard(current !== null, goal !== undefined)
       return
     }
 
@@ -281,8 +300,33 @@ export class HomeState extends StateBase {
     this.weeklyPlannedDays = 0
     this.activePlanId = ''
     this.activePlanDayIds = []
+    // 首练卡也一并复位：从「有计划」回到空态时不能留着上一轮的旧动作表。
+    this.firstWorkoutVisible = false
+    this.firstWorkoutItems = []
+    this.firstWorkoutMuscleText = ''
     // 无计划时不应存在「继续训练」：有草稿也只能是历史残留，直接清掉展示态
     this.clearDraftState()
+  }
+
+  /**
+   * 铺首练卡数据。
+   *
+   * [hasCurrentPlan] / [hasGoal] 是**调用点实测**的两级数据源结果，不是常量：
+   * 卡片是否适用由 `isFirstWorkoutEligible` 统一判定，不允许这里再写一套「只看有无计划」——
+   * 那会把「有目标但未启用计划」的老用户错拉进首练卡。
+   */
+  private applyFirstWorkoutCard(hasCurrentPlan: boolean, hasGoal: boolean): void {
+    if (!isFirstWorkoutEligible(hasCurrentPlan, hasGoal)) {
+      return
+    }
+    const card: FirstWorkoutCardData = FirstWorkoutPlanService.buildCardData()
+    this.firstWorkoutVisible = card.visible
+    this.firstWorkoutItems = card.items
+    this.firstWorkoutMuscleText = card.muscleText
+    if (card.visible) {
+      // 一次进程内只报一次「空态露出」，否则每次 tab 切回首页都算一次露出。
+      TelemetryService.reportOnce('home_empty_state_shown', [])
+    }
   }
 
   /** 把草稿铺成首页接续态；无草稿或草稿无进度时清零。 */

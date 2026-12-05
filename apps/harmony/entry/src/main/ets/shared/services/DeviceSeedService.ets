@@ -45,11 +45,31 @@ class DeviceSeedService {
       await this.applyTodayFlowSeed(context)
       return true
     }
+    if (seedKey === 'empty_account') {
+      await this.applyEmptyAccountSeed(context)
+      return true
+    }
     if (seedKey === 'demo_data') {
       await this.applyDemoDataSeed(context)
       return true
     }
     return false
+  }
+
+  /**
+   * 「全新账号」种子：有登录会话，但没有目标、没有启用计划、没有草稿、没有训练记录。
+   *
+   * 用途：验收首页「首练空态卡」（三级数据源全空才适用）。`today_flow` 会种目标 + 预置计划，
+   * 那种出来的是计划卡，看不到首练卡，所以另开一档。与其余种子一样只对 debug 包生效。
+   */
+  private async applyEmptyAccountSeed(context: Context): Promise<void> {
+    await AuthService.clearPersistedUsers(context)
+    await AuthService.seedSandboxSession(context, '13900000001', '新用户')
+    await GoalRepository.clearSavedGoal(context)
+    await TrainingPlanService.replaceMyPlans(context, [], '')
+    await WorkoutDraftService.clearDraft(context)
+    await WorkoutSessionPersistenceBridgeService.replacePersistedSessions(context, [])
+    await WorkoutSessionPersistenceBridgeService.syncRepositoryFromPersistence(context)
   }
 
   private async applyTodayFlowSeed(context: Context): Promise<void> {
