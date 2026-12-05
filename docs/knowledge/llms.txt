@@ -18,6 +18,7 @@
 - docs/README.md — 菲特 文档入口
 - docs/blockers.md — 菲特 Blockers
 - docs/glossary.md — 菲特 术语与口径总表
+- docs/review-refactor-preconditions.md — 回顾页重构 · 开工前置条件
 - docs/spec-registry.md — 菲特 规范注册表
 - docs/visual-audit-2026-11-11.md — FitTracker 官网视觉审查（impeccable · 2026-11-11）
 - docs/visual-audit-2026-11.md — FitTracker 视觉审查报告（impeccable · 2026-11）
@@ -104,6 +105,8 @@
 
 ## UI 与视觉验收
 
+- docs/ui/bottom-nav.md — 底部导航（Bottom Navigation）
+- docs/ui/buttons.md — 按钮（Buttons）
 - docs/ui/midscene-regression-report-template.md — FitTracker Midscene 回归报告模板
 - docs/ui/ui-acceptance-checklist.md — 菲特 UI 验收清单
 - docs/ui/ui-acceptance-record-template.md — FitTracker UI Acceptance Record
