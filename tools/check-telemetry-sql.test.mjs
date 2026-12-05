@@ -5,7 +5,7 @@
 // 悄悄失效的几条」固定成红绿：
 //   1. 事件清单与 props 白名单 = 双端目录（鸿蒙 TelemetryEventCatalog.ets 是解析锚点）
 //   2. 非法载荷 = 行级丢弃 + 记账（RETURN NULL），不是 raise、也不是静默丢
-//   3. 拒绝表只存 reason + 条数，不含任何客户端载荷（隐私校验分支不许把隐私收下来）
+//   3. detail 只放形状（键名/长度/类型），不存客户端值
 //   4. 客户端只走 PostgREST 直写（不加 RPC / Edge Function），且整数型 props 有闭区间
 //   5. contracts/telemetry-events.json 是由迁移白名单生成的，与 SQL 不一致即红
 //   5. 客户端权限口径：RLS 开启 + 只有一条 insert 策略 + 没有 select/update/delete 策略
@@ -124,39 +124,46 @@ test('隐私红线：红名单覆盖账号、身体数据、计划/会话、设�
   }
 })
 
-test('非法载荷 = 行级丢弃 + 记账，不是 raise、也不是静默丢', function () {
+test('非法载荷 = 硬拒（RAISE P0001 + telemetry_reject: 前缀），不静默丢', function () {
+  assert.match(
+    sql,
+    /raise exception using\s*errcode = 'P0001',\s*message = 'telemetry_reject:' \|\| p_reason/,
+    '硬拒必须用固定 SQLSTATE 与固定 message 前缀（日志与客户端 400 都靠它对齐）'
+  )
   const guard = fnBody('telemetry_guard_ingest')
-  assert.equal(/raise exception/i.test(guard), false, '守卫里不得 raise（一条非法会炸掉整批合法事件）')
-  const rejects = guard.match(/perform public\.telemetry_record_rejection\('/g) ?? []
+  const rejects = guard.match(/perform public\.telemetry_reject\(/g) ?? []
   assert.ok(rejects.length >= REJECT_REASONS.length, `拒绝出口过少（${rejects.length}），疑似漏了分支`)
   for (const reason of REJECT_REASONS) {
     assert.equal(guard.includes(`'${reason}'`), true, `守卫缺拒绝原因「${reason}」`)
   }
-  // 记账出口只收 reason：不许把任何载荷带进拒绝表
-  assert.match(fnBody('telemetry_record_rejection'), /telemetry_record_rejection\(p_reason text\)/)
-  assert.match(fnBody('telemetry_record_rejection'), /insert into public\.telemetry_rejections \(reason\) values \(p_reason\)/)
-  assert.equal(/set_config/.test(fnBody('telemetry_record_rejection')), false, '记账函数只做一件事：写计数')
+  // 硬拒会连带回滚同事务计数，所以**不得**存在拒绝账本表（写了也是假数据）
+  assert.equal(/create table[^;]*telemetry_rejections/.test(sql), false, '不得建拒绝表（硬拒时它写不进去）')
+  assert.equal(/public\.telemetry_rejections/.test(sql), false, '不得残留拒绝表引用')
 })
 
-test('开关关闭是唯一静默丢行分支（不计拒绝、不报错）', function () {
+test('开关关闭是唯一静默丢行分支（不硬拒、不报错）', function () {
   const guard = fnBody('telemetry_guard_ingest')
   assert.match(guard, /if v_enabled is not true then\s*\n\s*return null;/)
   const nullReturns = (guard.match(/return null;/g) ?? []).length
-  const rejects = (guard.match(/perform public\.telemetry_record_rejection\('/g) ?? []).length
-  assert.equal(nullReturns, rejects + 1, '除开关分支外，每个丢弃都必须先记账（否则就是静默丢）')
-  // 开关分支里不得记账
+  const rejects = (guard.match(/perform public\.telemetry_reject\(/g) ?? []).length
+  assert.equal(nullReturns, rejects + 1, '除开关分支外，其余不可能走到 return null（都 raise 了）')
+  // 开关分支里不得硬拒
   const switchBranch = guard.slice(guard.indexOf('if v_enabled is not true then'), guard.indexOf('-- ② 事件名白名单'))
-  assert.equal(switchBranch.includes('telemetry_record_rejection'), false, '开关关闭不是非法载荷，不得计拒绝')
+  assert.equal(switchBranch.includes('telemetry_reject'), false, '开关关闭不是非法载荷，不得报错（否则客户端会把埋点当故障重试）')
 })
 
-test('拒绝表一行一条丢弃事件：只存 reason 与时间，没有任何载荷列', function () {
-  const table = sql.match(/create table if not exists public\.telemetry_rejections \(([\s\S]*?)\n\);/)[1]
-  const columns = [...table.matchAll(/^\s*([a-z_]+)\s+(?:bigserial|text|integer|timestamptz)/gm)].map((m) => m[1])
-  assert.deepEqual(columns, ['id', 'reason', 'received_at'], '验收命令是 select reason, count(*) … where received_at > now() - interval')
-  assert.equal(/jsonb/.test(table), false, '拒绝表不得有 jsonb 列（那等于把客户端原文存下来）')
-  // 直接把载荷值拼进 SQL 的写法一律禁止
-  assert.equal(/new\.props\s*->>/.test(sql), false, 'SQL 里不得摘取 props 的值（可能是隐私文本）')
-  assert.equal(/left\(new\.event_name/.test(sql), false, 'SQL 里不得摘取非法事件名本身')
+test('拒绝 detail 只放形状，不存客户端值', function () {
+  const SHAPE_KEYS = ['event_name_length', 'platform_length', 'install_id_length', 'app_version_length', 'occurred_at', 'props_type', 'keys', 'key', 'type', 'value_length', 'reason']
+  const keys = [...sql.matchAll(/jsonb_build_object\(([\s\S]*?)\)\);/g)].flatMap((m) =>
+    [...m[1].matchAll(/'([a-z_]+)'\s*,/g)].map((k) => k[1])
+  )
+  assert.ok(keys.length > 0, '没解析到任何 detail 键，断言失灵了')
+  for (const key of keys) {
+    assert.equal(SHAPE_KEYS.includes(key), true, `detail 里的键「${key}」不在形状白名单（可能存了客户端值）`)
+  }
+  assert.equal(/new\.props\s*->>/.test(sql), false, 'detail 不得拼 props 的值（可能是隐私文本）')
+  assert.equal(/left\(new\.event_name/.test(sql), false, 'detail 不得拼非法事件名本身')
+  assert.equal(/jsonb_build_object\('value'/.test(sql), false, 'detail 不得带 value 字段')
 })
 
 test('整数型 props 有闭区间，下限为 1（exercise_count = 0 必须非法）', function () {
@@ -173,7 +180,7 @@ test('整数型 props 有闭区间，下限为 1（exercise_count = 0 必须非�
   assert.equal(/v_raw::numeric > 500/.test(guard), false, '不得在守卫里硬写上限（区间只在 bounds 函数里）')
 })
 
-test('客户端只走 PostgREST 直写：不加 RPC / Edge Function 层', function () {
+test('客户端只走 PostgREST 直写：不加 RPC / Edge Function / 拒绝表', function () {
   assert.equal(/create (or replace )?function public\.telemetry_ingest/.test(sql), false, '按产品裁定不加 RPC 层')
   assert.equal(/telemetry_ingest/.test(sql), false, '不得残留 RPC 引用')
   assert.equal(/set_config\('telemetry\.last_reject'/.test(sql), false, '逐行回执的标记机制应随 RPC 一起移除')
@@ -201,12 +208,11 @@ test('开关默认关闭，且迁移重复执行不会翻转既有开关', funct
   assert.equal(/update public\.telemetry_config set enabled = true/.test(sql), false, '迁移不得把开关打开')
 })
 
-test('保留期：清理函数默认 180 天，事件表与拒绝表都清', function () {
+test('保留期：清理函数默认 180 天', function () {
   const body = fnBody('telemetry_purge')
   assert.match(sql, /create or replace function public\.telemetry_purge\(p_keep_days integer default 180\)/)
   assert.match(body, /make_interval\(days => v_keep\)/)
   assert.match(body, /delete from public\.telemetry_events/)
-  assert.match(body, /delete from public\.telemetry_rejections/)
 })
 
 test('幂等写法：建表 if not exists、策略先 drop 后 create、触发器先 drop 后 create', function () {

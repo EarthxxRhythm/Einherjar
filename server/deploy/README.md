@@ -234,29 +234,30 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 **客户端端点（改一次客户端就要改一次，别随意调）**
 
-按产品裁定：只用 PostgREST 直写，不加 Edge Function、不加 RPC 层。登录态 JWT + 表 RLS 就是全部鉴权边界。
+只用 PostgREST 直写，不加 Edge Function、不加 RPC 层。登录态 JWT + 表 RLS 就是全部鉴权边界。
 
 | 项 | 值 |
 |---|---|
 | 方法 / 路径 | `POST {SUPABASE_URL}/rest/v1/telemetry_events` |
 | 头 | `apikey: <publishable key>`、`Authorization: Bearer <登录态 access_token>`、`Content-Type: application/json`、`Prefer: return=minimal` |
-| 体 | **单条对象**（不要数组：一条非法会让整批 400，还连累合法事件） |
-| 201 | 已接受（含开关关闭时不落库；非法事件也返回 201，只是进了拒绝表） |
+| 体 | **单条对象**（不要数组：一条非法会让整批 400，还连累同批合法事件） |
+| 201 | 已收下（开关关闭时也是 201，但不落库） |
+| 400 | 非法载荷（硬拒）：`{"code":"P0001","message":"telemetry_reject:<reason>"}`；body 不是合法 JSON 也走 400 |
 | 401 | 无 token / 匿名 / 无 insert 授权 |
-| 400 | 仅 body 不是合法 JSON（结构兜底）；非法事件名 / 未知键 / 越界值**不会**返回 4xx |
 
-> 非法事件在服务端是**行级丢弃 + 记账**：不报错、不落库、`telemetry_rejections` 记一条。
-> 这是本版**设计**，不是待修项：客户端拿到 201 就代表「请求已被受理」，不是「这条一定落库了」。
->
-> 因此有一条**客户端前置要求（移动端负责，B0 验收项）**：发送前用
-> `contracts/telemetry-events.json` 自校验，非法事件不上报，本地只计数与原因（不记内容）。
-> 少了这一步，行级丢弃就退化成静默丢弃——服务端侧能看见的只有拒绝计数。
-> 这份 JSON 由 `node tools/export-telemetry-catalog.mjs` 从迁移白名单生成，**不要手写第二份**；
-> 两侧 `TelemetryEventCatalog`（`.ets` / `.kt`）就是它的消费方，第 6 项 parity 门禁盯着它们与 SQL 一致。
+> 非法事件在服务端是**硬拒**：整行不落库、客户端立刻拿到 400 与 `reason`，能自己知道「被拒了、为什么」。
+> 代价是拒绝量没有数据库账本（硬拒会连带回滚同事务里的任何计数），所以拒绝量从日志数，见下。
+
+**客户端对 4xx 的处置（交付前置要求，移动端负责）**
+
+- **4xx 不重试**：同一条重发只会重复被拒。只有 5xx / 429 才退避重试（且重试要保证幂等，本表无去重键）。
+- 按 `reason` 在**本地计数**（只存数字与 reason 字符串，不记载荷内容），用于客户端侧自证与排查。
+- **绝不上抛到 UI**：一次埋点失败不能让用户看到任何东西，不能阻断任何操作、不能弹窗、不能影响登录/训练流程。
 
 **开关默认关闭（产品选的口径，不是待办）**：用户 2026-12-05 已签认条款，并自己选了**默认关闭**
 ——签认 ≠ 立即开采集。因此迁移把 `telemetry_config.enabled` 建成 `false`，关闭时守卫直接丢行：
-写入返回 201 但不落库、也不计拒绝。开启前必须先完成「开关操作」节列的三条前置条件。
+写入返回 201 但不落库、**也不报错**（产品开关不是非法载荷，报错会让客户端把每次埋点当故障重试）。
+开启前必须先完成「开关操作」节列的三条前置条件。
 
 ```bash
 # ① 上传迁移（本机仓库根执行）
@@ -275,21 +276,27 @@ sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"selec
 #   → 恰好 6 个事件名，不含 launch
 ```
 
-权限实测（外网，姿势同内容库验证二）：匿名写应 401/403；登录态 select 应返回 `[]` 或被拒。
+**上线后必做的一条补测（400 映射端到端）**：本地没有 PostgREST 实例，`P0001 → 400` 只验证到库侧。
+上线后打一条非法事件，预期 **400** 且 body 带 `telemetry_reject:event_name_not_allowed`：
 
 ```bash
-# 匿名写：期望 401/403
-curl -s -o /dev/null -w '%{http_code}\n' -X POST \
-  -H "apikey: <publishable-key>" -H "Content-Type: application/json" \
-  -d '{"event_name":"login_success","occurred_at":"2026-12-05T00:00:00Z","install_id":"probe-install-0001","platform":"harmony","app_version":"1.0.0","props":{"method":"phone"}}' \
+# 需要一条真实登录态 access_token（匿名会先被 401 拦下）
+curl -s -w '\nHTTP %{http_code}\n' -X POST \
+  -H "apikey: <publishable-key>" -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"event_name":"launch","occurred_at":"2026-12-05T00:00:00Z","install_id":"probe-install-0001","platform":"harmony","app_version":"1.0.0"}' \
   "https://api.<域名>/rest/v1/telemetry_events"
+# 期望：HTTP 400 + {"code":"P0001","message":"telemetry_reject:event_name_not_allowed",...}
 ```
 
-**拒绝观测（可直接粘贴）**
+**拒绝观测（可直接粘贴；正常路径下应接近零）**
 
 ```bash
-# 过去 24h 按原因计数（主查询；拒绝表一行一条丢弃事件，只有 reason，没有任何载荷）
-sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select reason, count(*) from public.telemetry_rejections where received_at > now() - interval '1 day' group by 1 order by 2 desc;\""
+# Postgres 侧：RAISE 的 message 直接进 stderr，固定前缀 telemetry_reject:
+sg docker -c 'docker logs --since 24h supabase-db 2>&1 | grep -o "telemetry_reject:[a-z_]*" | sort | uniq -c'
+
+# PostgREST 侧：同一请求的 400 也带这个 message（两个容器互为对账）
+sg docker -c 'docker logs --since 24h supabase-rest 2>&1 | grep -o "telemetry_reject:[a-z_]*" | sort | uniq -c'
 
 # 落地量对照
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select event_name, count(*) from public.telemetry_events where received_at > now() - interval '1 day' group by 1 order by 2 desc;\""
@@ -299,11 +306,13 @@ sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"selec
 `app_version_invalid` / `occurred_at_out_of_range` / `props_not_object` /
 `privacy_forbidden_key` / `props_key_not_allowed` / `props_value_not_allowed`。
 
-> 拒绝表**只记 reason 与条数**，不记客户端值——否则「隐私校验分支把手机号收了下来」。
-> 行级丢弃自测（开关开着时跑，不报错、不落行，拒绝表 +1）：
+> ⚠ 日志不是账本：容器重建/轮转会丢。这是本版接受的取舍（已有 parity 第 6 项门禁 + 两面
+> Catalog 同源，正常路径下服务端拒绝应接近零）；要持久账本就必须改成 Edge Function，不在本版。
+> 拒绝详情只放形状（键名/长度/类型），**不存客户端值**——否则「隐私校验分支把手机号收了下来」。
+> 硬拒自测（开关开着时跑，会报错、不落行，报错内容就是客户端 400 的 message）：
 > `insert into public.telemetry_events (event_name, occurred_at, install_id, platform, app_version, props)`
 > `  values ('workout_completed', now(), 'probe-install-0001', 'harmony', '1.0.0', '{"exercise_count":0}');`
-> `exercise_count` 的合法区间是 **[1, 500]**（0 表示“完成了一场 0 个动作的训练”，判非法）。
+> 期望 `ERROR: telemetry_reject:props_value_not_allowed`（`exercise_count` 区间是 **[1, 500]**）。
 
 **保留期 180 天（当前手动，不是自动）**：本迁移不注册 `pg_cron` 任务（自托管栈未确认可用，
 20 人灰度、每天几十条的量不值为它多一层部署面）。
@@ -315,7 +324,7 @@ sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"selec
 
 ```bash
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c 'select public.telemetry_purge();'"
-# 返回删除的事件行数；同一函数一并清理拒绝表里 180 天前的计数
+# 返回删除的事件行数
 ```
 
 > 若日后接入 `pg_cron`：`select cron.schedule('telemetry-purge', '30 4 * * *', $$select public.telemetry_purge();$$);`
@@ -338,7 +347,7 @@ update public.telemetry_config set enabled = true, updated_at = now() where sing
 update public.telemetry_config set enabled = false, updated_at = now() where singleton;
 ```
 
-> 关闭时写入返回 201 但不落库、不计拒绝；判断「是否真在上采」只看
+> 关闭时写入返回 201 但不落库、不报错；判断「是否真在上采」只看
 > `select count(*) from public.telemetry_events where received_at > now() - interval '1 day'`。
 > 迁移本身永远不会把开关改成 true（`on conflict do nothing` + 离线断言盯着），可重复执行。
 

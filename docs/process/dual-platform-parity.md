@@ -83,7 +83,7 @@
 
 | 载体 | 路径 | 作用 |
 |---|---|---|
-| 服务端白名单 | `server\supabase\migrations\20261205000000_telemetry_events.sql` | 落库前的唯一闸口：非法事件名 / 未知键 / 越界值一律**行级丢弃 + 记账**（`telemetry_rejections`），批量入口在回执里逐行返回 `rejected + reason` |
+| 服务端白名单 | `server\supabase\migrations\20261205000000_telemetry_events.sql` | 落库前的唯一闸口：非法事件名 / 未知键 / 越界值一律**硬拒**（400 + `telemetry_reject:reason`），整行不落库；拒绝量不进库、从日志数 |
 | 鸿蒙目录 | `apps\harmony\entry\src\main\ets\common\services\TelemetryEventCatalog.ets` | 客户端可上报的事件与键 |
 | 安卓目录 | `apps\android\app\src\main\java\com\fittracker\app\data\telemetry\TelemetryEventCatalog.kt` | 同上 |
 | 导出物（生成） | `contracts\telemetry-events.json` | `node tools\export-telemetry-catalog.mjs` 从迁移白名单生成，给客户端做发送前自校验；手改或未重新生成即红 |
