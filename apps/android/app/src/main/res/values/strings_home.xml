@@ -34,6 +34,9 @@
     <!-- 空态（`HomeContent.applyEmptyState`） -->
     <string name="home_empty_plan_title">尚未启用计划</string>
     <string name="home_empty_plan_subtitle">前往计划组选择训练计划</string>
+    <!-- 空态 + 有进度的草稿（D5）：说成「未完成的训练」，主 CTA 由 resumeAvailable 变成「继续训练」 -->
+    <string name="home_draft_resume_subtitle">继续上次未完成的训练</string>
+    <string name="home_status_resume">待继续</string>
     <string name="home_status_pending">待安排</string>
 
     <!--

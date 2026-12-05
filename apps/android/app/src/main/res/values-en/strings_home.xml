@@ -28,6 +28,8 @@
     <string name="home_today_no_training">No workout today</string>
     <string name="home_empty_plan_title">No plan enabled yet</string>
     <string name="home_empty_plan_subtitle">Pick a training plan in Plan Group</string>
+    <string name="home_draft_resume_subtitle">Continue your unfinished workout</string>
+    <string name="home_status_resume">In progress</string>
     <string name="home_status_pending">Not scheduled</string>
 
     <!-- First-workout empty card (design: design/work/fittracker-first-workout/) -->

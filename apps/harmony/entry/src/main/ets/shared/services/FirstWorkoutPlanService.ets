@@ -28,6 +28,11 @@ import TrainingPlanService, {
   UserPlan
 } from '../../common/services/TrainingPlanService'
 import { ExerciseContent } from '../models/TrainingModels'
+import GoalRepository from './GoalRepository'
+import WorkoutDraftService, {
+  hasWorkoutDraftProgress,
+  WorkoutDraftSnapshot
+} from '../../common/services/WorkoutDraftService'
 import TelemetryService, { telemetryProp } from '../../common/telemetry/TelemetryService'
 
 /** 卡片标题（设计稿 `今天练这个`，必须单行）。 */
@@ -79,6 +84,15 @@ export const FIRST_WORKOUT_EXERCISE_IDS: string[] = [
  * 不出现（回落到原有空态），而不是显示一半可点的动作。
  */
 export const FIRST_WORKOUT_MIN_ACTIONS: number = 3
+/**
+ * 首练计划 id 的前缀。
+ *
+ * 与 `TrainingPlanService.createUserPlan` 的生成口径一致（`user_plan_<毫秒时间戳>`）：本文件
+ * 只是把 id **提前到进训练页时生成**，让预览、草稿、会话、启用后的当前计划共用同一个 id。
+ * 不这么做的话，首练那场的会话会带一个和启用后的计划不同的 planId，首页周进度按
+ * planId + dayId 去重就数不到它。
+ */
+export const FIRST_WORKOUT_PLAN_ID_PREFIX: string = 'user_plan_'
 
 /** 卡片动作表的一行。 */
 export interface FirstWorkoutItem {
@@ -224,35 +238,100 @@ class FirstWorkoutPlanService {
       ' 组，约 ' + FIRST_WORKOUT_MINUTES + ' 分钟，无需器械。'
   }
 
+  /** 生成本次首练的 plan id（只在进训练页时调用一次，之后一路沿用）。 */
+  generatePlanId(): string {
+    return FIRST_WORKOUT_PLAN_ID_PREFIX + Date.now().toString()
+  }
+
   /**
-   * 静默启用首练计划 —— **进入训练页时**调用（PRD D5），不是训练完成时。
+   * 组一份**尚未落盘**的首练计划（进训练页时用，只活在内存里）。
    *
-   * 复用 `enableCustomPlan`（计划组「使用此计划」等价的写盘链路）：一次 `replaceMyPlans` +
-   * 当前计划指针，不新增任何计划状态字段、不改既有 plan id。启用后首页的 `getCurrentPlan`
-   * 不再为空，中途退出回首页会落到计划卡 +「继续训练」，不会撞空态把草稿入口清掉。
+   * 为什么先组不落盘：D5 的启用时点是「首次落草稿且有进度」，不是进训练页。但训练页、草稿、
+   * 会话都需要一个 planId，而 `enableCustomPlan` 会现取 `Date.now()` 生成 id —— 进页时生成、
+   * 落草稿时落盘，两者必须是同一个 id，否则首练那场会话的 planId 跟启用后的当前计划对不上，
+   * 首页周进度（按 planId + dayId 去重）就数不到这一场。
    *
-   * 解析不足 `FIRST_WORKOUT_MIN_ACTIONS` 个时返回 null（不拿一半的动作起一套计划）；
-   * 写盘异常也返回 null，调用方按「无计划」继续放行到训练页，不阻塞用户。
+   * 解析不足 `FIRST_WORKOUT_MIN_ACTIONS` 个时返回 null（不拿一半的动作起一套计划）。
    */
-  async enable(context: Context): Promise<UserPlan | null> {
+  createPlan(planId: string): UserPlan | null {
     const day: TrainingDay = this.buildTrainingDay()
     if (!isFirstWorkoutCardVisible(day.exercises.length)) {
       return null
     }
     const days: TrainingDay[] = [day]
-    const plan: UserPlan | null = await TrainingPlanService.enableCustomPlan(
-      context,
-      FIRST_WORKOUT_PLAN_NAME,
-      FIRST_WORKOUT_PLAN_COLOR,
-      FIRST_WORKOUT_PLAN_AUDIENCE,
-      FIRST_WORKOUT_PLAN_FREQUENCY,
-      this.buildPlanDescription(),
-      days
-    )
-    if (plan !== null) {
-      TelemetryService.report('plan_enabled', [telemetryProp('source', 'first_workout')])
+    const plan: UserPlan = {
+      id: planId,
+      name: FIRST_WORKOUT_PLAN_NAME,
+      coverColor: FIRST_WORKOUT_PLAN_COLOR,
+      targetAudience: FIRST_WORKOUT_PLAN_AUDIENCE,
+      weeklyFrequency: FIRST_WORKOUT_PLAN_FREQUENCY,
+      description: this.buildPlanDescription(),
+      days: days,
+      enabledAt: 0
     }
     return plan
+  }
+
+  /**
+   * 把一份首练计划设为当前计划 —— 复用「设为当前计划」链路
+   * （`TrainingPlanService.enableUserPlan` = 计划组「使用此计划」同一条 my_plans + 指针写盘）。
+   *
+   * 不新增计划状态字段、不改既有 plan id；`enabledAt` 在这里才置为当前时刻（它决定「今日训练」
+   * 走启用日循环的第几天，进页时就写死会凭空变旧）。
+   * 写盘异常返回 null，调用方按「无计划」放行，不阻塞用户。
+   */
+  async enablePlan(context: Context, plan: UserPlan | null): Promise<UserPlan | null> {
+    if (plan === null) {
+      return null
+    }
+    plan.enabledAt = Date.now()
+    const saved: UserPlan | null = await TrainingPlanService.enableUserPlan(context, plan)
+    if (saved !== null) {
+      TelemetryService.report('plan_enabled', [telemetryProp('source', 'first_workout')])
+    }
+    return saved
+  }
+
+  /**
+   * 首练草稿的判定：本次训练是不是从首练卡进来的。
+   *
+   * 只看 `planName`：草稿里没有 plan 来源字段，而首练计划的展示名是固定常量。名称相同但用户
+   * 已有启用计划时下面的 `getCurrentPlan` 也会挡住，故不需要再加更强的凭据。
+   */
+  isFirstWorkoutDraft(draft: WorkoutDraftSnapshot): boolean {
+    return draft.planName === FIRST_WORKOUT_PLAN_NAME
+  }
+
+  /**
+   * **首次落草稿且有进度**时静默启用首练计划（PRD D5）。
+   *
+   * 为什么时点是「落草稿」而不是「进训练页」：进页只是看一眼，一组没录就退出不该凭空产生一份
+   * 计划；反过来说，只要有进度落地了，就必须让计划存在——否则回首页会撞空态，把「继续训练」
+   * 入口清掉，那一场就再也接不上。
+   *
+   * 幂等：启用后 `getCurrentPlan` 不再为空，后续每次落草稿都会在这里直接返回。
+   * 有目标（未启用计划）的用户不动：他练的是目标生成的计划，启用首练计划会把首页从目标分支
+   * 拽到计划分支。
+   *
+   * @param draft 刚落盘的那份草稿（无进度 / 非首练来源 → 返回 null，不写盘）
+   */
+  async enableOnDraftPersist(context: Context, draft: WorkoutDraftSnapshot | null): Promise<UserPlan | null> {
+    if (draft === null || !hasWorkoutDraftProgress(draft)) {
+      return null
+    }
+    if (!this.isFirstWorkoutDraft(draft)) {
+      return null
+    }
+    const current: UserPlan | null = await TrainingPlanService.getCurrentPlan(context)
+    if (current !== null) {
+      return null
+    }
+    const hasGoal: boolean = await GoalRepository.hasSavedGoal(context)
+    if (hasGoal) {
+      return null
+    }
+    const planId: string = draft.planId.length > 0 ? draft.planId : this.generatePlanId()
+    return await this.enablePlan(context, this.createPlan(planId))
   }
 }
 

@@ -22,14 +22,17 @@ import org.robolectric.annotation.Config
 /**
  * 首页「首练空态卡」的契约测试（[FirstWorkoutPlanService] + [TelemetryService] 默认关闭）。
  *
- * 锁四件事：
+ * 锁六件事：
  * 1. **适用判定**：只有「无启用计划 且 无目标」才适用——这是「老用户首页行为零变化」的固定断言。
  * 2. **按 id 解析、名称与肌群来自内容库对象**：卡上的名字逐条等于 `getExercise(id).nameZh`，
  *    而不是测试或实现里的中文字面量；四个 id 都必须能解析（beginner + eq_bodyweight）。
  * 3. **不足 3 个就不显示**：门槛是纯函数，0/1/2 → 不显示，3/4 → 显示。
  * 4. **启用复用现有链路**：启用后当前计划是本卡的「新手首练」，且预置计划表（4 套、id 不变）
  *    完全没有被改动。
- * 5. **埋点默认关闭**：未注入通道时不发，且 props 越界的事件会被校验拦下。
+ * 5. **D5 启用时点 = 首次落草稿且有进度**（口径变更：旧口径是「进训练页即启用」）：
+ *    零进度草稿 / 没有草稿 / 非首练来源的草稿 → 一律不产生计划；有进度 → 启用且沿用草稿的
+ *    plan id（首页周进度按 planId + dayId 去重，id 必须一路一致）。
+ * 6. **埋点默认关闭**：未注入通道时不发，且 props 越界的事件会被校验拦下。
  *
  * `@Config(qualifiers = "zh-rCN")`：肌群展示名按当前语言返回，不钉区域限定符时 Robolectric 会走
  * en 资源，断言就会变成 "Chest · Legs · Core"（对齐 [ContentRepositoryTest] 的口径）。
@@ -57,6 +60,19 @@ class FirstWorkoutPlanServiceTest {
      * 那两个是鸿蒙源键名，安卓把它俩折叠成了这两个 `fit_tracker_*` 键。用错键名清不掉，
      * `PlanViewModelTest`「无当前计划时收敛到空态」会拿到本类启用的「新手首练」（实测就这么红）。
      */
+    /** 一份「从首练卡进来」的草稿：planId 用刚生成的那个，内容与训练页一致。 */
+    private fun firstWorkoutDraft(completedSets: Int): WorkoutDraftSnapshot {
+        val draft = createEmptyWorkoutDraftSnapshot(System.currentTimeMillis())
+        return draft.copy(
+            planId = FirstWorkoutPlanService.generatePlanId(),
+            planName = FirstWorkoutPlanService.PLAN_NAME,
+            dayLabel = FirstWorkoutPlanService.DAY_LABEL,
+            totalTargetSets = FirstWorkoutPlanService.EXERCISE_IDS.size *
+                FirstWorkoutPlanService.SETS_PER_EXERCISE,
+            completedSets = completedSets,
+        )
+    }
+
     private suspend fun clearPlans() {
         val store = store()
         store.remove(TrainingPlanRepository.STORE_KEY)
@@ -177,6 +193,53 @@ class FirstWorkoutPlanServiceTest {
 
         // 预置计划是另一条数据，不得被首练卡的启用污染（id 与显示名逐条不变）。
         assertEquals(before, PresetPlans.ALL.map { it.id to it.name })
+    }
+
+    @Test
+    fun `进训练页后一组不录就退出 不产生任何计划`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+
+        val enabled = FirstWorkoutPlanService.enableOnDraftPersist(store, firstWorkoutDraft(completedSets = 0))
+
+        assertNull(enabled)
+        assertNull(TrainingPlanRepository.getCurrentPlan(store))
+    }
+
+    @Test
+    fun `没有草稿时也不产生计划`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+
+        assertNull(FirstWorkoutPlanService.enableOnDraftPersist(store, null))
+        assertNull(TrainingPlanRepository.getCurrentPlan(store))
+    }
+
+    @Test
+    fun `有进度草稿才启用 且沿用草稿的 plan id`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+        val draft = firstWorkoutDraft(completedSets = FirstWorkoutPlanService.SETS_PER_EXERCISE)
+
+        val enabled = FirstWorkoutPlanService.enableOnDraftPersist(store, draft)
+
+        assertNotNull(enabled)
+        assertEquals(draft.planId, enabled!!.id)
+        assertEquals(draft.planId, TrainingPlanRepository.getCurrentPlan(store)?.id)
+    }
+
+    @Test
+    fun `非首练来源的草稿不启用首练计划`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+        val draft = firstWorkoutDraft(completedSets = 3).copy(planName = "别的计划")
+
+        assertNull(FirstWorkoutPlanService.enableOnDraftPersist(store, draft))
+        assertNull(TrainingPlanRepository.getCurrentPlan(store))
     }
 
     // ── 4. 埋点层 ────────────────────────────────────────────────────────

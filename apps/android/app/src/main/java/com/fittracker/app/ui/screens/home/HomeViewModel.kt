@@ -100,7 +100,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         // 草稿态先读：它只影响主 CTA 的文案与去向，不参与今日训练卡的派生。
         // 读盘口径与壳层悬浮条（FtApp）共用 WorkoutDraftService.resumeSnapshot。
-        resumeAvailable = WorkoutDraftService.resumeSnapshot(store) != null
+        // D5：它也是空态三支里的第二支判据（有进度→「继续训练」），所以必须在分支**之前**读。
+        val resumeDraft = WorkoutDraftService.resumeSnapshot(store)
+        resumeAvailable = resumeDraft != null
 
         // 日期与问候（`HomeContent.applyDateAndGreeting`）
         val now = java.util.Calendar.getInstance()
@@ -197,7 +199,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     0
                 }
             } else {
-                // 空态（`HomeContent.applyEmptyState`）
+                // 空态（`HomeContent.applyEmptyState`）：两支，看草稿。
+                //   有进度草稿 → 主 CTA 是「继续训练」（不铺首练卡，否则那一场就接不上了）；
+                //   无草稿 / 零进度 → 首练卡。
                 todayTitle = res.getString(R.string.home_empty_plan_title)
                 todayMuscleText = res.getString(R.string.home_empty_plan_subtitle)
                 todayStatusText = res.getString(R.string.home_status_pending)
@@ -206,8 +210,15 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 todayMuscleGroupCount = 0
                 weeklyPlannedDays = 0
                 weeklyProgressPercent = 0
-                // 三级数据源全空（① 无当前计划、② 无目标）—— 首练卡适用。
-                applyFirstWorkoutCard(hasCurrentPlan = false, hasGoal = false)
+                if (resumeDraft != null) {
+                    // 只改这三句展示文案：不复用计划卡那两句，它们与眼前的「已做 N/M 组」自相矛盾。
+                    if (resumeDraft.planName.isNotEmpty()) todayTitle = resumeDraft.planName
+                    todayMuscleText = res.getString(R.string.home_draft_resume_subtitle)
+                    todayStatusText = res.getString(R.string.home_status_resume)
+                } else {
+                    // 三级数据源全空（① 无当前计划、② 无目标、③ 无有进度草稿）—— 首练卡适用。
+                    applyFirstWorkoutCard(hasCurrentPlan = false, hasGoal = false)
+                }
             }
         }
     }
@@ -236,21 +247,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * 首练卡主 CTA：**进入训练页时**静默启用计划（PRD D5），不是训练完成时。
+     * 首练卡主 CTA：**进训练页，但此刻不落盘任何计划**（PRD D5）。
      *
-     * 为什么必须是「进入时」：训练中途退出回首页时 [load] 先看 `getCurrentPlan`——计划还没启用就会
-     * 撞空态，而空态分支会清掉草稿入口，首页就再也给不出「继续训练」。进页即启用让「回首页」始终
-     * 落到计划卡上。
+     * 启用时点在「首次落草稿且有进度」（[FirstWorkoutPlanService.enableOnDraftPersist]，
+     * 由 active 屏落草稿时调用）：点开看一眼、一组未录就退出，不得凭空产生一份计划。
      *
-     * 写盘只走一处： [FirstWorkoutPlanService.enable] → [TrainingPlanRepository.enableCustomPlan]，
+     * 写盘只走一处：[FirstWorkoutPlanService.enablePlan] → [TrainingPlanRepository.enableUserPlan]，
      * 与计划组「使用此计划」同一条 my_plans + 当前计划指针链路，不在这里另写一份。
      *
-     * 返回是否成功启用；调用方无论如何都要放行到训练页（不阻塞用户）。
+     * 返回值只表示遥已上报，不再代表「是否启用」——调用方无论如何都进 active 屏。
      */
-    suspend fun startFirstWorkout(): Boolean {
-        val plan = FirstWorkoutPlanService.enable(getApplication(), store)
+    fun startFirstWorkout() {
         TelemetryService.report("workout_started", mapOf("entry" to "first_workout"))
-        return plan != null
     }
 }
 

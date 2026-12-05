@@ -1,16 +1,19 @@
 /**
  * FirstWorkoutPlanService 单元测试（首页「首练空态卡」）。
  *
- * 锁五件事：
+ * 锁六件事：
  *  1. **适用判定**：只有「无启用计划 且 无目标」才适用——这是「老用户首页行为零变化」的固定断言，
  *     有任一者时必须返回 false（否则会把有目标的用户错拉进首练卡）。
  *  2. **按 id 解析、名称与肌群来自内容库对象**：卡上的名字逐条等于 `getExerciseById(id).nameZh`，
  *     而不是本文件里的中文字面量。四个 id 都必须能解析（beginner + eq_bodyweight）。
  *  3. **不足 3 个就不显示**：门槛是纯函数，0/1/2 个 → 不显示，3/4 个 → 显示。
  *  4. **训练日结构**：4 个动作、每个 3 组、无 dayOfWeek（靠启用日循环命中第 0 天，首练当天不撞休息日）。
- *  5. **埋点默认关闭**：上报层未注入通道时不是「会发但不报错」，而是真的不发。
+ *  5. **D5 启用时点 = 首次落草稿且有进度**（口径变更：旧口径是「进训练页即启用」）：
+ *     一组未录就退出 → 不得产生任何计划；有进度 → 启用且沿用草稿的 plan id。
+ *  6. **埋点默认关闭**：上报层未注入通道时不是「会发但不报错」，而是真的不发。
  */
 import { describe, it, expect } from '@ohos/hypium'
+import { abilityDelegatorRegistry } from '@kit.TestKit'
 import FirstWorkoutPlanService, {
   FIRST_WORKOUT_EXERCISE_IDS,
   FIRST_WORKOUT_MIN_ACTIONS,
@@ -22,10 +25,19 @@ import FirstWorkoutPlanService, {
   isFirstWorkoutCardVisible,
   isFirstWorkoutEligible
 } from '../../../main/ets/shared/services/FirstWorkoutPlanService'
-import { TrainingDay } from '../../../main/ets/common/services/TrainingPlanService'
+import trainingPlanService, { TrainingDay, UserPlan } from '../../../main/ets/common/services/TrainingPlanService'
 import ContentRepository from '../../../main/ets/shared/services/ContentRepository'
+import GoalRepository from '../../../main/ets/shared/services/GoalRepository'
 import { ExerciseContent } from '../../../main/ets/shared/models/TrainingModels'
+import {
+  createEmptyWorkoutDraftSnapshot,
+  WorkoutDraftSnapshot
+} from '../../../main/ets/common/services/WorkoutDraftService'
 import TelemetryService from '../../../main/ets/common/telemetry/TelemetryService'
+
+function getTestContext(): Context {
+  return abilityDelegatorRegistry.getAbilityDelegator().getAppContext()
+}
 
 export default function firstWorkoutPlanServiceTest() {
   describe('FirstWorkoutPlanService — 适用判定（老用户零变化）', () => {
@@ -130,6 +142,69 @@ export default function firstWorkoutPlanServiceTest() {
     it('计划展示名与封面色是固定口径', 0, () => {
       expect(FIRST_WORKOUT_PLAN_NAME).assertEqual('新手首练')
       expect(FIRST_WORKOUT_PLAN_COLOR).assertEqual('#50ECA7')
+    })
+  })
+
+  describe('FirstWorkoutPlanService — D5 启用时点：首次落草稿（口径变更）', () => {
+
+    /** 一份「从首练卡进来」的草稿：planId 用刚生成的那个，内容与训练页一致。 */
+    function createFirstWorkoutDraft(completedSets: number): WorkoutDraftSnapshot {
+      const plan: UserPlan | null = FirstWorkoutPlanService.createPlan(FirstWorkoutPlanService.generatePlanId())
+      const draft: WorkoutDraftSnapshot = createEmptyWorkoutDraftSnapshot(Date.now())
+      draft.planId = plan === null ? '' : plan.id
+      draft.planName = FIRST_WORKOUT_PLAN_NAME
+      draft.dayLabel = FIRST_WORKOUT_PLAN_NAME
+      draft.totalTargetSets = FIRST_WORKOUT_EXERCISE_IDS.length * FIRST_WORKOUT_SETS_PER_EXERCISE
+      draft.completedSets = completedSets
+      return draft
+    }
+
+    it('进训练页后一组不录就退出 → 不产生任何计划', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+      const draft: WorkoutDraftSnapshot = createFirstWorkoutDraft(0)
+      const enabled: UserPlan | null = await FirstWorkoutPlanService.enableOnDraftPersist(context, draft)
+      expect(enabled === null).assertTrue()
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current === null).assertTrue()
+    })
+
+    it('没有草稿时也不产生计划', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+      const enabled: UserPlan | null = await FirstWorkoutPlanService.enableOnDraftPersist(context, null)
+      expect(enabled === null).assertTrue()
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current === null).assertTrue()
+    })
+
+    it('有进度草稿才启用，且沿用草稿的 plan id（周进度按 planId 去重）', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+      const draft: WorkoutDraftSnapshot = createFirstWorkoutDraft(FIRST_WORKOUT_SETS_PER_EXERCISE)
+      const enabled: UserPlan | null = await FirstWorkoutPlanService.enableOnDraftPersist(context, draft)
+      expect(enabled !== null).assertTrue()
+      expect(enabled!.id).assertEqual(draft.planId)
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current !== null).assertTrue()
+      expect(current!.id).assertEqual(draft.planId)
+      // 收尾：不把这份计划留给同进程的其它用例（它们断言的是「无当前计划」）。
+      await trainingPlanService.replaceMyPlans(context, [], '')
+    })
+
+    it('非首练来源的草稿不启用首练计划', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+      const draft: WorkoutDraftSnapshot = createFirstWorkoutDraft(FIRST_WORKOUT_SETS_PER_EXERCISE)
+      draft.planName = '别的计划'
+      const enabled: UserPlan | null = await FirstWorkoutPlanService.enableOnDraftPersist(context, draft)
+      expect(enabled === null).assertTrue()
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current === null).assertTrue()
     })
   })
 

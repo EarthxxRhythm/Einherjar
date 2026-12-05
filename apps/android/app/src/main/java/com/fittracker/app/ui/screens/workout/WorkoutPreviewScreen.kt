@@ -61,6 +61,8 @@ import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.ActiveWorkoutService
 import com.fittracker.app.data.service.ActiveWorkoutState
 import com.fittracker.app.data.service.ContentRepository
+import com.fittracker.app.data.service.FirstWorkoutPlanService
+import com.fittracker.app.data.service.GoalRepository
 import com.fittracker.app.data.service.TrainingPlanRepository
 import com.fittracker.app.data.service.WorkoutDraftService
 import com.fittracker.app.data.service.WorkoutDraftSnapshot
@@ -494,7 +496,8 @@ private val EmblemRing = Color(0x4D50ECA7)
  * 待其移植后以之替换（字段为本文所用字段的超集，可直接兼容）。
  */
 internal suspend fun loadTodayWorkoutPreview(store: JsonStore): WorkoutPreviewSummary {
-    val plan: UserPlan = TrainingPlanRepository.getCurrentPlan(store) ?: return fallbackWorkoutPreview()
+    val plan: UserPlan = TrainingPlanRepository.getCurrentPlan(store)
+        ?: return firstWorkoutPreview(store) ?: fallbackWorkoutPreview()
     val day = TrainingPlanRepository.getTodayTraining(plan) ?: return fallbackWorkoutPreview()
     val exercises = day.exercises.mapIndexed { index, ref ->
         WorkoutPreviewExercise(
@@ -514,6 +517,41 @@ internal suspend fun loadTodayWorkoutPreview(store: JsonStore): WorkoutPreviewSu
         planId = plan.id,
         dayId = day.dayLabel,
         title = plan.name,
+        exercises = exercises,
+    )
+}
+
+/**
+ * 无当前计划时的首练预览（PRD D5 的另一半）。
+ *
+ * 首练卡主 CTA 现在**不在进页时启用计划**（启用时点 = 首次落草稿且有进度），所以训练页没有
+ * 「当前计划」可读。这里用与卡片同一份内容（[FirstWorkoutPlanService.buildTrainingDay]）组预览，
+ * 并把现生成的 planId 一路带进草稿与会话——落草稿时 `enableOnDraftPersist` 沿用同一个 id 落盘，
+ * 首页周进度（按 planId + dayId 去重）才能数到这一场。
+ *
+ * 有目标（未启用计划）的用户不进这一支：目标用户的训练由目标计划承担，启用首练计划会把首页从
+ * 目标分支拽到计划分支；他们继续走原有的降级预览。
+ */
+private suspend fun firstWorkoutPreview(store: JsonStore): WorkoutPreviewSummary? {
+    if (GoalRepository.hasSavedGoal(store)) return null
+    val day = FirstWorkoutPlanService.buildTrainingDay()
+    if (!FirstWorkoutPlanService.isCardVisible(day.exercises.size)) return null
+    val planId = FirstWorkoutPlanService.generatePlanId()
+    val exercises = day.exercises.mapIndexed { index, ref ->
+        WorkoutPreviewExercise(
+            plannedExerciseId = "$planId#${day.dayLabel}#$index",
+            exerciseId = FirstWorkoutPlanService.EXERCISE_IDS.getOrNull(index) ?: resolveExerciseId(ref.name),
+            name = ref.name,
+            targetSets = ref.sets,
+            targetReps = ref.reps,
+            intensityNote = ref.targetMuscle,
+        )
+    }
+    return WorkoutPreviewSummary(
+        hasWorkout = true,
+        planId = planId,
+        dayId = day.dayLabel,
+        title = FirstWorkoutPlanService.PLAN_NAME,
         exercises = exercises,
     )
 }

@@ -106,11 +106,13 @@ import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.ActiveWorkoutExercise
 import com.fittracker.app.data.service.ActiveWorkoutService
 import com.fittracker.app.data.service.ActiveWorkoutState
+import com.fittracker.app.data.service.FirstWorkoutPlanService
 import com.fittracker.app.data.service.SettingsService
 import com.fittracker.app.data.service.UserProfileService
 import com.fittracker.app.data.service.WeightUnit
 import com.fittracker.app.data.service.WeightUtils
 import com.fittracker.app.data.service.WorkoutDraftService
+import com.fittracker.app.data.service.WorkoutDraftSnapshot
 import com.fittracker.app.notifications.checkAndNotifyAchievement
 import com.fittracker.app.data.service.hasWorkoutDraftProgress
 import com.fittracker.app.ui.components.clickableNoRipple
@@ -179,6 +181,18 @@ fun ActiveScreen(
     val store = remember { JsonStore(context.appDataStore) }
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+
+    /**
+     * 落草稿的唯一入口：先写盘，再看要不要启用首练计划（PRD D5）。
+     *
+     * 启用时点必须是「首次落草稿且有进度」，所以两件事必须成对出现——分散在各处手写
+     * `saveDraft(...)` 时很容易漏掉后一半（漏了就表现为「练完回首页还是首练卡」）。
+     * `enableOnDraftPersist` 自己会判进度 / 来源 / 是否已启用 / 是否有目标，零进度一律空操作。
+     */
+    suspend fun persistDraft(snapshot: WorkoutDraftSnapshot) {
+        WorkoutDraftService.saveDraft(store, snapshot)
+        FirstWorkoutPlanService.enableOnDraftPersist(store, snapshot)
+    }
 
     var elapsed by remember { mutableIntStateOf(0) }
     // 记录区只显示「当前动作」的已完成组（见 FtActiveModel.currentRecords）：
@@ -269,7 +283,7 @@ fun ActiveScreen(
             val origin = if (startedAt > 0L) startedAt else System.currentTimeMillis()
             when (collapseDraftDecision(state, origin)) {
                 CollapseDraftAction.SNAPSHOT -> appWriteScope.launch {
-                    WorkoutDraftService.saveDraft(store, activeStateToDraft(state, origin))
+                    persistDraft(activeStateToDraft(state, origin))
                 }
                 CollapseDraftAction.CLEAR -> if (!finishHandled) {
                     appWriteScope.launch {
@@ -355,7 +369,7 @@ fun ActiveScreen(
             records = state.exercises.getOrNull(selectedIndex)
                 ?.let { FtActiveModel.recordsFor(state.exercises, it.plannedExerciseId) }
                 .orEmpty()
-            WorkoutDraftService.saveDraft(store, activeStateToDraft(state, startedAt))
+            persistDraft(activeStateToDraft(state, startedAt))
         }
     }
 
@@ -433,7 +447,7 @@ fun ActiveScreen(
         // 训练域接线：自动保存草稿（对齐鸿蒙 active 页的进行中持久化）；
         // 集满目标则收尾——统一收尾函数（查重 → `saveSession` 落 SESSIONS 库 → 清草稿）。
         scope.launch {
-            WorkoutDraftService.saveDraft(store, activeStateToDraft(progressed, origin))
+            persistDraft(activeStateToDraft(progressed, origin))
             if (finished) {
                 finalizeRecordedWorkout(store, progressed, origin)
                 finishHandled = true
@@ -494,7 +508,7 @@ fun ActiveScreen(
             .orEmpty()
         if (soundVibrationOn) Haptics.confirm(context)
         val origin = if (startedAt > 0L) startedAt else System.currentTimeMillis()
-        scope.launch { WorkoutDraftService.saveDraft(store, activeStateToDraft(progressed, origin)) }
+        scope.launch { persistDraft(activeStateToDraft(progressed, origin)) }
         if (FtActiveModel.firstUnfinishedIndex(progressed.exercises) < 0) {
             playCelebration()
             scope.launch {

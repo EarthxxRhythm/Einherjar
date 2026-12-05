@@ -6,6 +6,8 @@
  * `onVisibleAreaChange` 的「每次可见无条件重读」升级为「按需 refresh」。
  *
  * 数据源优先级不变：① 计划组已启用的预置计划 → ② 目标生成计划 → 空态。
+ * 空态再分两支：有进度的草稿 → 「继续训练」；无草稿 / 零进度 → 首练卡。
+ * 草稿读取在分支之前，两支共用同一份（D5：首次落草稿才启用计划，空态也能接续）。
  */
 import { Context } from '@kit.AbilityKit'
 import { StateBase } from './StateBase'
@@ -51,7 +53,7 @@ export class HomeState extends StateBase {
   todayExerciseCount: number = 0
   todayDurationMinutes: number = 0
   todayMuscleGroupCount: number = 0
-  // 首练空态卡（只在「无启用计划 且 无目标」的三级全空分支下可见）。
+  // 首练空态卡（只在「无启用计划 且 无目标 且 无有进度草稿」分支下可见）。
   // 标题/时长/说明等文案是常量，由 HomeContent 直接从 FirstWorkoutPlanService 读，
   // 状态里只存「随数据变」的三项：是否可见、动作表、覆盖肌群。
   firstWorkoutVisible: boolean = false
@@ -117,6 +119,12 @@ export class HomeState extends StateBase {
     // 数据源优先级与「计划」Tab 一致：① 计划组已启用的预置计划 → ② 目标生成计划。
     const goal: UserGoal | undefined = await GoalRepository.loadGoal(context)
     const current: UserPlan | null = await TrainingPlanService.getCurrentPlan(context)
+    // 草稿读取提到分支**之前**：它是「继续训练」的唯一判据，空态/首练卡这一支也要用。
+    // 放在空态分支之后 return 的位置上，会让空态下永远读不到草稿——有进度也只会显示首练卡。
+    // 它只影响主 CTA 的文案与去向，不参与计划派生，所以读早点不改变计划分支的语义。
+    const draft: WorkoutDraftSnapshot | null = await WorkoutDraftService.getDraft(context)
+    this.applyDraftState(draft)
+    const hasDraftProgress: boolean = this.activeDraftCompletedSets > 0
 
     if (current !== null) {
       const todayTraining: TrainingDay | null = TrainingPlanService.getTodayTraining(current)
@@ -158,16 +166,19 @@ export class HomeState extends StateBase {
       this.activePlanId = plan.planId
       this.activePlanDayIds = this.createGoalPlanDayIds(plan.days)
     } else {
-      // 三级数据源全空（① 无启用计划、② 无目标）—— 首练卡适用。
+      // 三级数据源全空（① 无启用计划、② 无目标）—— 两支，看草稿：
+      //   有进度草稿 → 主 CTA 是「继续训练」（不铺首练卡，否则那一场就接不上了）；
+      //   无草稿 / 零进度 → 首练卡。
       this.applyEmptyState()
-      this.applyFirstWorkoutCard(current !== null, goal !== undefined)
+      if (hasDraftProgress && draft !== null) {
+        this.applyDraftEmptyState(draft)
+      } else {
+        this.applyFirstWorkoutCard(current !== null, goal !== undefined)
+      }
       return
     }
 
     const settings: AppSettings = await SettingsService.loadSettings(context)
-    // 草稿读取放在计划/目标都装载完之后：它只影响主 CTA 的文案与副行，不参与计划派生。
-    const draft: WorkoutDraftSnapshot | null = await WorkoutDraftService.getDraft(context)
-    this.applyDraftState(draft)
     const sessions: WorkoutSession[] = await WorkoutSessionPersistenceBridgeService.loadPersistedSessions(context)
     // 数据一致性收口：首页环分子改「本周按计划训练日去重」（repository 会话按 planId+dayId），
     // 与计划页「本周 N/M 天」同一口径；不再用周会话数。
@@ -304,8 +315,23 @@ export class HomeState extends StateBase {
     this.firstWorkoutVisible = false
     this.firstWorkoutItems = []
     this.firstWorkoutMuscleText = ''
-    // 无计划时不应存在「继续训练」：有草稿也只能是历史残留，直接清掉展示态
-    this.clearDraftState()
+    // **不清草稿展示态**：本函数只管「无计划的那一半」展示判定，草稿那一半由
+    // `applyDraftState` 统一决定（有进度才铺、没进度才清）。在这里无条件清掉，就会把
+    // 「有进度草稿 → 继续训练」这条支线抹掉，回首页再也接不上那一场。
+    // 也不在这里碰任何落盘数据：本次只改展示判定，不做删除/迁移。
+  }
+
+  /**
+   * 空态 + 有进度草稿：把今日卡说成「未完成的训练」，主 CTA 由 `activeDraftCompletedSets`
+   * 决定为「继续训练」（见 HomeContent 的接续态分支）。
+   *
+   * 不复用计划卡的标题是因为那两句（「尚未启用计划」/「前往计划组选择训练计划」）与眼前的
+   * 「已做 N/M 组」自相矛盾；只改这三句展示文案，不动任何数据。
+   */
+  private applyDraftEmptyState(draft: WorkoutDraftSnapshot): void {
+    this.todayTitle = draft.planName.length > 0 ? draft.planName : '未完成的训练'
+    this.todayMuscleText = '继续上次未完成的训练'
+    this.todayStatusText = '待继续'
   }
 
   /**

@@ -51,7 +51,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -78,7 +77,6 @@ import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtShape
 import com.fittracker.app.ui.theme.FtType
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
@@ -103,7 +101,6 @@ fun HomeScreen(
     // tab 切换（`saveState=true`）取回同一实例：首帧即真数据、装载只跑一次
     // （`LaunchedEffect(Unit)` 只在组件首次组合触发）。
     LaunchedEffect(Unit) { vm.load() }
-    val scope = rememberCoroutineScope()
 
     val dateText = vm.dateText
     val greetingText = vm.greetingText
@@ -165,18 +162,18 @@ fun HomeScreen(
             modifier = Modifier.enterFromBelow(headIn),
         )
         if (vm.firstWorkoutVisible) {
-            // 新账号首屏：4 个徒手动作 + 主 CTA 直接进训练页（进页时静默启用计划）。
+            // 新账号首屏：4 个徒手动作 + 主 CTA 直接进训练页。
+            // **进页不落盘计划**（PRD D5）：计划在首次落草稿且有进度时才启用，见
+            // `FirstWorkoutPlanService.enableOnDraftPersist`（active 屏的 persistDraft 里调）。
             // 与 TodayCard 同卡位、同卡宽，只换卡内结构。
             FirstWorkoutCard(
                 items = vm.firstWorkoutItems,
                 muscleText = vm.firstWorkoutMuscleText,
                 onStart = {
-                    // 先启用再跳：训练页靠「当前计划」编译今日动作（loadTodayWorkoutPreview），
-                    // 计划没落地就会撞到空训练。启用失败也照样放行，不拦用户。
-                    scope.launch {
-                        vm.startFirstWorkout()
-                        onNavigate("active")
-                    }
+                    // 只看遥测与跳转；无「当前计划」时训练页用首练日自组预览
+                    // （loadTodayWorkoutPreview 的 firstWorkoutPreview 分支）。
+                    vm.startFirstWorkout()
+                    onNavigate("active")
                 },
                 onPreview = { onNavigate("workout") },
                 modifier = Modifier.padding(top = 19.dp).enterFromBelow(todayIn),

@@ -20,6 +20,7 @@ import {
   fromWorkoutDraft,
   toWorkoutDraft
 } from '../../../shared/services/ActiveWorkoutDraftMapper'
+import FirstWorkoutPlanService from '../../../shared/services/FirstWorkoutPlanService'
 import { WorkoutPreviewSummary } from '../../../shared/services/WorkoutPreviewService'
 import SettingsService, { AppSettings } from '../../../common/services/SettingsService'
 import UserProfileService, { UserProfile, WeightUnit } from '../../../common/services/UserProfileService'
@@ -388,6 +389,11 @@ export struct ActiveContent {
       now
     )
     WorkoutDraftService.saveDraft(host, snapshot)
+    // D5：**首次落草稿且有进度**才是首练计划的启用时点（不是进训练页时）。
+    // 本函数前面的 `countCompletedSets <= 0` 守卫已经挡掉了「点开看一眼、一组未录」，
+    // 服务层再用 hasWorkoutDraftProgress 判一次，两层都不得凭空产生计划。
+    // 只落草稿不阻塞退出：enableOnDraftPersist 内部降级为空操作。
+    FirstWorkoutPlanService.enableOnDraftPersist(host, snapshot)
   }
 
   /** 清掉上一场残留的草稿（新一场开始 / 整场完成时调用）。 */
