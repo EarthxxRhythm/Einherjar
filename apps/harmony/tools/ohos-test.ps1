@@ -26,6 +26,12 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+# Build mode for the summary. Decided up-front from the switches (it does not depend on the
+# device), so even a run that aborts on a device error still reports which mode it WOULD use:
+#   forced  = default; the HAPs are rebuilt before running
+#   skipped = caller passed -SkipBuild explicitly
+$script:buildMode = if ($SkipBuild) { 'skipped' } else { 'forced' }
+
 $ScriptRoot = $PSScriptRoot
 $RepoRoot = [System.IO.Path]::GetFullPath((Join-Path $ScriptRoot ".."))
 $DevEcoEnvScriptPath = Join-Path $ScriptRoot "deveco-env.ps1"
@@ -285,6 +291,29 @@ function Ensure-DevEcoEnvironment {
   . $DevEcoEnvScriptPath
 }
 
+function Resolve-HapFullPath {
+  param([string]$Path)
+  if ([System.IO.Path]::IsPathRooted($Path)) { return $Path }
+  return (Join-Path $RepoRoot $Path)
+}
+
+# Real file facts, NOT "when did this command start".
+# If the HAP is left over from a previous build (or hvigor reported up-to-date), the mtime is
+# the real file time; filling it with Date.now() would make an old artifact look fresh -- the
+# exact false-green this change is meant to remove.
+function Get-HapFacts {
+  param([string]$Path)
+  $full = Resolve-HapFullPath -Path $Path
+  if (-not (Test-Path $full)) {
+    return @{ Mtime = 'missing'; Bytes = 'missing' }
+  }
+  $item = Get-Item -LiteralPath $full
+  return @{
+    Mtime = $item.LastWriteTime.ToString('yyyy-MM-ddTHH:mm:sszzz')
+    Bytes = [string]$item.Length
+  }
+}
+
 function Ensure-HapExists {
   param(
     [string]$Path,
@@ -350,19 +379,17 @@ function Invoke-HvigorBuild {
 }
 
 function Test-ShouldBuild {
+  # Default is FORCE BUILD. A default must never be the silently-degradable option:
+  # if reusing a previously built HAP were the default, every fresh evidence batch would
+  # silently depend on whatever HAP happened to be on disk.
+  # -SkipBuild still exists, but it has to be passed explicitly; -ForceBuild is kept as an
+  # explicit alias for the (now default) force behaviour.
   if ($SkipBuild) {
     return $false
   }
-  if ($ForceBuild) {
-    return $true
-  }
-  if (-not (Test-Path $DefaultHapPath)) {
-    return $true
-  }
-  if (-not (Test-Path $TestHapPath)) {
-    return $true
-  }
-  return $false
+  # Everything else -> build. -ForceBuild is now redundant but kept as an explicit alias so
+  # existing call sites keep their meaning.
+  return $true
 }
 
 function New-TestReport {
@@ -520,6 +547,16 @@ function Write-TestSummary {
   $summaryLines += '- class filter: ' + ((Resolve-ClassNames) -join ', ')
   $summaryLines += '- default hap: ' + $DefaultHapPath
   $summaryLines += '- test hap: ' + $TestHapPath
+  # build / hap facts: the two fields that turn "artifacts are fresh" from folklore into a check.
+  # A batch with `build: skipped` must NOT be used for attribution (see script header + docs).
+  $modelBuildMode = if ($null -eq $script:buildMode) { 'unknown' } else { $script:buildMode }
+  $summaryLines += '- build: ' + $modelBuildMode
+  $defaultFacts = Get-HapFacts -Path $DefaultHapPath
+  $testFacts = Get-HapFacts -Path $TestHapPath
+  $summaryLines += '- default hap mtime: ' + $defaultFacts.Mtime
+  $summaryLines += '- default hap bytes: ' + $defaultFacts.Bytes
+  $summaryLines += '- test hap mtime: ' + $testFacts.Mtime
+  $summaryLines += '- test hap bytes: ' + $testFacts.Bytes
   $summaryLines += '- run root: ' + $RunRoot
   $summaryLines += '- raw log: ' + $RunLogPath
   $summaryLines += '- tests run: ' + $Report.TestsRun.ToString()
@@ -589,6 +626,7 @@ try {
   $targetsResult = Invoke-LoggedCommand -Title 'check hdc targets' -FilePath 'hdc' -Arguments @('list', 'targets', '-v')
   Wait-HdcTargetsReady -DeviceId $DeviceId -InitialRawOutput $targetsResult.Output -MaxWaitSeconds 90 -PollSeconds 5 | Out-Null
 
+  $script:buildMode = if (Test-ShouldBuild) { 'forced' } else { 'skipped' }
   if (Test-ShouldBuild) {
     Invoke-HvigorBuild -ModuleTarget 'entry@default' -Label 'entry@default' -ExpectedHapPath $DefaultHapPath
     Invoke-HvigorBuild -ModuleTarget 'entry@ohosTest' -Label 'entry@ohosTest' -ExpectedHapPath $TestHapPath

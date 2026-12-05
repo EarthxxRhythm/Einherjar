@@ -328,6 +328,18 @@ node tools/device-smoke.mjs
   **工作目录无关**：`check-gates` 启动时切到自身所在的 `apps/harmony`，从仓库根调用与在工程根
   调用结果一致（此前从仓库根跑会得到 10 条「Cannot find module」的**假红**——看着红但不是，
   会浪费半天去查一个不存在的回归）；`git diff --check` 仍显式在仓库根执行，不会被缩成子树。
+- **`ohos-test.ps1` 默认强制重建；旧 HAP 默认进不了证据链**（2026-12-05）：
+  默认行为**不再是**「HAP 在就直接复用」——那正是「旧 HAP 假绿」的入口。现在：
+  - 不传参数 = `build: forced`（先重建两份 HAP 再跑）；`-SkipBuild` 保留，但**必须显式传**；
+    `-ForceBuild` 变成冗余别名（保留只为不破坏既有调用）。
+  - `ohos-test-summary.md` 新增四个**真实文件事实**（不是命令开始时间）：
+    `default hap mtime` / `default hap bytes` / `test hap mtime` / `test hap bytes`，外加 `build: forced|skipped`。
+    mtime 取 `Get-Item.LastWriteTime`：hvigor 报 up-to-date 时它就是上一次构建的真实时间——
+    **不允许用 `Date.now()` 填**，那会把旧产物写成“看起来新鲜”。
+  - **`build: skipped` 的批次不得用于归因**（只能当「跑没跑通」的胶水证据）。要在脚本注释与
+    评审里都写死这条，否则下一次有人为了快会专门用 skipped。
+  - **报告层规则**：任何带执行结果的报告，第一行附 `build: forced|skipped` + 两份 HAP 的
+    mtime/字节数。这两个字段在，“产物新鲜”就从“靠人看时间”变成可核对字段。
 - **`ohos-test.ps1` 的退出码必须与 summary 一致**（2026-12-05）：原先 `status: failed` 仍返回 0，
   CI 只看退出码就把红当绿。现在 failed / blocked-* 一律 `exit 1`，passed / check-only `exit 0`；
   判据仍是 summary 的 status 与计数，退出码只做放大器。
