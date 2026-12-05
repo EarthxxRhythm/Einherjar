@@ -89,6 +89,23 @@ class SettingsServiceTest {
      * 键名带内容版本号（`privacy_notice_v1`）：这里顺便锁住「键里有版本号」这件事——
      * 下次改条款必须换键，否则老用户永远看不到新的告知。
      */
+    /**
+     * 读设置失败时，条款提示按「**未看过**」处理（必须展示）。
+     *
+     * 方向不能反：漏告知 = 政策自拘束条款未履行且无法事后补；多告知只是可撤回的重复。
+     */
+    @Test
+    fun `读设置失败时条款提示按未看过处理`() = runBlocking {
+        val blocker = File(tempFolder.root, "not_a_dir_notice")
+        blocker.writeText("x")
+        val brokenStore = JsonStore(
+            PreferenceDataStoreFactory.create(
+                scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+            ) { File(blocker, "settings.preferences_pb") },
+        )
+        assertEquals(true, SettingsService.isPrivacyNoticePending(brokenStore))
+    }
+
     @Test
     fun `条款提示只出现一次且键带内容版本号`() = runBlocking {
         val store = createStore()
@@ -316,12 +333,18 @@ class SettingsServiceTest {
     // --- 文案资源（Wave 6 i18n） --------------------------------------------
 
     /**
-     * 设置屏文案的**中文逐字**真源断言——资源值 vs 期望中文（原型 `fittracker-settings.html`
-     * L374/377/385/388-465 与鸿蒙对齐项）。逐字断言不弱化：改动 `values/strings_settings.xml`
-     * 的中文即红。
+     * 设置屏文案的**中文逐字基线**断言——资源值 vs 本测试内维护的期望中文。
+     *
+     * **名字为什么不再叫「对齐原型」**：一条测试的名字就是它向未来的承诺。原型稿
+     * `fittracker-settings.html` 已过时（隐私条款要求设置项写清「默认关闭、开启后才收集」，
+     * 原型里还没有这句），继续用「逐字对齐原型」等于宣称一个它已不再保护的东西——而它照样会绿。
+     * 现在它保护的是「这些中文一旦被改动就必须显式改基线」：改动 `values/strings_settings.xml`
+     * 的中文即红，改基线要走 review。
+     *
+     * 待办（不归本测试）：设计侧同步原型稿后，把两处措辞统一，本基线随之更新。
      */
     @Test
-    fun `设置屏文案资源中文逐字对齐原型`() {
+    fun `设置屏文案中文基线（原型稿已过时，待设计同步）`() {
         val expectations = listOf(
             R.string.settings_title to "设置",
             R.string.settings_a11y_back to "返回个人页",

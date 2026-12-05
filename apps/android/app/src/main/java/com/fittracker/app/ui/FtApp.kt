@@ -120,8 +120,13 @@ fun FtApp() {
         val noticeStore = remember { JsonStore(appContext.appDataStore) }
         val noticeScope = rememberCoroutineScope()
         var privacyNoticePending by remember { mutableStateOf(false) }
+        // 进程内只问一次：重复组合不应重读、重弹（读失败按未看过时更明显）。
+        var noticeDecided by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
-            privacyNoticePending = SettingsService.isPrivacyNoticePending(noticeStore)
+            if (!noticeDecided) {
+                noticeDecided = true
+                privacyNoticePending = SettingsService.isPrivacyNoticePending(noticeStore)
+            }
         }
         var resumeDraft by remember { mutableStateOf<ResumeDraftSummary?>(null) }
 

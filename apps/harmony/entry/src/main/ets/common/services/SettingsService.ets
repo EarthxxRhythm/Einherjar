@@ -200,7 +200,10 @@ class SettingsService {
   /**
    * 一次性条款变更提示是否还没看过（true = 该提示一次）。
    *
-   * 读盘失败返回 **false**（按「已看过」处理）：提示的价值低于「坏盘时每次启动都弹」的代价。
+   * **读盘失败返回 true（按「未看过」处理）**：这是政策自拘束条款承诺的告知
+   * （"you will be notified in the app"），漏告知 = 条款未履行且**无法事后补**；
+   * 多告知只是可撤回的小代价（用户点掉、下次启动不再弹）。
+   * 方向不能反：fail-closed 的是「有没有读出来」，不是「用户看没看过」。
    */
   async isPrivacyNoticePending(context: Context): Promise<boolean> {
     try {
@@ -208,11 +211,18 @@ class SettingsService {
       const seen = await prefs.get(KEY_PRIVACY_NOTICE, false) as boolean
       return !seen
     } catch (error) {
-      return false
+      // 读不出来 = 不知道用户看过没有 → 按未看过处理，并留一条可查记录（不是静默放行）。
+      console.warn('[settings] privacy_notice state unreadable; treating as not-yet-shown')
+      return true
     }
   }
 
-  /** 记下「已提示过」。写失败不重试：下次启动再弹一次，好过弹不出来。 */
+  /**
+   * 记下「已提示过」。
+   *
+   * **写失败与读失败方向相反**：写失败不重试、也不报错——下次启动会再提示一次，
+   * 那只是可撤回的重复；而读失败必须按未看过（见上）。两者混成一句注释最容易反向。
+   */
   async markPrivacyNoticeShown(context: Context): Promise<void> {
     try {
       const prefs = await preferences.getPreferences(context, STORE_NAME)

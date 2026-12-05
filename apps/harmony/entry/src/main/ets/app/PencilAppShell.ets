@@ -67,6 +67,13 @@ export struct PencilAppShell {
    */
   @State private privacyNoticeVisible: boolean = false
   /**
+   * 本进程是否已决定过「要不要弹条款提示」。
+   *
+   * 为什么要这一层：`aboutToAppear` 在重新进入壳层时会再跑一次，而提示要求**进程内只展示一次**；
+   * 没有这个标记时，读盘失败（按未看过处理）会在每次进入时都弹一次——多弹不是致命，但会变成骚扰。
+   */
+  private privacyNoticeDecided: boolean = false
+  /**
    * 胶囊计时的每秒节拍（每次 +1，值本身无意义）。
    *
    * 它只承担一件事：让 ArkUI 知道「现在变了」，从而重跑 build 里的
@@ -91,10 +98,19 @@ export struct PencilAppShell {
     }
     const mainWindow: window.Window = await window.getLastWindow(hostContext)
     await mainWindow.setWindowLayoutFullScreen(false)
-    this.privacyNoticeVisible = await SettingsService.isPrivacyNoticePending(hostContext)
+    // 进程内只问一次；问出来的结果就是本进程的最终展示决定。
+    if (!this.privacyNoticeDecided) {
+      this.privacyNoticeDecided = true
+      this.privacyNoticeVisible = await SettingsService.isPrivacyNoticePending(hostContext)
+    }
   }
 
-  /** 关掉条款提示并记下「已看过」（写失败不重试：下次启动再提示一次，好过提示不出来）。 */
+  /**
+   * 关掉条款提示并记下「已看过」。
+   *
+   * 两个方向必须分开记：**写失败**不重试、不报错（代价只是下次启动再提示一次，可撤回）；
+   * **读失败**则按「未看过」展示（漏告知无法事后补）。把两者写成一句话最容易反向。
+   */
   private dismissPrivacyNotice(): void {
     this.privacyNoticeVisible = false
     const context: Context | undefined = this.getUIContext().getHostContext()
