@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { canonicalPath, checkCountConsistency, emitCountLine, isDirectRun, parseCountLine } from './gate-cli.mjs'
+import { canonicalPath, checkCountConsistency, describeWarnSources, emitCountLine, isDirectRun, parseCountLine } from './gate-cli.mjs'
 
 const toolsDir = resolve(import.meta.dirname)
 const selfPath = join(toolsDir, 'gate-cli.mjs')
@@ -156,4 +156,15 @@ test('checkCountConsistency：步骤自称有失败却 exit 0 → 判不一致',
   assert.equal(checkCountConsistency(null, { ok: 0, fail: 2 }), null, '退出码未知时不臆断')
   assert.equal(checkCountConsistency(0, null), null, '没有计数就交给「缺计数」那条规则')
   assert.equal(checkCountConsistency(0, { ok: 0, fail: Number.NaN }), null)
+})
+
+test('describeWarnSources：汇总行里的 warn 只点名来源，不留“遍地 warn”的错觉', function () {
+  const mk = (name, warn) => ({ gateName: name, counts: { ok: 1, fail: 0, warn: warn } })
+  assert.equal(describeWarnSources([mk('a', 0), mk('b', 0)]), '')
+  assert.equal(describeWarnSources([mk('git-whitespace', 12), mk('parity', 0)]), 'git-whitespace=12')
+  assert.equal(describeWarnSources([mk('a', 2), mk('b', 3)]), 'a=2, b=3')
+  // 没有计数的条目（零输出/失败）不得被当成 warn 来源
+  assert.equal(describeWarnSources([{ gateName: 'x', counts: null }, mk('y', 1)]), 'y=1')
+  assert.equal(describeWarnSources(null), '')
+  assert.equal(describeWarnSources([]), '')
 })

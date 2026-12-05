@@ -1,4 +1,4 @@
-import { checkCountConsistency, emitCountLine, isDirectRun as isDirectInvocation, parseCountLine } from './gate-cli.mjs'
+import { checkCountConsistency, describeWarnSources, emitCountLine, isDirectRun as isDirectInvocation, parseCountLine } from './gate-cli.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -312,8 +312,24 @@ function main() {
     emitCountLine(entry.gateName, entry.counts.ok, entry.counts.fail, entry.counts.warn)
   }
   const warnTotal = entries.reduce((sum, entry) => sum + (entry.counts === null ? 0 : entry.counts.warn), 0)
+
+  /**
+   * 打印汇总计数行，并在有 warn 时跟一行**来源限定**。
+   *
+   * 为什么需要这一行：`[gate] gates ... warn=10` 会被读成「11 道门禁里有 warn」，
+   * 于是有人会去逐个查——实际全部来自 git 的 CRLF 提示。一行限定能省掉这次翻找，
+   * 同时不把 warn 升级成需要逐一解释的东西（warn 语义目前只有一种，见 test-environments.md）。
+   */
+  function emitGateSummary(passedCount, failedCount) {
+    emitCountLine('gates', passedCount, failedCount, warnTotal)
+    if (warnTotal <= 0) return
+    const sources = describeWarnSources(entries)
+    if (sources.length > 0) {
+      console.log(`[build-gates] 上面汇总的 warn 只来自：${sources}（不阻断）`)
+    }
+  }
   if (failures.length > 0) {
-    emitCountLine('gates', passedEntries.length, failures.length, warnTotal)
+    emitGateSummary(passedEntries.length, failures.length)
     throw new Error(
       `[build-gates] ${failures.length} 道门禁未通过：${failures.map((entry) => entry.step.name).join(', ')}`,
     )
@@ -324,7 +340,7 @@ function main() {
   // 从未真正调用编译器 —— 于是「main_pages.json 注册了 5 个不存在的页面」
   // 这类 HEAD 级破损长期潜伏。现在改为真实编译，且无法编译时绝不声称通过。
   if (skipBuild) {
-    emitCountLine('gates', passedEntries.length, 0, warnTotal)
+    emitGateSummary(passedEntries.length, 0)
     console.warn('[build-gates] ⚠ --skip-build：ArkTS 编译门禁被显式跳过，产物未经编译验证。')
     console.warn('[build-gates] ⚠ --skip-build：build-profile.json5 的「构建前后不变」不变式本次未验证。')
     console.warn('[build-gates]   仅在明确已知编译状态时使用；提交前请去掉该参数。')
@@ -371,7 +387,7 @@ function main() {
     )
   }
   console.log('[build-gates] ArkTS 编译通过')
-  emitCountLine('gates', passedEntries.length + 1, 0, warnTotal)
+  emitGateSummary(passedEntries.length + 1, 0)
 }
 
 // 仅在直接执行本文件时运行门禁；被 import（例如单测）时只暴露工具函数。

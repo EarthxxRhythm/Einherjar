@@ -130,3 +130,27 @@ export function checkCountConsistency(status, counts) {
   }
   return null
 }
+
+/**
+ * 描述「汇总行里的 warn 来自哪几步」。
+ *
+ * 用途：`[gate] gates ... warn=10` 会被读成「11 道门禁里都有 warn」，于是有人逐个去查；
+ * 实际可能全部来自某一道（今天是 git 的 CRLF 提示）。这一行限定省掉那次翻找，
+ * 但**不把 warn 升级成需要逐一解释的东西**（warn 目前只有一种语义）。
+ *
+ * @param {Array<{gateName: string, counts: {warn: number}|null}>} entries
+ * @returns {string} 为空串表示没有 warn 需要说明
+ */
+export function describeWarnSources(entries) {
+  if (!Array.isArray(entries)) return ''
+  const parts = []
+  for (const entry of entries) {
+    if (entry === null || entry === undefined) continue
+    const counts = entry.counts
+    if (counts === null || counts === undefined) continue
+    const warn = Number(counts.warn)
+    if (!Number.isFinite(warn) || warn <= 0) continue
+    parts.push(`${entry.gateName}=${warn}`)
+  }
+  return parts.join(', ')
+}
