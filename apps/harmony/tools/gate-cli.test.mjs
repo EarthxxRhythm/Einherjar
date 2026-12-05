@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { canonicalPath, emitCountLine, isDirectRun, parseCountLine } from './gate-cli.mjs'
+import { canonicalPath, checkCountConsistency, emitCountLine, isDirectRun, parseCountLine } from './gate-cli.mjs'
 
 const toolsDir = resolve(import.meta.dirname)
 const selfPath = join(toolsDir, 'gate-cli.mjs')
@@ -130,4 +130,18 @@ test('经联结运行真实门禁：不得再出现「零字节输出 + exit 0�
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('checkCountConsistency：步骤自称有失败却 exit 0 → 判不一致', function () {
+  // 这正是本次的真实现场：某步 `[gate] x ok=1 fail=11`，而汇总仍是 ok=11 fail=0 且 exit 0。
+  const reason = checkCountConsistency(0, { ok: 1, fail: 11 })
+  assert.notEqual(reason, null)
+  assert.match(reason, /fail=11.*退出码为 0/)
+
+  // 一致的情形
+  assert.equal(checkCountConsistency(0, { ok: 1, fail: 0 }), null, 'fail=0 + exit 0 是一致的')
+  assert.equal(checkCountConsistency(1, { ok: 1, fail: 3 }), null, 'fail>0 + 非零退出是一致的')
+  assert.equal(checkCountConsistency(null, { ok: 0, fail: 2 }), null, '退出码未知时不臆断')
+  assert.equal(checkCountConsistency(0, null), null, '没有计数就交给「缺计数」那条规则')
+  assert.equal(checkCountConsistency(0, { ok: 0, fail: Number.NaN }), null)
 })

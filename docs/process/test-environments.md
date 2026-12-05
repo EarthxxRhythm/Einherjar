@@ -308,6 +308,12 @@ node tools/device-smoke.mjs
   | dual-platform parity | 逐项比对条目数之和（21 对等 + 3 豁免 + 18 屏目录 + 6 服务端事件 + 6 契约事件 + 4 政策文本 + 8 渠道映射 + 4 首练卡 id + 5 头像色键 = 75） |
   | content gif regression | `node --test` 的 pass 数 |
 
+  **计数行与退出码必须互相校验**：步骤自称 `fail>0` 却 `exit 0`，`check-gates` 判为门禁失败
+  （`checkCountConsistency`）。今天的实况是“假报 11”（`git diff --check` 的 CRLF `warning:` 被计成失败），
+  本身不可怕；可怕的是反过来——真 11 处问题却被汇总算成通过，两条数据互不校验时没人拦得住。
+  **第七种假绿：范围静默缩小，且发生在门禁内部**。实例：`git diff --check` 原先跟随 cwd，
+  在 `apps/harmony` 下跑时只扫了鸿蒙子树，把“全仓行尾空白”悄悄缩成“子树行尾空白”——
+  门禁仍然是绿的，因为它测的东西已经比宣称的小了一圈。修法是把这一步的 cwd 显式指向仓库根。
   `git whitespace` 的计数由 `check-gates` 按声明单位给出（`countFrom`）：`git diff --check` 成功时
   本就零输出，无法自己打计数行；把它的 **CRLF `warning:` 噪音**计成失败会让这道门禁永远红，故显式过滤。
   **工作目录无关**：`check-gates` 启动时切到自身所在的 `apps/harmony`，从仓库根调用与在工程根

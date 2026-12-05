@@ -93,3 +93,27 @@ export function parseCountLine(output) {
   }
   return null
 }
+
+/**
+ * 计数与退出码的一致性校验。
+ *
+ * 为什么需要：门禁是两层数据——**步骤自己的计数**（`[gate] x ok=N fail=M`）与**调度器的汇总**。
+ * 两层不互相校验时会出现自相矛盾的输出：例如某步报 `fail=11`，而汇总仍是 `ok=11 fail=0` 且
+ * exit 0。今天的实况是「假报 11」尚不可怕，可怕的是反过来——真 11 处问题却被汇总算成通过。
+ *
+ * 规则：**步骤自称有失败（fail>0）时，它的退出码必须非零**；两者不一致即视为门禁失败。
+ *
+ * @param {number|null} status 进程退出码（null 视为未知）
+ * @param {{ok: number, fail: number}|null} counts 解析/计算出的计数
+ * @returns {string|null} 不一致原因；一致返回 null
+ */
+export function checkCountConsistency(status, counts) {
+  if (counts === null || counts === undefined) return null
+  const fail = Number(counts.fail)
+  if (!Number.isFinite(fail) || fail <= 0) return null
+  // 拒绝 exit 0：明明报了自己有失败，进程却声称成功。
+  if (status === 0) {
+    return `自身计数 fail=${fail}，但进程退出码为 0（两层数据不一致）`
+  }
+  return null
+}

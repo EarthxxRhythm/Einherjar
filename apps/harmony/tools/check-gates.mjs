@@ -1,4 +1,4 @@
-import { emitCountLine, isDirectRun as isDirectInvocation, parseCountLine } from './gate-cli.mjs'
+import { checkCountConsistency, emitCountLine, isDirectRun as isDirectInvocation, parseCountLine } from './gate-cli.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -276,7 +276,12 @@ function main() {
       // 脚本自身不打 [gate] 行（如 `git diff --check` 成功时完全静默）：由本调度器按声明的
       // 单位给出计数，并在下面统一汇总——避免出现「这道门禁只有 exit 0」的盲区。
       const own = step.countFrom(text)
-      emitCountLine(step.countAs === undefined ? step.name : step.countAs, own.ok, own.fail)
+      const ownName = step.countAs === undefined ? step.name : step.countAs
+      emitCountLine(ownName, own.ok, own.fail)
+      const mismatch = checkCountConsistency(result.status, own)
+      if (mismatch !== null) {
+        failures.push({ name: step.name, detail: `[build-gates] ${ownName} ${mismatch}` })
+      }
       continue
     }
     const counted = parseCountLine(text)
@@ -284,6 +289,11 @@ function main() {
       // 用规范形态再打一遍：无论计数来自子脚本还是 node:test 汇总，顶层输出里
       // 每道门禁都有一行 `[gate] <name> ok=N fail=M`，验收时无需翻子进程输出。
       emitCountLine(counted.name, counted.ok, counted.fail)
+      const mismatch = checkCountConsistency(result.status, counted)
+      if (mismatch !== null) {
+        failures.push({ name: step.name, detail: `[build-gates] ${counted.name} ${mismatch}` })
+        continue
+      }
     } else {
       // 每道门禁都必须给出可核计数：缺了就是「不知道它干了多少」，按判红处理，
       // 而不是留一句「仅凭 exit 0 判定通过」的过渡标记（留着会变成永久噪音）。
