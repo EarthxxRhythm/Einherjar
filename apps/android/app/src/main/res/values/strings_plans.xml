@@ -34,10 +34,11 @@
     <!-- `%1$s` 示例动作名（前 3 个，` · ` 连接） -->
     <string name="plans_group_examples">示例 %1$s</string>
 
-    <!-- 原型 `GROUPS` 静态基线（L404-409，逐字移植；当前未被引用，见 `FtPlanGroups`）。
-         注意：`plans_baseline_ppl_name` 的 planId 就是 `preset_ppl`，值必须与真实预置显示名
-         保持同步；历史上它停在原型文案「三分化（推拉腿）」，与真实内容（胸肩三头 / 背后束二头 /
-         腿后侧）并不一致。 -->
+    <!-- 原型 `GROUPS` 静态基线（L404-409，逐字移植）。当前被 `FtPlanGroups.all()` 引用，
+         而 `all()` 本身全仓零调用点——即被死代码引用。若日后接回 `all()`，本组旧文案会随之
+         复活。`plans_baseline_ppl_name` 的 planId 就是 `preset_ppl`，值必须与真实预置显示名
+         保持同步（历史上它停在「三分化（推拉腿）」，与真实内容：胸肩三头 / 背后束二头 / 腿后侧,
+         并不一致）。 -->
     <string name="plans_baseline_upper_lower_name">二分化（上下肢）</string>
     <string name="plans_baseline_ppl_name">三分化</string>
     <string name="plans_baseline_split4_name">四分化</string>
