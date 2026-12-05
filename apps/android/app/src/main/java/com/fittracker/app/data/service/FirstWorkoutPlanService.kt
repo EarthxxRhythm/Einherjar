@@ -25,9 +25,11 @@ import com.fittracker.app.data.telemetry.TelemetryService
  *    的条目——卡面写着「无需器械」，不能让内容库改动默默把它变成假话。
  * 2. **解析不足 3 个就不显示卡片**：id 未命中 → 剔除该动作；剩不到 [MIN_ACTIONS] 个 → 整张卡
  *    不出（首页回落到原有空态），并记一条本地日志。不允许「显示 4 个但只有 2 个能点」。
- * 3. **启用时点 = 首次落草稿且有进度**（PRD D5）：走 [enableOnDraftPersist]，复用现有
+ * 3. **启用时点 = 首次落草稿且有进度 或 整场训练完成（任一先到）**（PRD D5）：两个入口
+ *    [enableOnDraftPersist] / [enableOnWorkoutFinish] 都走 [enableOnTrigger]，落盘复用现有
  *    「设为当前计划」链路（[TrainingPlanRepository.enableUserPlan] = 计划组「使用此计划」
  *    同一条 my_plans + 指针写盘），不新增计划状态、不改任何既有 plan id。
+ *    两个时点必须都存在：鸿蒙只在退出时落草稿，只靠草稿会漏掉「一次练完整场」的用户。
  *    **进训练页时不落盘任何计划**——点开看一眼、一组未录就退出，不得凭空产生一份计划。
  *
  * [EXERCISE_IDS] 是**双端共享契约**：鸿蒙同名文件里有一份同值同序的列表，由
@@ -103,6 +105,22 @@ object FirstWorkoutPlanService {
         val visible: Boolean,
         val items: List<Item>,
         val muscleText: String,
+    )
+
+    /**
+     * 首练计划的**启用触发**（两件事任一先到都算）。
+     *
+     * 为什么是两个而不是一个：鸿蒙只在退出训练页时落草稿，所以「从头练完整场、直接进完成页」
+     * 的人永远不落草稿——而这恰恰是首练完成度最高的一类用户，不能反而被当成没练。
+     * 安卓每组落草稿，天然两路都会命中；两端仍用同一份判定，避免口径分叉。
+     *
+     * [hasProgressDraft] 与 [finished] 同时为 false = 「只进训练页看了一眼」——不启用。
+     */
+    data class Trigger(
+        val planName: String,
+        val planId: String,
+        val hasProgressDraft: Boolean,
+        val finished: Boolean,
     )
 
     /**
@@ -262,10 +280,40 @@ object FirstWorkoutPlanService {
      */
     suspend fun enableOnDraftPersist(store: JsonStore, draft: WorkoutDraftSnapshot?): UserPlan? {
         if (draft == null || !hasWorkoutDraftProgress(draft)) return null
-        if (!isFirstWorkoutDraft(draft)) return null
+        return enableOnTrigger(
+            store,
+            Trigger(
+                planName = draft.planName,
+                planId = draft.planId,
+                hasProgressDraft = true,
+                finished = false,
+            ),
+        )
+    }
+
+    /**
+     * **第二个启用时点**：整场训练完成（不落草稿也算做到了事）。
+     *
+     * 与「落草稿」共用同一条判定：非首练来源、已有当前计划、已有目标、两种证据都没有 → 不启用。
+     */
+    suspend fun enableOnWorkoutFinish(store: JsonStore, planName: String, planId: String): UserPlan? =
+        enableOnTrigger(
+            store,
+            Trigger(planName = planName, planId = planId, hasProgressDraft = false, finished = true),
+        )
+
+    /**
+     * 启用判定（唯一入口）。两个时点、两端都走这里，避免「一处放宽、另一处没跟」。
+     *
+     * 顺序：证据 → 来源 → 是否已启用 → 是否有目标。任一不满足返回 null（不写盘）。
+     */
+    suspend fun enableOnTrigger(store: JsonStore, trigger: Trigger): UserPlan? {
+        // 证据：落草稿有进度 或 整场完成；只是进页看一眼不算。
+        if (!trigger.hasProgressDraft && !trigger.finished) return null
+        if (trigger.planName != PLAN_NAME) return null
         if (TrainingPlanRepository.getCurrentPlan(store) != null) return null
         if (GoalRepository.hasSavedGoal(store)) return null
-        val planId = draft.planId.ifEmpty { generatePlanId() }
+        val planId = trigger.planId.ifEmpty { generatePlanId() }
         return enablePlan(store, createPlanForStore(planId))
     }
 

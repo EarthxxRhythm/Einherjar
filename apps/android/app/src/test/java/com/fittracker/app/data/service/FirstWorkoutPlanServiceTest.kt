@@ -234,6 +234,68 @@ class FirstWorkoutPlanServiceTest {
     }
 
     @Test
+    fun `整场完成不落草稿也启用 —— 第二个启用时点`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+        val planId = FirstWorkoutPlanService.generatePlanId()
+
+        val enabled = FirstWorkoutPlanService.enableOnWorkoutFinish(store, FirstWorkoutPlanService.PLAN_NAME, planId)
+
+        assertNotNull(enabled)
+        assertEquals(planId, enabled!!.id)
+        assertEquals(planId, TrainingPlanRepository.getCurrentPlan(store)?.id)
+    }
+
+    @Test
+    fun `只进入训练页未完成未落草稿 不启用`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+        val trigger = FirstWorkoutPlanService.Trigger(
+            planName = FirstWorkoutPlanService.PLAN_NAME,
+            planId = FirstWorkoutPlanService.generatePlanId(),
+            hasProgressDraft = false,
+            finished = false,
+        )
+
+        assertNull(FirstWorkoutPlanService.enableOnTrigger(store, trigger))
+        assertNull(TrainingPlanRepository.getCurrentPlan(store))
+    }
+
+    @Test
+    fun `非首练来源的整场完成 不启用`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+
+        assertNull(
+            FirstWorkoutPlanService.enableOnWorkoutFinish(
+                store, "别的计划", FirstWorkoutPlanService.generatePlanId(),
+            ),
+        )
+        assertNull(TrainingPlanRepository.getCurrentPlan(store))
+    }
+
+    @Test
+    fun `已有当前计划时整场完成不重复启用`() = runBlocking {
+        val store = store()
+        GoalRepository.clearSavedGoal(store)
+        clearPlans()
+        val first = FirstWorkoutPlanService.enableOnDraftPersist(
+            store, firstWorkoutDraft(completedSets = FirstWorkoutPlanService.SETS_PER_EXERCISE),
+        )
+        assertNotNull(first)
+
+        assertNull(
+            FirstWorkoutPlanService.enableOnWorkoutFinish(
+                store, FirstWorkoutPlanService.PLAN_NAME, FirstWorkoutPlanService.generatePlanId(),
+            ),
+        )
+        assertEquals(first!!.id, TrainingPlanRepository.getCurrentPlan(store)?.id)
+    }
+
+    @Test
     fun `非首练来源的草稿不启用首练计划`() = runBlocking {
         val store = store()
         GoalRepository.clearSavedGoal(store)

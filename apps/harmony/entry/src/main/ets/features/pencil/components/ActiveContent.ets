@@ -654,6 +654,14 @@ export struct ActiveContent {
     if (trainedExercises > 0) {
       TelemetryService.report('workout_completed', [telemetryNumberProp('exercise_count', trainedExercises)])
     }
+    // D5 的**第二个启用时点**：整场完成。「从头练完、直接进完成页」不落草稿，只靠落草稿
+    // 就永远启用不了首练计划——那类用户的完成度最高，不能被当成没练。
+    // 与落草稿共用 `enableOnTrigger`（非首练来源 / 已有计划 / 已有目标 / 无证据 → 不启用）。
+    const host: Context | undefined = this.getUIContext().getHostContext()
+    if (host !== undefined) {
+      FirstWorkoutPlanService.enableOnWorkoutFinish(
+        host, this.activeState.title, this.activeState.planId)
+    }
   }
 
   /** 当前选中的动作；下标越界或无训练数据时返回 undefined。 */

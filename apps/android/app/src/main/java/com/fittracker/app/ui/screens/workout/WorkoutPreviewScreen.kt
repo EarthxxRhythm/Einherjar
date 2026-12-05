@@ -720,6 +720,9 @@ internal suspend fun finalizeRecordedWorkout(
     if (trainedExercises > 0) {
         TelemetryService.report("workout_completed", numbers = mapOf("exercise_count" to trainedExercises))
     }
+    // D5 的**第二个启用时点**：整场完成。与落草稿共用 `enableOnTrigger`（非首练来源 / 已有计划 /
+    // 已有目标 / 无证据 → 不启用）。安卓每组落草稿，这条是补齐两端同口径，不是唯一依靠。
+    FirstWorkoutPlanService.enableOnWorkoutFinish(store, state.title, state.planId)
 }
 
 /**

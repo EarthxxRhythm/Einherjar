@@ -22,6 +22,7 @@ import FirstWorkoutPlanService, {
   FIRST_WORKOUT_REPS,
   FIRST_WORKOUT_SETS_PER_EXERCISE,
   FirstWorkoutCardData,
+  FirstWorkoutTrigger,
   isFirstWorkoutCardVisible,
   isFirstWorkoutEligible
 } from '../../../main/ets/shared/services/FirstWorkoutPlanService'
@@ -199,6 +200,74 @@ export default function firstWorkoutPlanServiceTest() {
       expect(current !== null).assertTrue()
       expect(current!.id).assertEqual(draft.planId)
       // 收尾：不把这份计划留给同进程的其它用例（它们断言的是「无当前计划」）。
+      await trainingPlanService.replaceMyPlans(context, [], '')
+    })
+
+    it('整场完成（不落草稿）也启用 —— 第二个启用时点', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+      const planId: string = FirstWorkoutPlanService.generatePlanId()
+
+      const enabled: UserPlan | null =
+        await FirstWorkoutPlanService.enableOnWorkoutFinish(context, FIRST_WORKOUT_PLAN_NAME, planId)
+
+      expect(enabled !== null).assertTrue()
+      expect(enabled!.id).assertEqual(planId)
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current !== null).assertTrue()
+      expect(current!.id).assertEqual(planId)
+      await trainingPlanService.replaceMyPlans(context, [], '')
+    })
+
+    it('只进入训练页（未完成、未落草稿）→ 不启用', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+      const trigger: FirstWorkoutTrigger = {
+        planName: FIRST_WORKOUT_PLAN_NAME,
+        planId: FirstWorkoutPlanService.generatePlanId(),
+        hasProgressDraft: false,
+        finished: false
+      }
+
+      const enabled: UserPlan | null = await FirstWorkoutPlanService.enableOnTrigger(context, trigger)
+
+      expect(enabled === null).assertTrue()
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current === null).assertTrue()
+    })
+
+    it('非首练来源的整场完成 → 不启用', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+
+      const enabled: UserPlan | null = await FirstWorkoutPlanService.enableOnWorkoutFinish(
+        context, '别的计划', FirstWorkoutPlanService.generatePlanId())
+
+      expect(enabled === null).assertTrue()
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current === null).assertTrue()
+    })
+
+    it('已有当前计划时整场完成不重复启用', 0, async () => {
+      const context: Context = getTestContext()
+      await trainingPlanService.replaceMyPlans(context, [], '')
+      await GoalRepository.clearSavedGoal(context)
+      // 先由落草稿启用一次
+      const first: UserPlan | null = await FirstWorkoutPlanService.enableOnDraftPersist(
+        context, createFirstWorkoutDraft(FIRST_WORKOUT_SETS_PER_EXERCISE))
+      expect(first !== null).assertTrue()
+
+      // 再完成整场：不得换成第二份计划（幂等）
+      const second: UserPlan | null = await FirstWorkoutPlanService.enableOnWorkoutFinish(
+        context, FIRST_WORKOUT_PLAN_NAME, FirstWorkoutPlanService.generatePlanId())
+      expect(second === null).assertTrue()
+
+      const current: UserPlan | null = await trainingPlanService.getCurrentPlan(context)
+      expect(current !== null).assertTrue()
+      expect(current!.id).assertEqual(first!.id)
       await trainingPlanService.replaceMyPlans(context, [], '')
     })
 

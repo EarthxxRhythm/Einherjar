@@ -13,8 +13,10 @@
  *    「无需器械」，这条断言不能让内容库改动默默把它变成假话。
  *  2. **解析不足 3 个就不显示卡片**：id 未命中 → 剔除该动作；剩不到 3 个 → 整张卡不出（首页回落
  *    到原有空态），并记一条本地日志。不允许「显示 4 个但只有 2 个能点」。
- *  3. **启用复用现有「设为当前计划」链路**：走 `TrainingPlanService.enableCustomPlan`（= 计划组
+ *  3. **启用时点 = 首次落草稿且有进度 或 整场训练完成（任一先到）**，走 `enableOnTrigger`；
+ *     落盘复用现有「设为当前计划」链路（`TrainingPlanService.enableUserPlan` = 计划组
  *     「使用此计划」同一条 my_plans + 指针写盘），不新增计划状态、不改任何既有 plan id。
+ *     两个时点必须都存在：鸿蒙只在退出时落草稿，只靠草稿会漏掉「一次练完整场」的用户。
  *
  * `FIRST_WORKOUT_EXERCISE_IDS` 是**双端共享契约**：安卓同名文件里有一份同值同序的列表，
  * 由 `apps/harmony/tools/check-parity.mjs` 第 7 项逐项逐序校验（并在门禁里回查内容库种子，
@@ -110,6 +112,26 @@ export interface FirstWorkoutCardData {
   items: FirstWorkoutItem[]
   /** 覆盖肌群（动作主肌群去重后按出现顺序拼接）。 */
   muscleText: string
+}
+
+/**
+ * 首练计划的**启用触发**（两件事任一先到都算）。
+ *
+ * 为什么是两个而不是一个：鸿蒙只在退出训练页时落草稿，所以「从头练完整场、直接进完成页」
+ * 的人永远不落草稿——而这恰恰是首练完成度最高的一类用户，不能反而被当成没练。
+ * 安卓每组落草稿，天然两路都会命中；两端仍用同一份判定，避免口径分叉。
+ *
+ * `hasProgressDraft` 与 `finished` 同时为 false = 「只进训练页看了一眼」——不启用。
+ */
+export interface FirstWorkoutTrigger {
+  /** 本次训练的展示名（`planName` / `activeState.title`），用来确认是从首练卡进来的。 */
+  planName: string
+  /** 进训练页时生成的 plan id（落盘时沿用，保证会话与当前计划同 id）。 */
+  planId: string
+  /** 落草稿且有进度。 */
+  hasProgressDraft: boolean
+  /** 整场已完成。 */
+  finished: boolean
 }
 
 /**
@@ -319,7 +341,45 @@ class FirstWorkoutPlanService {
     if (draft === null || !hasWorkoutDraftProgress(draft)) {
       return null
     }
-    if (!this.isFirstWorkoutDraft(draft)) {
+    const trigger: FirstWorkoutTrigger = {
+      planName: draft.planName,
+      planId: draft.planId,
+      hasProgressDraft: true,
+      finished: false
+    }
+    return await this.enableOnTrigger(context, trigger)
+  }
+
+  /**
+   * **第二个启用时点**：整场训练完成（不落草稿也算做到了事）。
+   *
+   * 与「落草稿」共用同一条判定：非首练来源、已有当前计划、已有目标、两种证据都没有 → 不启用。
+   */
+  async enableOnWorkoutFinish(
+    context: Context,
+    planName: string,
+    planId: string
+  ): Promise<UserPlan | null> {
+    const trigger: FirstWorkoutTrigger = {
+      planName: planName,
+      planId: planId,
+      hasProgressDraft: false,
+      finished: true
+    }
+    return await this.enableOnTrigger(context, trigger)
+  }
+
+  /**
+   * 启用判定（唯一入口）。两个时点、两端都走这里，避免「一处放宽、另一处没跟」。
+   *
+   * 顺序：证据 → 来源 → 是否已启用 → 是否有目标。任一不满足返回 null（不写盘）。
+   */
+  async enableOnTrigger(context: Context, trigger: FirstWorkoutTrigger): Promise<UserPlan | null> {
+    // 证据：落草稿有进度 或 整场完成；只是进页看一眼不算。
+    if (!trigger.hasProgressDraft && !trigger.finished) {
+      return null
+    }
+    if (trigger.planName !== FIRST_WORKOUT_PLAN_NAME) {
       return null
     }
     const current: UserPlan | null = await TrainingPlanService.getCurrentPlan(context)
@@ -330,7 +390,7 @@ class FirstWorkoutPlanService {
     if (hasGoal) {
       return null
     }
-    const planId: string = draft.planId.length > 0 ? draft.planId : this.generatePlanId()
+    const planId: string = trigger.planId.length > 0 ? trigger.planId : this.generatePlanId()
     return await this.enablePlan(context, this.createPlan(planId))
   }
 }
