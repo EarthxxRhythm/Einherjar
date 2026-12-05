@@ -19,6 +19,7 @@
     <!-- 分组标题 -->
     <string name="settings_section_general">通用</string>
     <string name="settings_section_data_privacy">数据与隐私</string>
+    <string name="settings_section_data_privacy_meta">默认关闭；开启后才会收集事件名与版本，不含任何内容。</string>
     <string name="settings_section_about">关于</string>
     <!-- `.sub-sec-meta`（原型 L451）：产品名，各语言一致 -->
     <string name="settings_section_about_meta">FitTracker</string>

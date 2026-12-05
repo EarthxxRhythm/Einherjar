@@ -226,6 +226,8 @@ object FtSettingsModel {
         ),
         FtSettingsSection(
             titleRes = R.string.settings_section_data_privacy, // `.sub-sec-title`（L428）
+            // `.sub-sec-meta`：匿名统计的默认状态必须在用户点进开关之前就看得见
+            metaRes = R.string.settings_section_data_privacy_meta,
             rows = listOf(
                 // `<button class="set-row" data-action="health">` L430-435：`.sr-value`=`已授权`（L433）+ `.sr-chev`（L434）
                 FtSettingRow(

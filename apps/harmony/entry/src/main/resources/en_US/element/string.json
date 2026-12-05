@@ -24,6 +24,10 @@
       "name": "settings_section_privacy",
       "value": "Data & Privacy"
     },
+      {
+      "name": "settings_section_privacy_meta",
+      "value": "Off by default; when on, only event names and app version are collected — never any content."
+      },
     {
       "name": "settings_section_about",
       "value": "About"

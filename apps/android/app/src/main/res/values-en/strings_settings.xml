@@ -13,6 +13,7 @@
     <!-- Section headers -->
     <string name="settings_section_general">General</string>
     <string name="settings_section_data_privacy">Data &amp; Privacy</string>
+    <string name="settings_section_data_privacy_meta">Off by default; when on, only event names and app version are collected — never any content.</string>
     <string name="settings_section_about">About</string>
     <string name="settings_section_about_meta">FitTracker</string>
 

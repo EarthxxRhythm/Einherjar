@@ -409,9 +409,15 @@ private fun SettingsSectionCard(
             if (metaRes != null) {
                 Text(
                     text = stringResource(metaRes),
-                    modifier = Modifier.alignByBaseline(),
+                    // 节 meta 可能是整句（隐私节就是）：占余宽、右对齐、允许换行，
+                    // 否则在 393dp 上会与标题挤成一坨（鸿蒙侧实拍复现过）。
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
                     style = FtType.natural(11f), // `.sub-sec-meta` 11px（L221）
                     color = FtColor.white62,
+                    textAlign = TextAlign.End,
+                    // 不设 maxLines：法律口径句在 320dp 下会折三行，截断比多占一行更糟。
                 )
             }
         }

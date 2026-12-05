@@ -24,6 +24,10 @@
       "name": "settings_section_privacy",
       "value": "数据与隐私"
     },
+      {
+      "name": "settings_section_privacy_meta",
+      "value": "默认关闭；开启后才会收集事件名与版本，不含任何内容。"
+      },
     {
       "name": "settings_section_about",
       "value": "关于"

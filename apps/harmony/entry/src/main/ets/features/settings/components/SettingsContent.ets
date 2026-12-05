@@ -498,7 +498,7 @@ export struct SettingsContent {
   @Builder
   private generalCard() {
     Column() {
-      this.sectionTitle($r('app.string.settings_section_general'), '')
+      this.sectionTitle($r('app.string.settings_section_general'), null)
       // 「个人资料」入口：个人页头部与编辑胶囊之外的第三个入口，方便从设置直达。
       this.chevronRow($r('app.string.settings_row_profile'), null, true, () => {
         this.getUIContext().getRouter().pushUrl({ url: AppRoutes.PROFILE_EDIT })
@@ -582,7 +582,7 @@ export struct SettingsContent {
   @Builder
   private dataPrivacyCard() {
     Column() {
-      this.sectionTitle($r('app.string.settings_section_privacy'), '')
+      this.sectionTitle($r('app.string.settings_section_privacy'), $r('app.string.settings_section_privacy_meta'))
       this.chevronRow($r('app.string.settings_row_health'), $r('app.string.settings_value_not_connected'), true, () => {
         this.showToast($r('app.string.settings_toast_health_placeholder'))
       })
@@ -695,19 +695,31 @@ export struct SettingsContent {
     .borderRadius(22)
   }
 
+  /**
+   * 节标题行。
+   *
+   * [metaRes] 对应安卓 `FtSettingsSection.metaRes`（原型 `.sub-sec-meta`）：三段里目前只有
+   * 「数据与隐私」带它——匿名统计的默认状态必须在用户点进开关之前就看得见，而不是藏在某项里。
+   */
   @Builder
-  private sectionTitle(title: Resource, meta: string) {
+  private sectionTitle(title: Resource, metaRes: Resource | null) {
     Row() {
       Text(title)
         .fontFamily('Noto Sans SC')
         .fontSize(15)
         .fontWeight(FontWeight.Bold)
         .fontColor(PrototypeTokens.TEXT_HI)
-      if (meta.length > 0) {
-        Text(meta)
+      if (metaRes !== null) {
+        // 节 meta 可能是整句（隐私节就是）——让它占剩余宽度、右对齐并允许换行，
+        // 否则会在 393vp 上与标题挤成「数据与隐私默认关闭…」一坨（实拍复现过）。
+        Text(metaRes)
           .fontFamily('Noto Sans SC')
           .fontSize(11)
           .fontColor(PrototypeTokens.WHITE_A62)
+          .textAlign(TextAlign.End)
+          // 不设 maxLines：这是法律口径句，320vp 下会折三行，截断比多占一行更糟。
+          .layoutWeight(1)
+          .margin({ left: 12 })
       }
     }
     .width('100%')
