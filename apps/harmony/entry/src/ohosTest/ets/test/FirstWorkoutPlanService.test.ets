@@ -1,25 +1,30 @@
 /**
  * FirstWorkoutPlanService 单元测试（首页「首练空态卡」）。
  *
- * 锁四件事：
+ * 锁五件事：
  *  1. **适用判定**：只有「无启用计划 且 无目标」才适用——这是「老用户首页行为零变化」的固定断言，
  *     有任一者时必须返回 false（否则会把有目标的用户错拉进首练卡）。
- *  2. **动作来自内容库**：固定四个名称都能解析，且都是 beginner + eq_bodyweight；肌群文案是内容库
- *     正式名（胸部 / 腿部 / 核心），不是设计稿的「臀腿 / 心肺」。
- *  3. **训练日结构**：4 个动作、每个 3 组、无 dayOfWeek（靠启用日循环命中第 0 天，首练当天不撞休息日）。
- *  4. **埋点默认关闭**：上报层未注入通道时不是「会发但不报错」，而是真的不发。
+ *  2. **按 id 解析、名称与肌群来自内容库对象**：卡上的名字逐条等于 `getExerciseById(id).nameZh`，
+ *     而不是本文件里的中文字面量。四个 id 都必须能解析（beginner + eq_bodyweight）。
+ *  3. **不足 3 个就不显示**：门槛是纯函数，0/1/2 个 → 不显示，3/4 个 → 显示。
+ *  4. **训练日结构**：4 个动作、每个 3 组、无 dayOfWeek（靠启用日循环命中第 0 天，首练当天不撞休息日）。
+ *  5. **埋点默认关闭**：上报层未注入通道时不是「会发但不报错」，而是真的不发。
  */
 import { describe, it, expect } from '@ohos/hypium'
 import FirstWorkoutPlanService, {
-  FIRST_WORKOUT_EXERCISE_NAMES,
+  FIRST_WORKOUT_EXERCISE_IDS,
+  FIRST_WORKOUT_MIN_ACTIONS,
   FIRST_WORKOUT_PLAN_COLOR,
   FIRST_WORKOUT_PLAN_NAME,
   FIRST_WORKOUT_REPS,
   FIRST_WORKOUT_SETS_PER_EXERCISE,
   FirstWorkoutCardData,
+  isFirstWorkoutCardVisible,
   isFirstWorkoutEligible
 } from '../../../main/ets/shared/services/FirstWorkoutPlanService'
 import { TrainingDay } from '../../../main/ets/common/services/TrainingPlanService'
+import ContentRepository from '../../../main/ets/shared/services/ContentRepository'
+import { ExerciseContent } from '../../../main/ets/shared/models/TrainingModels'
 import TelemetryService from '../../../main/ets/common/telemetry/TelemetryService'
 
 export default function firstWorkoutPlanServiceTest() {
@@ -43,26 +48,55 @@ export default function firstWorkoutPlanServiceTest() {
     })
   })
 
-  describe('FirstWorkoutPlanService — 卡片数据来自内容库', () => {
+  describe('FirstWorkoutPlanService — 解析门槛', () => {
 
-    it('固定四个动作全部可解析', 0, () => {
-      const card: FirstWorkoutCardData = FirstWorkoutPlanService.buildCardData()
-      expect(card.visible).assertTrue()
-      expect(card.items.length).assertEqual(FIRST_WORKOUT_EXERCISE_NAMES.length)
-      expect(card.items[0].name).assertEqual('俯卧撑')
-      expect(card.items[1].name).assertEqual('臀桥')
-      expect(card.items[2].name).assertEqual('平板支撑')
-      expect(card.items[3].name).assertEqual('登山者')
+    it('少于 3 个动作不显示卡片', 0, () => {
+      expect(isFirstWorkoutCardVisible(0)).assertFalse()
+      expect(isFirstWorkoutCardVisible(1)).assertFalse()
+      expect(isFirstWorkoutCardVisible(2)).assertFalse()
     })
 
-    it('肌群用内容库正式名，不是设计稿用词', 0, () => {
+    it('3 个及以上才显示', 0, () => {
+      expect(isFirstWorkoutCardVisible(3)).assertTrue()
+      expect(isFirstWorkoutCardVisible(FIRST_WORKOUT_EXERCISE_IDS.length)).assertTrue()
+      expect(FIRST_WORKOUT_MIN_ACTIONS).assertEqual(3)
+    })
+  })
+
+  describe('FirstWorkoutPlanService — 按 id 解析，名字来自内容库', () => {
+
+    it('四个固定 id 全部可解析（beginner + 自重）', 0, () => {
+      expect(FIRST_WORKOUT_EXERCISE_IDS.length).assertEqual(4)
+      for (let index = 0; index < FIRST_WORKOUT_EXERCISE_IDS.length; index++) {
+        const id: string = FIRST_WORKOUT_EXERCISE_IDS[index]
+        const content: ExerciseContent | undefined = ContentRepository.getExerciseById(id)
+        expect(content !== undefined).assertTrue()
+        expect(content!.difficulty).assertEqual('beginner')
+        expect(content!.equipmentIds.indexOf('eq_bodyweight') >= 0).assertTrue()
+      }
+    })
+
+    it('卡上的动作名与顺序逐条等于内容库对象', 0, () => {
+      const card: FirstWorkoutCardData = FirstWorkoutPlanService.buildCardData()
+      expect(card.visible).assertTrue()
+      expect(card.items.length).assertEqual(FIRST_WORKOUT_EXERCISE_IDS.length)
+      for (let index = 0; index < FIRST_WORKOUT_EXERCISE_IDS.length; index++) {
+        const content: ExerciseContent | undefined =
+          ContentRepository.getExerciseById(FIRST_WORKOUT_EXERCISE_IDS[index])
+        expect(content !== undefined).assertTrue()
+        // 名字必须是内容库字段值 —— 本文件里没有写死的中文动作名。
+        expect(card.items[index].name).assertEqual(content!.nameZh)
+      }
+    })
+
+    it('肌群来自内容库主肌群，不是设计稿用词', 0, () => {
       const card: FirstWorkoutCardData = FirstWorkoutPlanService.buildCardData()
       expect(card.muscleText).assertEqual('胸部 · 腿部 · 核心')
       expect(card.muscleText.indexOf('臀腿')).assertEqual(-1)
       expect(card.muscleText.indexOf('心肺')).assertEqual(-1)
     })
 
-    it('每行组数文案是「3 组」', 0, () => {
+    it('每行组数文案是「3 组」且肌群非空', 0, () => {
       const card: FirstWorkoutCardData = FirstWorkoutPlanService.buildCardData()
       for (let index = 0; index < card.items.length; index++) {
         expect(card.items[index].setsText).assertEqual(FIRST_WORKOUT_SETS_PER_EXERCISE.toString() + ' 组')
@@ -81,6 +115,15 @@ export default function firstWorkoutPlanServiceTest() {
         expect(day.exercises[index].sets).assertEqual(FIRST_WORKOUT_SETS_PER_EXERCISE)
         expect(day.exercises[index].reps).assertEqual(FIRST_WORKOUT_REPS)
         expect(day.exercises[index].targetMuscle.length > 0).assertTrue()
+      }
+    })
+
+    it('训练日动作名也来自内容库', 0, () => {
+      const day: TrainingDay = FirstWorkoutPlanService.buildTrainingDay()
+      for (let index = 0; index < FIRST_WORKOUT_EXERCISE_IDS.length; index++) {
+        const content: ExerciseContent | undefined =
+          ContentRepository.getExerciseById(FIRST_WORKOUT_EXERCISE_IDS[index])
+        expect(day.exercises[index].name).assertEqual(content!.nameZh)
       }
     })
 

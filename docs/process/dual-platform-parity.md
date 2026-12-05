@@ -96,6 +96,22 @@
 
 开关当前**默认关闭**（隐私政策未终审）；服务端 `telemetry_config.enabled = false` 时客户端写入不落库也不报错。放开开关属产品决策，不由客户端代码决定。
 
+## 首练卡固定动作集合（双端同值同序）
+
+首页首练空态卡的 4 个动作按 **exerciseId** 固定（不是按名称）：
+`ex_push_up` / `ex_bodyweight_glute_bridge` / `ex_plank` / `ex_mountain_climber`。
+`check-parity.mjs` 第 7 项校验两端列表**逐项逐序**一致，并回查内容库种子
+`apps\harmony\content\exercises\exercises.zh-CN.jsonl`，确认每个 id 真实存在。
+
+| 载体 | 路径 |
+|---|---|
+| 鸿蒙 | `apps\harmony\entry\src\main\ets\shared\services\FirstWorkoutPlanService.ets`（`FIRST_WORKOUT_EXERCISE_IDS`） |
+| 安卓 | `apps\android\app\src\main\java\com\fittracker\app\data\service\FirstWorkoutPlanService.kt`（`EXERCISE_IDS`） |
+
+为什么不用名称匹配：鸿蒙有别名感知的 `resolveByName`，安卓没有等价物——按名称做就变成双端各写一套匹配，内容库改别名即漂。**名字可改，id 不改**；卡上的名称与肌群一律取自内容库对象。
+
+两道降级（两端同口径）：id 未命中 → 剔除该动作；解析不足 3 个 → 整张卡不出现（回落到原有空态）并记一条本地日志。不允许「显示 4 个但只有 2 个能点」，也不允许白屏。
+
 ## 改动时的同步要求
 
 1. **用户可见行为改动，双端都要落。** 只做一端的，提交信息必须写「仅 \<端\>」并说明原因（例：「仅鸿蒙：安卓侧待 Compose 版本升级后跟进」）。

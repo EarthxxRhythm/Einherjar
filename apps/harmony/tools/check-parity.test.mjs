@@ -17,7 +17,10 @@ import {
   parseHarmonyTelemetry,
   parseAndroidTelemetry,
   parseServerTelemetry,
-  checkTelemetryParity
+  checkTelemetryParity,
+  parseFirstWorkoutIds,
+  parseContentSeedIds,
+  checkFirstWorkoutIdsParity
 } from './check-parity.mjs'
 
 /** 造一份最小对等文档：parity 4 列、豁免 5 列。 */
@@ -292,4 +295,94 @@ test('checkTelemetryParity：服务端白名单解析不出事件 → 红（不�
   const findings = threeWay('create or replace function public.telemetry_known_events() returns text[] as $$ select array[]; $$;')
   assert.equal(findings.length, 1)
   assert.match(findings[0], /服务端白名单解析出 0 个事件/)
+})
+
+// ── 首练卡固定动作集合（第 7 项） ──────────────────────────────────
+
+const HARMONY_IDS_SRC = `export const FIRST_WORKOUT_EXERCISE_IDS: string[] = [
+  'ex_push_up',
+  'ex_bodyweight_glute_bridge',
+  'ex_plank',
+  'ex_mountain_climber'
+]
+export const FIRST_WORKOUT_MIN_ACTIONS: number = 3`
+
+const ANDROID_IDS_SRC = `    val EXERCISE_IDS: List<String> = listOf(
+        "ex_push_up",
+        "ex_bodyweight_glute_bridge",
+        "ex_plank",
+        "ex_mountain_climber",
+    )
+    const val MIN_ACTIONS = 3`
+
+const SEED = [
+  '{"exerciseId":"ex_push_up","nameZh":"俯卧撑"}',
+  '{"exerciseId":"ex_bodyweight_glute_bridge","nameZh":"臀桥"}',
+  '{"exerciseId":"ex_plank","nameZh":"平板支撑"}',
+  '{"exerciseId":"ex_mountain_climber","nameZh":"登山者"}'
+].join('\n')
+
+test('parseFirstWorkoutIds：两端各按自己的写法解析出同值同序列表', function () {
+  assert.deepEqual(parseFirstWorkoutIds(HARMONY_IDS_SRC, 'FIRST_WORKOUT_EXERCISE_IDS'), [
+    'ex_push_up',
+    'ex_bodyweight_glute_bridge',
+    'ex_plank',
+    'ex_mountain_climber'
+  ])
+  assert.deepEqual(parseFirstWorkoutIds(ANDROID_IDS_SRC, 'EXERCISE_IDS'), [
+    'ex_push_up',
+    'ex_bodyweight_glute_bridge',
+    'ex_plank',
+    'ex_mountain_climber'
+  ])
+})
+
+test('parseFirstWorkoutIds：声明被删/改名 → 空列表（门禁据此报红，不退化成 no-op）', function () {
+  assert.deepEqual(parseFirstWorkoutIds(HARMONY_IDS_SRC, 'NOT_THERE'), [])
+  assert.deepEqual(parseFirstWorkoutIds('', 'EXERCISE_IDS'), [])
+})
+
+test('checkFirstWorkoutIdsParity：两端一致且 id 都在种子里 → 绿', function () {
+  const seed = parseContentSeedIds(SEED)
+  assert.equal(seed.size, 4)
+  const findings = checkFirstWorkoutIdsParity(
+    parseFirstWorkoutIds(HARMONY_IDS_SRC, 'FIRST_WORKOUT_EXERCISE_IDS'),
+    parseFirstWorkoutIds(ANDROID_IDS_SRC, 'EXERCISE_IDS'),
+    seed
+  )
+  assert.deepEqual(findings, [])
+})
+
+test('checkFirstWorkoutIdsParity：一端少一个 id → 红（点出数量差）', function () {
+  const findings = checkFirstWorkoutIdsParity(
+    ['ex_push_up', 'ex_bodyweight_glute_bridge', 'ex_plank', 'ex_mountain_climber'],
+    ['ex_push_up', 'ex_bodyweight_glute_bridge', 'ex_plank'],
+    parseContentSeedIds(SEED)
+  )
+  assert.ok(findings.some((f) => /首练卡动作数量不一致：鸿蒙 4 个、安卓 3 个/.test(f)), findings.join(' / '))
+})
+
+test('checkFirstWorkoutIdsParity：顺序不同 → 红（顺序即卡片动作顺序）', function () {
+  const findings = checkFirstWorkoutIdsParity(
+    ['ex_push_up', 'ex_bodyweight_glute_bridge', 'ex_plank', 'ex_mountain_climber'],
+    ['ex_plank', 'ex_push_up', 'ex_bodyweight_glute_bridge', 'ex_mountain_climber'],
+    parseContentSeedIds(SEED)
+  )
+  assert.ok(findings.some((f) => /第 1 个动作 id 不一致/.test(f)), findings.join(' / '))
+})
+
+test('checkFirstWorkoutIdsParity：两端写得一样但 id 拼错 → 红（回查内容库种子）', function () {
+  const typo = ['ex_pushup', 'ex_bodyweight_glute_bridge', 'ex_plank', 'ex_mountain_climber']
+  const findings = checkFirstWorkoutIdsParity(typo, typo.slice(), parseContentSeedIds(SEED))
+  assert.ok(
+    findings.some((f) => /「ex_pushup」不在内容库种子里/.test(f)),
+    findings.join(' / ')
+  )
+})
+
+test('checkFirstWorkoutIdsParity：种子解析出空集 → 红（不允许当成「都对得上」）', function () {
+  const ids = ['ex_push_up', 'ex_bodyweight_glute_bridge', 'ex_plank', 'ex_mountain_climber']
+  const findings = checkFirstWorkoutIdsParity(ids, ids.slice(), null)
+  assert.equal(findings.length, 1)
+  assert.match(findings[0], /内容库种子解析出 0 个 exerciseId/)
 })

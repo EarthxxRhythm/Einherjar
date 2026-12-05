@@ -24,11 +24,12 @@ import org.robolectric.annotation.Config
  *
  * 锁四件事：
  * 1. **适用判定**：只有「无启用计划 且 无目标」才适用——这是「老用户首页行为零变化」的固定断言。
- * 2. **动作来自内容库**：固定四个名称都能解析，且都是 beginner + eq_bodyweight；肌群文案是内容库
- *    正式名（胸部 / 腿部 / 核心），不是设计稿的「臀腿 / 心肺」。
- * 3. **启用复用现有链路**：启用后当前计划是本卡的「新手首练」，且预置计划表（4 套、id 不变）
+ * 2. **按 id 解析、名称与肌群来自内容库对象**：卡上的名字逐条等于 `getExercise(id).nameZh`，
+ *    而不是测试或实现里的中文字面量；四个 id 都必须能解析（beginner + eq_bodyweight）。
+ * 3. **不足 3 个就不显示**：门槛是纯函数，0/1/2 → 不显示，3/4 → 显示。
+ * 4. **启用复用现有链路**：启用后当前计划是本卡的「新手首练」，且预置计划表（4 套、id 不变）
  *    完全没有被改动。
- * 4. **埋点默认关闭**：未注入通道时不发，且 props 越界的事件会被校验拦下。
+ * 5. **埋点默认关闭**：未注入通道时不发，且 props 越界的事件会被校验拦下。
  *
  * `@Config(qualifiers = "zh-rCN")`：肌群展示名按当前语言返回，不钉区域限定符时 Robolectric 会走
  * en 资源，断言就会变成 "Chest · Legs · Core"（对齐 [ContentRepositoryTest] 的口径）。
@@ -49,16 +50,17 @@ class FirstWorkoutPlanServiceTest {
     }
 
     /**
-     * 清掉落盘的计划指针。
+     * 清掉落盘的计划与当前指针。
      *
-     * **必须有**：Robolectric 的 app data 目录在同一测试 JVM 里会被后续测试类看到，而本类会真的
-     * 启用一份「新手首练」。不收拾干净，`PlanViewModelTest` 的「无当前计划时收敛到空态」就会拿到
-     * 这份计划（实测就是这么红的）。
+     * **键名必须用仓储的 `STORE_KEY` / `CURRENT_PLAN_KEY`**（`fit_tracker_plans` /
+     * `fit_tracker_current_plan_id`），不是 `KEY_MY_PLANS` / `KEY_CURRENT_PLAN_ID`——
+     * 那两个是鸿蒙源键名，安卓把它俩折叠成了这两个 `fit_tracker_*` 键。用错键名清不掉，
+     * `PlanViewModelTest`「无当前计划时收敛到空态」会拿到本类启用的「新手首练」（实测就这么红）。
      */
     private suspend fun clearPlans() {
         val store = store()
-        store.remove(TrainingPlanRepository.KEY_MY_PLANS)
-        store.remove(TrainingPlanRepository.KEY_CURRENT_PLAN_ID)
+        store.remove(TrainingPlanRepository.STORE_KEY)
+        store.remove(TrainingPlanRepository.CURRENT_PLAN_KEY)
         TrainingPlanRepository.clearLocal()
     }
 
@@ -91,13 +93,41 @@ class FirstWorkoutPlanServiceTest {
     // ── 2. 卡片数据来自内容库 ────────────────────────────────────────────
 
     @Test
-    fun `固定四个动作全部可解析`() {
+    fun `四个固定 id 全部可解析且为入门自重`() {
+        assertEquals(4, FirstWorkoutPlanService.EXERCISE_IDS.size)
+        FirstWorkoutPlanService.EXERCISE_IDS.forEach { id ->
+            val content = ContentRepository.getExercise(id)
+            assertNotNull("内容库里没有 $id", content)
+            assertEquals("beginner", content!!.difficulty)
+            assertTrue(content.equipmentIds.contains("eq_bodyweight"))
+        }
+    }
+
+    @Test
+    fun `卡上的动作名与顺序逐条等于内容库对象`() {
         val card = FirstWorkoutPlanService.buildCardData(context)
         assertTrue(card.visible)
-        assertEquals(
-            listOf("俯卧撑", "臀桥", "平板支撑", "登山者"),
-            card.items.map { it.name },
-        )
+        assertEquals(FirstWorkoutPlanService.EXERCISE_IDS.size, card.items.size)
+        FirstWorkoutPlanService.EXERCISE_IDS.forEachIndexed { index, id ->
+            val content = ContentRepository.getExercise(id)
+            assertNotNull(content)
+            // 名字必须是内容库字段值——实现与测试里都没有写死的中文动作名。
+            assertEquals(content!!.nameZh, card.items[index].name)
+        }
+    }
+
+    @Test
+    fun `解析不足 3 个动作时不显示卡片`() {
+        assertFalse(FirstWorkoutPlanService.isCardVisible(0))
+        assertFalse(FirstWorkoutPlanService.isCardVisible(1))
+        assertFalse(FirstWorkoutPlanService.isCardVisible(2))
+        assertEquals(3, FirstWorkoutPlanService.MIN_ACTIONS)
+    }
+
+    @Test
+    fun `3 个及以上才显示卡片`() {
+        assertTrue(FirstWorkoutPlanService.isCardVisible(3))
+        assertTrue(FirstWorkoutPlanService.isCardVisible(FirstWorkoutPlanService.EXERCISE_IDS.size))
     }
 
     @Test

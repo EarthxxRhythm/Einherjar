@@ -13,6 +13,10 @@
 //   6. 埋点事件契约三方一致：服务端白名单（迁移 SQL）↔ 鸿蒙 TelemetryEventCatalog.ets ↔
 //      安卓 TelemetryEventCatalog.kt 的事件名集合、props 键集合、枚举取值集合。
 //      事件最典型的失败不是崩溃，是「安卓端少发一个事件，三个月后才发现漏斗少一段」。
+//   7. 首练卡固定动作集合：鸿蒙 FirstWorkoutPlanService.ets 与安卓 FirstWorkoutPlanService.kt
+//      的 exerciseId 列表逐项逐序一致，且每个 id 都在内容库种子里真实存在。
+//      为什么必须盯：两端各写一套 id 列表就是这个门禁立项的原因——名字可改、id 不改，
+//      任何一端少一个 / 拼错一个，首练卡会静默缩水（用户看到 3 个动作而不是 4 个）。
 //
 // 规则说明见 docs/process/dual-platform-parity.md。
 // 运行：node tools/check-parity.mjs（cwd 任意，路径由本文件位置推导）
@@ -50,6 +54,16 @@ const ANDROID_TELEMETRY = resolve(
   repoRoot,
   'apps/android/app/src/main/java/com/fittracker/app/data/telemetry/TelemetryEventCatalog.kt'
 )
+const HARMONY_FIRST_WORKOUT = resolve(
+  appRoot,
+  'entry/src/main/ets/shared/services/FirstWorkoutPlanService.ets'
+)
+const ANDROID_FIRST_WORKOUT = resolve(
+  repoRoot,
+  'apps/android/app/src/main/java/com/fittracker/app/data/service/FirstWorkoutPlanService.kt'
+)
+/** 内容库种子（双端内容的唯一源：安卓资产由 tools/sync-content-to-android.mjs 从这里生成）。 */
+const CONTENT_SEED_EXERCISES = resolve(appRoot, 'content/exercises/exercises.zh-CN.jsonl')
 
 function fail(message) {
   throw new Error(`[dual-platform] ${message}`)
@@ -564,6 +578,117 @@ export function checkParity(parsed, facts) {
   return findings
 }
 
+// ── 首练卡固定动作集合（第 7 项） ──────────────────────────────
+//
+// 两端各写一份 exerciseId 列表（仓库没有共享代码层），必须逐项逐序一致；同时回查内容库种子，
+// 因为「id 拼错」在两个端度上都是静默的：卡片会少一个动作，用户看到的只是 3 个而不是 4 个。
+// 名字可以改（名称由内容库提供），**id 不能改**。
+
+/**
+ * 从一端源码里取出固定动作 id 列表（保持书写顺序）。
+ *
+ * @param {string} text 源码全文
+ * @param {string} marker 声明名（鸿蒙 `FIRST_WORKOUT_EXERCISE_IDS` / 安卓 `EXERCISE_IDS`）
+ * @returns {string[]} 未解析到时返回空数组（由调用方当作红报）
+ */
+export function parseFirstWorkoutIds(text, marker) {
+  if (typeof text !== 'string' || text.length === 0) return []
+  let from = 0
+  while (true) {
+    const at = text.indexOf(marker, from)
+    if (at < 0) return []
+    from = at + marker.length
+    // 从声明名往后找第一个「赋值」后的数组/ listOf 容器
+    const eq = text.indexOf('=', from)
+    if (eq < 0 || eq - from > 200) continue
+    const openBracket = text.indexOf('[', eq)
+    const openListOf = text.indexOf('listOf(', eq)
+    let start = -1
+    let close = ']'
+    if (openListOf >= 0 && (openBracket < 0 || openListOf < openBracket)) {
+      start = openListOf + 'listOf('.length
+      close = ')'
+    } else if (openBracket >= 0) {
+      start = openBracket + 1
+    }
+    if (start < 0) continue
+    const end = text.indexOf(close, start)
+    if (end < 0) continue
+    const body = text.slice(start, end)
+    const ids = []
+    const quoted = body.match(/['"]([A-Za-z0-9_]+)['"]/g)
+    if (quoted === null) continue
+    for (const token of quoted) ids.push(token.slice(1, -1))
+    if (ids.length > 0) return ids
+  }
+}
+
+/**
+ * 首练卡固定动作集合比对（第 7 项校验）。
+ *
+ * 顺序即承诺：
+ *   1. 先断言两端都能解析出非空列表——解析失效会让这条门禁退化成永远通过的 no-op；
+ *   2. 再比长度与逐项取值（顺序也是契约：它是卡片与训练页的动作顺序）；
+ *   3. 最后回查内容库种子——两端写得一样但都拼错时，前两步是绿的。
+ *
+ * @param {string[]} harmonyIds
+ * @param {string[]} androidIds
+ * @param {Set<string>|null} contentIds 内容库种子里的 exerciseId（null = 种子读不到）
+ * @returns {string[]} findings
+ */
+export function checkFirstWorkoutIdsParity(harmonyIds, androidIds, contentIds) {
+  const findings = []
+  if (harmonyIds.length === 0) {
+    findings.push('鸿蒙 FirstWorkoutPlanService.ets 解析出 0 个首练卡动作 id（声明写法变了？）')
+  }
+  if (androidIds.length === 0) {
+    findings.push('安卓 FirstWorkoutPlanService.kt 解析出 0 个首练卡动作 id（声明写法变了？）')
+  }
+  if (findings.length > 0) return findings
+
+  if (harmonyIds.length !== androidIds.length) {
+    findings.push(
+      `首练卡动作数量不一致：鸿蒙 ${harmonyIds.length} 个、安卓 ${androidIds.length} 个`
+    )
+  }
+  const shared = Math.min(harmonyIds.length, androidIds.length)
+  for (let index = 0; index < shared; index += 1) {
+    if (harmonyIds[index] !== androidIds[index]) {
+      findings.push(
+        `首练卡第 ${index + 1} 个动作 id 不一致：鸿蒙「${harmonyIds[index]}」 vs 安卓「${androidIds[index]}」`
+      )
+    }
+  }
+
+  if (contentIds === null || contentIds.size === 0) {
+    findings.push('内容库种子解析出 0 个 exerciseId（exercises.zh-CN.jsonl 读不到或结构变了）')
+    return findings
+  }
+  for (const id of harmonyIds) {
+    if (!contentIds.has(id)) {
+      findings.push(`首练卡动作 id「${id}」不在内容库种子里（拼错？会被静默剔除，卡片少一个动作）`)
+    }
+  }
+  return findings
+}
+
+/**
+ * 从内容库种子 JSONL 读出全部 exerciseId。
+ *
+ * @param {string} text
+ * @returns {Set<string>}
+ */
+export function parseContentSeedIds(text) {
+  const ids = new Set()
+  for (const line of String(text).split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed.length === 0) continue
+    const match = trimmed.match(/"exerciseId"\s*:\s*"([^"]+)"/)
+    if (match !== null) ids.add(match[1])
+  }
+  return ids
+}
+
 function readOrNull(absPath) {
   return existsSync(absPath) ? readFileSync(absPath, 'utf8') : null
 }
@@ -618,6 +743,21 @@ function main() {
   const serverTelemetry = parseServerTelemetry(telemetrySql)
   findings.push(...checkTelemetryParity(serverTelemetry, harmonyTelemetry, androidTelemetry))
 
+  // 7. 首练卡固定动作集合：两端 id 列表逐项逐序一致，且每个 id 在内容库种子里真实存在
+  const harmonyFirstWorkoutText = readOrNull(HARMONY_FIRST_WORKOUT)
+  if (harmonyFirstWorkoutText === null) fail(`鸿蒙首练卡服务不存在：${HARMONY_FIRST_WORKOUT}`)
+  const androidFirstWorkoutText = readOrNull(ANDROID_FIRST_WORKOUT)
+  if (androidFirstWorkoutText === null) fail(`安卓首练卡服务不存在：${ANDROID_FIRST_WORKOUT}`)
+  const contentSeedText = readOrNull(CONTENT_SEED_EXERCISES)
+  if (contentSeedText === null) fail(`内容库种子不存在：${CONTENT_SEED_EXERCISES}`)
+
+  const harmonyFirstWorkoutIds = parseFirstWorkoutIds(harmonyFirstWorkoutText, 'FIRST_WORKOUT_EXERCISE_IDS')
+  const androidFirstWorkoutIds = parseFirstWorkoutIds(androidFirstWorkoutText, 'EXERCISE_IDS')
+  const contentSeedIds = parseContentSeedIds(contentSeedText)
+  findings.push(
+    ...checkFirstWorkoutIdsParity(harmonyFirstWorkoutIds, androidFirstWorkoutIds, contentSeedIds)
+  )
+
   if (findings.length > 0) {
     console.error(`[dual-platform] ${findings.length} 处不一致：`)
     for (const finding of findings) console.error(`  - ${finding}`)
@@ -628,7 +768,8 @@ function main() {
     `[dual-platform] ${parsed.parity.length} 条对等关系、${parsed.exemptions.length} 条豁免、` +
       `${screenDirs.length} 个安卓屏目录、身份 ${profile.src.length}/${screenDirs.length} 双向覆盖一致、` +
       `头像色 5 具名键 ${EXPECTED_TINT_VALUES} 字面值一致（默认翡翠键走 token，本轮不覆盖）、` +
-      `埋点事件 ${serverTelemetry.size} 个 · props 键 ${[...serverTelemetry.values()].reduce((n, p) => n + p.size, 0)} 个三方一致`
+      `埋点事件 ${serverTelemetry.size} 个 · props 键 ${[...serverTelemetry.values()].reduce((n, p) => n + p.size, 0)} 个三方一致、` +
+      `首练卡动作 id ${harmonyFirstWorkoutIds.length} 个两端同序且均在内容库种子里`
   )
 }
 

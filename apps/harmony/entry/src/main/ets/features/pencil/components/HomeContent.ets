@@ -5,6 +5,24 @@ import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 import { HomeState, HomeWeekDayItem } from './states/HomeState'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
+import {
+  FIRST_WORKOUT_MINUTES,
+  FIRST_WORKOUT_MINUTES_UNIT,
+  FIRST_WORKOUT_NOTE,
+  FIRST_WORKOUT_STATUS,
+  FIRST_WORKOUT_STATUS_COMPACT,
+  FIRST_WORKOUT_TITLE,
+  FirstWorkoutItem
+} from '../../../shared/services/FirstWorkoutPlanService'
+
+/**
+ * 首练卡切「紧凑态」的卡片宽度阈值（vp）。
+ *
+ * 卡片内宽 = 卡宽 − 左右 padding 36；设计稿的触发条件是「屏宽 < 360」，即内宽 < 328。
+ * 这里直接量卡片实宽：336 − 36 = 300，与 320 屏（内宽 252）与 390 屏（内宽 322）
+ * 两侧都留足余量，不会在阈值附近抖动。
+ */
+const FIRST_WORKOUT_COMPACT_WIDTH: number = 336
 
 @Component
 export struct HomeContent {
