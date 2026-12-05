@@ -15,8 +15,8 @@ We declare only behavior that is implemented, and we do not omit behavior that i
 1. Data stays on your device by default: an account is required to use the app. After signing in, training plans, workout records, body data, goal settings and app settings are stored on your device and can be synced across devices.
 2. Least privilege: the current version requests four permissions only — "Network access" (android.permission.INTERNET), used for account sign-in and cloud sync; "Vibrate" (android.permission.VIBRATE), used for training haptic feedback; "Post notifications" (android.permission.POST_NOTIFICATIONS), used for local training and achievement reminders; and "View network connections" (android.permission.ACCESS_NETWORK_STATE), used only to read the current connectivity state for third-party sign-in SDK checks and diagnostics, never to read connection contents. We do not request location, contacts, SMS, camera, microphone, photo library, calendar or any other sensitive permission.
 3. Cloud service scope: network activity points to our self-hosted identity and data service (self-hosted Supabase, deployed on our own cloud server in mainland China) — its authentication service and data storage. When you sign in with WeChat or QQ, the respective official SDK is invoked to complete authorization (see Section 5); only the account identifier and nickname are obtained. We do not collect your contacts, friend list or any social content. No advertising SDK, third-party analytics SDK, third-party sharing SDK or payment SDK is integrated.
-4. No additional data collection: we do not collect device unique identifiers, location, contacts, crash logs or usage analytics.
-5. Opt out at any time: an account is required to use the app, and your data always stays on your device; you can sign out at any time (local data is kept); cloud snapshots can be deleted by contacting us (see Section 8).
+4. No additional data collection: we do not collect device unique identifiers, location, contacts, or crash logs. Usage statistics are described in Section 7: they record only your in-app functional actions (for example "completed the first workout"), using a random identifier generated on each installation of the app; that identifier is unrelated to system device identifiers, does not span apps, and becomes invalid after uninstalling. No body data, account details or input content is recorded. This is off by default and can be turned on in Settings.
+5. Opt out at any time: an account is required to use the app, and your data always stays on your device; you can sign out at any time (local data is kept); cloud snapshots can be deleted by contacting us (see Section 9).
 
 2. How we handle your data
 
@@ -28,6 +28,7 @@ We declare only behavior that is implemented, and we do not omit behavior that i
 | User profile | Nickname, avatar (image or avatar identifier), weight unit preference, training experience | App-private storage (avatar images are stored in an app-private directory) | Same as above |
 | Body data | Body weight, body fat and similar records | App-private storage | No (not part of cloud sync in the current version) |
 | App settings | Units, language, week start day, switch states | App-private storage | No |
+| Usage statistics (optional) | Event name (for example workout_completed), occurrence time, random per-installation identifier, platform, app version | Our self-hosted Supabase event table | Yes, only while the switch is on; when off, nothing is reported and any unreported buffer is discarded |
 
 All of the local data above is written to app-private storage, which other apps cannot read directly. Cloud data (after signing in) is written to your own Supabase account data space, isolated by user ID; cloud permissions are configured as "readable and writable by the data creator only" (row-level security policies).
 
@@ -36,7 +37,8 @@ All of the local data above is written to app-private storage, which other apps 
 The current version does not perform any of the following:
 
 - We do not register or report device unique identifiers;
-- We do not collect crash logs, analytics events or usage statistics;
+- We do not collect crash logs;
+- We do not collect body data, workout records, account details or any other business content for statistics — usage statistics contain only action names and timestamps, see Section 7;
 - We do not request location, contacts, SMS, camera, microphone, photo library, calendar or any other sensitive permission;
 - We do not integrate advertising SDKs, third-party analytics SDKs, third-party sharing SDKs or payment SDKs (the cloud capability uses only self-hosted Supabase; signing in with WeChat or QQ invokes their official SDKs — see Section 5 for purpose and data scope);
 - The app contains no embedded browser (WebView) and loads no remote content.
@@ -54,7 +56,7 @@ When you choose an avatar image, the app uses the system photo picker and reques
 
 5. Network access
 
-Sign-in and cloud sync are the only network behaviors in the current version, and they all point to Supabase:
+Sign-in and cloud sync are network behaviors in the current version, and they all point to Supabase. There is also one optional usage-statistics feature that is off by default; when enabled, it likewise sends only to our self-hosted event table (see Section 7):
 
 - Authentication service: when you sign in with an SMS verification code or with an email address and password, your credentials (phone number or email address) are submitted to the Supabase authentication service to complete identity verification; the sign-in token is issued and managed by Supabase.
 - Cloud database: after signing in, the app uploads a full snapshot of your training data (goals, plans, workout records, user profile — see Section 2) to the Supabase cloud database for cross-device restore. Uploads occur automatically on successful sign-in, on a cold start while signed in, and on workout completion.
@@ -68,35 +70,63 @@ The Settings screen contains a number of data-related switches. Their current be
 
 | Setting | Current actual behavior |
 | Training data sync | Genuinely effective: while you are signed in, cloud sync is triggered automatically (on successful sign-in, on cold start, on workout completion); while signed out, no cloud sync is started |
-| Anonymous usage data | Only the switch state is stored; no usage data is collected or reported |
+| Anonymous usage data | Genuinely effective: off by default. When turned on, data is reported as described in Section 7; when turned off, reporting stops immediately and any locally unreported buffer is discarded. Turning it off affects no functionality |
 | Health data access | Display only; no health-related permission is requested and no system health data is read |
 | Training reminder / Achievement reminder | Genuinely effective: when on, the app registers local notifications on your device — a periodic check (WorkManager, every 24 hours, expected around 19:30) reminds you to train when no workout has been recorded that day and that day is a training day in your current plan, and a milestone notification is posted after a workout that reaches a consecutive-training milestone. Notifications are generated and shown on your device only; no data leaves the device for this purpose. On Android 13 and above the notification permission is required, and the switch cannot be turned on without it |
 | Sound and vibration | Genuinely effective: when on, a short haptic feedback (vibration) is given each time a set is recorded during a workout; when off, it stays silent and still. The current version has no sound effect assets, so only vibration is used |
 | Keep screen on during workout | Genuinely effective: while the workout execution screen is open, the screen is kept on when this switch is on; the setting is released when you leave that screen |
 
-These switch states are likewise stored only on your device. If any of these capabilities is extended further in a future version (for example, deeper integration with system notifications or health data), this policy will be updated first and your consent will be requested again.
+These switch states are likewise stored only on your device. The only exception is "Anonymous usage data": it is off by default and leaves the device only after you turn it on; its scope and retention are described in Section 7. If any of these capabilities is extended further in a future version (for example, deeper integration with system notifications or health data), this policy will be updated first and your consent will be requested again.
 
-7. Data sync and migration
+7. Usage statistics (optional)
+
+To judge whether a new user can start their first workout smoothly, the app records a small number of functional usage actions. This feature is off by default and requires you to turn it on in Settings.
+
+What is recorded (whitelisted enum values only, no free text):
+
+| Event | Meaning |
+| login_success | Successful sign-in |
+| home_empty_state_shown | The home screen shows the "no plan for today" state |
+| plan_enabled | A training plan was enabled |
+| workout_started | The workout screen was opened and a workout started |
+| workout_completed | A workout was completed (with the number of exercises completed) |
+| review_viewed | The training review was viewed |
+
+Each record carries: the event name, the occurrence time, a random identifier generated on each installation of the app, the platform (HarmonyOS / Android), and the app version.
+
+What is not recorded: your account identifier, phone number, email, nickname, height, weight, measurements, body composition, training weights and repetitions, any input field content, any system device identifier (OAID/AAID/UDID etc.), location, contacts, or crash logs.
+
+How long: 180 days, then deleted automatically.
+
+How to turn it on or off: Settings → Privacy → "Anonymous usage data". When on, reporting starts; when off, reporting stops immediately and any locally unreported records are discarded. Turning it off affects no functionality and does not affect your training data sync.
+
+Why it is needed: it is the only way the app can tell whether what we build is genuinely useful. The app is fully usable without it.
+
+8. Data sync and migration
 
 - Cloud sync (after signing in): unlike local storage, cloud sync automatically stores a snapshot of your "goals, plans, workout records, user profile" in the account data space on our self-hosted server (isolated by user ID) for cross-device restore. It does not include body data, workout drafts, the content library or media caches.
 - System backup: the app declares allowBackup (system backup allowed). If you enable cloud backup in your system settings, the operating system may include the app's data when it performs a backup and upload it to your own cloud account. That transfer is controlled by the system and your account settings; the app neither initiates nor interferes with it. You can prevent such transfers by turning off cloud backup in system settings.
 
-8. Data deletion
+9. Data deletion
 
 - You can clear the app's data in system "App management" (Settings → Apps → FitTracker), or uninstall the app; this deletes all local data on the device.
 - Signing out clears the local sign-in state (sign-in token and session snapshot); your local business data (goals, plans, workout records, user profile) remains on the device and is not deleted by signing out.
-- Cloud copy: the current version provides no in-app entry point for deleting cloud data; to delete a cloud snapshot, please contact us using the details in Section 11, and we will handle it after verifying your account identity.
+- Cloud copy: the current version provides no in-app entry point for deleting cloud data; to delete a cloud snapshot, please contact us using the details in Section 12, and we will handle it after verifying your account identity.
 - We recommend signing in and completing a cloud sync before clearing data or uninstalling, so that a restorable copy is retained in the cloud.
 
-9. Minors
+10. Minors
 
 The app is a general-purpose fitness training log tool and is not specifically designed for children under 14. If you are a minor, please use it under the guidance of a guardian.
 
-10. Policy updates
+11. Policy updates
 
 This policy may be adjusted as versions are updated. Any change involving data collection, permissions or network behavior will be reflected in this policy first, together with an in-app notice; we will not change how your data is handled without your knowledge.
 
-11. Contact us
+Update history:
+
+- 2026-12-05: Added optional usage statistics (Section 7), stating its scope, default-off state, how to disable it, its retention period, and the categories of data it does not cover.
+
+12. Contact us
 
 If you have questions about this policy, please contact:
 

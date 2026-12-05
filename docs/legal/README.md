@@ -26,6 +26,9 @@
 - [x] **「最后更新」日期**：已更新为 2026-10-28；
 - [ ] 若上线主体为个人，请核对应用市场对个人开发者的资质要求（待确认主体性质：个人 / 企业）。
 - [ ] **真短信启用（上架后）**：手机验证码短信通道走自托管 Supabase 的 `server/deploy/sms-hook`（见 `server/deploy/.env.template` 的 B 段）；启用时复核本目录隐私政策论述。
+- [ ] **英文稿母语/法务复审（上架前必须）**：`apps/android/app/src/main/assets/legal/privacy-policy.en.txt` 为中文稿的对应翻译（2026-12-05 新增第七节「Usage statistics」），**尚未经母语或法务复审**。上架前必须复审；复审前英文界面用户的政策承诺以翻译稿为准，存在措辞风险。
+- [ ] **应用内通知（上架前必须）**：政策开头自拘束条款写着 “this policy will be updated accordingly and you will be notified in the app”。第七节新增后尚未实现应用内提示，条款未完全履行。最小实现：新版本首次启动的一次性提示（可关闭，只说“新增可选的匿名使用数据统计，默认关闭”）。
+- [ ] **设置页开关标签（与上一条同批）**：`settings_row_anonymous` / `settings_row_anonymous_data` 现为「匿名使用数据」，看不出“开启后才会收集”。改标签须同步更新 `SettingsServiceTest.设置屏文案资源中文逐字对齐原型`（该测试以原型稿为文案真源，不得为变绿而放宽）。
 
 ## 复跑自检
 
