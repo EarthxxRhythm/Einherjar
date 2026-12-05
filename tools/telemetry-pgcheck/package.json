@@ -1,0 +1,13 @@
+{
+  "name": "fittracker-telemetry-pgcheck",
+  "private": true,
+  "version": "0.0.0",
+  "description": "埋点迁移的真 Postgres 验证（dev-only：不进生产构建，CI 不跑）",
+  "type": "module",
+  "scripts": {
+    "check": "node run.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1"
+  }
+}

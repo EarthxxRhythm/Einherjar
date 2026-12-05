@@ -13,7 +13,8 @@
 //   7. 保留期函数默认 180 天；建表/策略/触发器幂等
 //
 // 「解析欠量即红」是这些断言的前提：正则失配让计数对不上时判红，不是静默通过。
-// 行为验证（真 Postgres）另有一份一次性脚本；本文件只保证 CI 不失守。
+// 行为验证（真 Postgres 上跑 RLS / 硬拒 / 区间 / 开关 / 保留期）在仓内：
+//   tools/telemetry-pgcheck/  （dev-only，需 npm i；CI 不跑它，本文件只保证 CI 不失守）
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
