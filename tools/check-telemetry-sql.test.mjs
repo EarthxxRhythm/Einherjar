@@ -44,6 +44,19 @@ const EXPECTED_EVENTS = [
   'review_viewed'
 ]
 
+/** 非法载荷的硬拒原因清单——客户端 400 的 message 里就是这个集合。 */
+const REJECT_REASONS = [
+  'event_name_not_allowed',
+  'platform_not_allowed',
+  'install_id_invalid',
+  'app_version_invalid',
+  'occurred_at_out_of_range',
+  'props_not_object',
+  'privacy_forbidden_key',
+  'props_key_not_allowed',
+  'props_value_not_allowed'
+]
+
 /** 隐私红线必须出现在红名单里的键（服务端小写比对，故这里用小写）。 */
 const FORBIDDEN_KEYS = [
   'userid', 'phone', 'email', 'nickname', 'height', 'weight', 'bodyfat', 'measurements',
@@ -55,7 +68,10 @@ test('事件清单 = 约定的 6 个，且不含 launch', function () {
   const server = parseServerTelemetry(sql)
   assert.notEqual(server, null, '白名单函数结构变了，解析失败')
   assert.deepEqual([...server.keys()].sort(), [...EXPECTED_EVENTS].sort())
-  assert.equal(sql.includes("'launch'"), false, 'launch 已从契约删除，不要加回去')
+  const knownBody = sql.match(/function public\.telemetry_known_events\(\)[\s\S]*?\$\$;/)[0]
+  const allowBody = sql.match(/function public\.telemetry_event_props_allowlist[\s\S]*?\$\$;/)[0]
+  assert.equal(knownBody.includes("'launch'"), false, 'launch 已从事件清单删除，不要加回去')
+  assert.equal(allowBody.includes("'launch'"), false, 'launch 不得进 props 白名单')
 })
 
 test('props 白名单与鸿蒙目录逐事件、逐键、逐值一致', function () {
@@ -122,4 +138,32 @@ test('幂等写法：建表 if not exists、策略先 drop 后 create、触发�
   assert.match(sql, /drop policy if exists "telemetry_events_insert_authenticated"/)
   assert.match(sql, /drop trigger if exists trg_telemetry_guard_ingest/)
   assert.match(sql, /insert into public\.telemetry_config[\s\S]*?on conflict \(singleton\) do nothing/)
+})
+
+test('非法载荷是硬拒（RAISE P0001 + telemetry_reject: 前缀），不是静默丢', function () {
+  assert.match(
+    sql,
+    /raise exception using\s*errcode = 'P0001',\s*message = 'telemetry_reject:' \|\| p_reason/,
+    '硬拒必须用固定 SQLSTATE 与固定 message 前缀（日志与客户端 400 都靠它对齐）'
+  )
+  assert.match(sql, /create or replace function public\.telemetry_reject\(p_reason text/)
+  const rejects = sql.match(/perform public\.telemetry_reject\(/g) ?? []
+  assert.ok(rejects.length >= REJECT_REASONS.length, `拒绝出口过少（${rejects.length}），疑似漏了分支`)
+  for (const reason of REJECT_REASONS) {
+    assert.equal(sql.includes(`'${reason}'`), true, `守卫缺拒绝原因「${reason}」`)
+  }
+  // 拒绝不得落任何账本表：硬拒会回滚同事务计数，写「拒绝表」只会造出假数据
+  assert.equal(/create table[^;]*telemetry_rejections/.test(sql), false, '不得建拒绝账本表（硬拒时它写不进去）')
+  assert.equal(/insert into public\.telemetry_rejections/.test(sql), false)
+})
+
+test('静默丢行只允许出现在开关关闭分支，其余一律报警', function () {
+  const switchBranch = sql.match(/if v_enabled is not true then\s*\n\s*return null;/)
+  assert.notEqual(switchBranch, null, '开关关闭时必须静默成功（产品开关，不是非法载荷）')
+  const silentDrops = sql.match(/if v_enabled is not true then\s*\n\s*return null;/g) ?? []
+  assert.equal(silentDrops.length, 1, '静默丢行只允许一处')
+  // 其余 return null 必须紧跟在硬拒之后（perform telemetry_reject 的下一句）
+  const orphans = [...sql.matchAll(/return null;/g)].length - silentDrops.length
+  const rejects = (sql.match(/perform public\.telemetry_reject\(/g) ?? []).length
+  assert.equal(orphans, rejects, `有 ${orphans - rejects} 处 return null 没走硬拒（= 静默丢脏载荷）`)
 })

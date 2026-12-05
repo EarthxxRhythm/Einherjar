@@ -230,7 +230,19 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 > 不开放匿名写入（匿名 401，不是设计缺陷）。读全量只走 service_role / Studio。
 > 隐私：props 禁 `userId`/`phone`/`email`/`nickname`/`height`/`weight`/`bodyFat`/`measurements`/
 > `planId`/`sessionId`/`weight_kg`/`reps`/`sets`/`duration`/设备标识（OAID/AAID/UDID/deviceId）/自由文本。
-> 非法载荷不进事件表，落 `telemetry_rejections` 并计数，可随时查拒绝原因分布。
+> **非法载荷是硬拒**：触发器 `RAISE`，客户端拿 400，整行不落库（不是静默丢）。
+
+**客户端端点（改一次客户端就要改一次，别随意调）**
+
+| 项 | 值 |
+|---|---|
+| 方法 / 路径 | `POST {SUPABASE_URL}/rest/v1/telemetry_events` |
+| 头 | `apikey: <publishable key>`、`Authorization: Bearer <登录态 access_token>`、`Content-Type: application/json`、`Prefer: return=minimal` |
+| 体 | 单条对象（不要批量数组：一坏整批 400，还连累同批合法事件） |
+| 201 | 成功；开关关闭时也是 201，但不落库 |
+| 401 | 无 token / 匿名 / 无 insert 授权 |
+| 400 | 非法载荷：`{"code":"P0001","message":"telemetry_reject:<reason>"}`；或结构兜底 23502/23514/22P02 |
+| 重试 | 4xx 不重试（同一条只会重复被拒）；5xx/429 才退避 |
 
 **开关默认关闭（硬门禁）**：`docs/legal/privacy-policy.md` 目前明文承诺「不采集埋点与使用行为统计」，
 条款草稿在写、用户未签认。因此迁移把 `telemetry_config.enabled` 建成 `false`，关闭时触发器直接丢行——
@@ -263,16 +275,35 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
   -d '{"event_name":"login_success","occurred_at":"2026-12-05T00:00:00Z","install_id":"probe-install-0001","platform":"harmony","app_version":"1.0.0","props":{"method":"phone"}}' \
   "https://api.<域名>/rest/v1/telemetry_events"
 
-# 拒绝计数（service_role / Studio）：
-sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select reason, count(*) from public.telemetry_rejections group by 1 order by 2 desc;\""
+**拒绝观测（库里没账本，从日志数）**：硬拒会连带回滚同事务里的计数，所以**不存在拒绝表**，
+拒绝量只能从日志数。`reason` 取值：`event_name_not_allowed` / `platform_not_allowed` /
+`install_id_invalid` / `app_version_invalid` / `occurred_at_out_of_range` / `props_not_object` /
+`privacy_forbidden_key` / `props_key_not_allowed` / `props_value_not_allowed`。
+
+```bash
+# 拒绝计数（Postgres 侧：RAISE 的 message 直接进 stderr，固定前缀 telemetry_reject:）
+sg docker -c 'docker logs --since 24h supabase-db 2>&1 | grep -o "telemetry_reject:[a-z_]*" | sort | uniq -c'
+
+# 同一请求在 PostgREST 侧的 400 也带这个 message（两个容器都可查，互为对账）
+sg docker -c 'docker logs --since 24h supabase-rest 2>&1 | grep -o "telemetry_reject:[a-z_]*" | sort | uniq -c'
+
+# 落地量作对照（拒绝不落表，只能看合法事件）
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select event_name, count(*) from public.telemetry_events where received_at > now() - interval '1 day' group by 1 order by 2 desc;\""
 ```
+
+> ⚠ 日志不是账本：容器重建/轮转会丢。要「长期可查的拒绝账本」，唯一干净做法是把写入改成
+> Edge Function（应用层校验 + 4xx + 自己事务里记拒绝行）。现在没做，属待定项。
+> ⚠ 硬拒自测（开关开着时，下列会报错、不落行）：
+> `insert into public.telemetry_events (event_name, occurred_at, install_id, platform, app_version)`
+> `  values ('launch', now(), 'probe-install-0001', 'harmony', '1.0.0');`
+> 期望 `ERROR: telemetry_reject:event_name_not_allowed`。
 
 **保留期 180 天（当前手动，不是自动）**：本迁移不注册 `pg_cron` 任务（自托管栈未确认可用）。
 建议在 `daily.sh` 备份后追加一行，或手工定期执行：
 
 ```bash
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c 'select public.telemetry_purge();'"
-# 返回删除的事件行数；同一函数同时清理 telemetry_rejections（拒绝表同样只留 180 天）
+# 返回删除的事件行数
 ```
 
 > 若日后接入 `pg_cron`：`select cron.schedule('telemetry-purge', '30 4 * * *', $$select public.telemetry_purge();$$);`
