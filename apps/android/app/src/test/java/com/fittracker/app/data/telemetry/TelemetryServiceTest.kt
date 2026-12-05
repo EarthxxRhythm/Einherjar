@@ -1,5 +1,6 @@
 package com.fittracker.app.data.telemetry
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -147,9 +148,20 @@ class TelemetryServiceTest {
             "1.0.0",
             numbers = mapOf("exercise_count" to 4),
         )
-        assertTrue(body.contains("\"props\":{\"exercise_count\":4}"))
-        // 反证：绝不能是字符串 "4"
+        val parsed = JSONObject(body)
+        assertTrue(parsed.has("props"))
+        // 必须是 number（服务端按 jsonb_typeof = number 校验），不是字符串 "4"
+        assertTrue(parsed.getJSONObject("props").get("exercise_count") is Number)
+        assertEquals(4, parsed.getJSONObject("props").getInt("exercise_count"))
         assertFalse(body.contains("\"exercise_count\":\"4\""))
+        // 逐字锁死整条报文（字段顺序、数值不带引号、无多余键）。鸿蒙侧同一用例断言的是
+        // 只差 `platform` 一个值的那一条——两端形状不一致时这里会红。
+        assertEquals(
+            "{\"event_name\":\"workout_completed\",\"occurred_at\":\"2025-12-05T09:52:33.123Z\"," +
+                "\"install_id\":\"install_abc123\",\"platform\":\"android\",\"app_version\":\"1.0.0\"," +
+                "\"props\":{\"exercise_count\":4}}",
+            body,
+        )
     }
 
     @Test
@@ -213,12 +225,24 @@ class TelemetryServiceTest {
             "android",
             "1.0.0",
         )
-        assertFalse(body.contains("\"props\""))
-        assertFalse(body.contains("[]"))
-        assertTrue(body.contains("\"event_name\":\"home_empty_state_shown\""))
-        assertTrue(body.contains("\"install_id\":\"install_abc123\""))
-        assertTrue(body.contains("\"platform\":\"android\""))
-        assertTrue(body.contains("\"app_version\":\"1.0.0\""))
+        val parsed = JSONObject(body)
+        // 键**不存在**（has=false），不是「空对象 / 空数组」：服务端按 jsonb_typeof 判，
+        // `[]` 是 array、`{}` 会走键校验，只有「没有这个字段」是安全形状。
+        assertFalse(parsed.has("props"))
+        assertEquals("home_empty_state_shown", parsed.getString("event_name"))
+        assertEquals("install_abc123", parsed.getString("install_id"))
+        assertEquals("android", parsed.getString("platform"))
+        assertEquals("1.0.0", parsed.getString("app_version"))
+    }
+
+    @Test
+    fun `另外两个无 props 的事件同样不出现 props 键`() {
+        listOf("review_viewed", "home_empty_state_shown").forEach { event ->
+            val parsed = JSONObject(
+                TelemetryService.buildPayload(event, emptyMap(), OCCURRED_AT, "install_abc123", "android", "1.0.0"),
+            )
+            assertFalse("$event 报文不得含 props 键", parsed.has("props"))
+        }
     }
 
     @Test
@@ -231,7 +255,9 @@ class TelemetryServiceTest {
             "android",
             "1.0.0",
         )
-        assertTrue(body.contains("\"props\":{\"source\":\"preset\"}"))
+        val parsed = JSONObject(body)
+        assertTrue(parsed.has("props"))
+        assertEquals("preset", parsed.getJSONObject("props").getString("source"))
         // 转义正确性：值里带引号时不得破出字符串
         val escaped = TelemetryService.buildPayload(
             "review_viewed",

@@ -27,6 +27,28 @@ import TelemetryService, {
   telemetryProp
 } from '../../../main/ets/common/telemetry/TelemetryService'
 
+/**
+ * 上报体的解析视图（单测专用）。
+ *
+ * `props?: ...` 是**可选字段**：字段不存在时值为 `undefined`，与「值是空对象 `{}`」是两件事。
+ * 这样断言的是「键不存在」，不是「对象为空」——后者会把服务端会拒的 `{}` 也当成合规。
+ */
+interface ParsedPayloadProps {
+  examle?: string
+  exercise_count?: number
+  source?: string
+  entry?: string
+}
+
+interface ParsedPayload {
+  event_name?: string
+  occurred_at?: string
+  install_id?: string
+  platform?: string
+  app_version?: string
+  props?: ParsedPayloadProps
+}
+
 class RecordingSink implements TelemetrySink {
   sent: TelemetryProp[][] = []
   names: string[] = []
@@ -152,21 +174,37 @@ export default function telemetryServiceTest(): void {
     it('无 props 的事件：整条省略 props，不得发 []', 0, () => {
       const body: string = TelemetryService.buildPayload(
         'home_empty_state_shown', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
-      expect(body.indexOf('"props"')).assertEqual(-1)
+      const parsed: ParsedPayload = JSON.parse(body) as ParsedPayload
+      // 键**不存在**（undefined），不是「空对象 / 空数组」：服务端按 jsonb_typeof 判，
+      // `[]` 是 array、`{}` 会走键校验，只有「没有这个字段」是安全形状。
+      expect(parsed.props === undefined).assertTrue()
       expect(body.indexOf('[]')).assertEqual(-1)
-      expect(body.indexOf('"event_name":"home_empty_state_shown"') >= 0).assertTrue()
+      expect(parsed.event_name).assertEqual('home_empty_state_shown')
       // 身份字段必须齐（服务端对 install_id / platform / app_version 都有格式校验）
-      expect(body.indexOf('"install_id":"' + INSTALL_ID + '"') >= 0).assertTrue()
-      expect(body.indexOf('"platform":"harmony"') >= 0).assertTrue()
-      expect(body.indexOf('"app_version":"1.0.0"') >= 0).assertTrue()
+      expect(parsed.install_id).assertEqual(INSTALL_ID)
+      expect(parsed.platform).assertEqual('harmony')
+      expect(parsed.app_version).assertEqual('1.0.0')
+    })
+
+    it('另外两个无 props 的事件同样不出现 props 键', 0, () => {
+      const reviewBody: string = TelemetryService.buildPayload(
+        'review_viewed', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
+      const homeBody: string = TelemetryService.buildPayload(
+        'home_empty_state_shown', [], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
+      const review: ParsedPayload = JSON.parse(reviewBody) as ParsedPayload
+      const home: ParsedPayload = JSON.parse(homeBody) as ParsedPayload
+      expect(review.props === undefined).assertTrue()
+      expect(home.props === undefined).assertTrue()
     })
 
     it('有 props 的事件：props 是对象而不是数组', 0, () => {
       const body: string = TelemetryService.buildPayload(
         'plan_enabled', [telemetryProp('source', 'preset')], OCCURRED_AT, INSTALL_ID, PLATFORM, APP_VERSION)
-      expect(body.indexOf('"props":{"source":"preset"}') >= 0).assertTrue()
-      // 报文本身必须是合法 JSON（双引号/花括号配平），否则 PostgREST 直接 400。
-      expect(JSON.parse(body) !== undefined).assertTrue()
+      const parsed: ParsedPayload = JSON.parse(body) as ParsedPayload
+      expect(parsed.props !== undefined).assertTrue()
+      expect(parsed.props!.source).assertEqual('preset')
+      // 反证：不能是数组（服务端 jsonb_typeof 判 array → 整行拒）
+      expect(body.indexOf('"props":[')).assertEqual(-1)
     })
 
     it('occurred_at 是 ISO UTC 且到毫秒（与安卓同形）', 0, () => {
@@ -189,9 +227,18 @@ export default function telemetryServiceTest(): void {
       const body: string = TelemetryService.buildPayload(
         'workout_completed', [telemetryNumberProp('exercise_count', 4)], 1764928353123,
         'install_abc123', 'harmony', '1.0.0')
-      expect(body.indexOf('"props":{"exercise_count":4}') >= 0).assertTrue()
-      // 反证：绝不能是字符串 "4"
+      const parsed: ParsedPayload = JSON.parse(body) as ParsedPayload
+      expect(parsed.props !== undefined).assertTrue()
+      // 必须是 number（服务端按 jsonb_typeof = number 校验），不是字符串 "4"
+      expect(typeof parsed.props!.exercise_count).assertEqual('number')
+      expect(parsed.props!.exercise_count).assertEqual(4)
       expect(body.indexOf('"exercise_count":"4"')).assertEqual(-1)
+      // 逐字锁死整条报文（字段顺序、数值不带引号、无多余键）。安卓侧同一用例断言的是
+      // 只差 `platform` 一个值的那一条——两端形状不一致时这里会红。
+      expect(body).assertEqual('{"event_name":"workout_completed",' +
+        '"occurred_at":"2025-12-05T09:52:33.123Z",' +
+        '"install_id":"install_abc123","platform":"harmony","app_version":"1.0.0",' +
+        '"props":{"exercise_count":4}}')
     })
 
     it('数值键发成字符串 → 其他 props 问题，且不进 sink', 0, () => {
