@@ -219,6 +219,75 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 ## 运维
 
+### 埋点事件表（Wave 8 · 最小埋点）
+
+> 迁移文件：`supabase/migrations/20261205000000_telemetry_events.sql`
+> 只收 6 个白名单事件（`login_success` / `home_empty_state_shown` / `plan_enabled` /
+> `workout_started` / `workout_completed` / `review_viewed`）。命名与 props 键的三方同源见
+> `docs/process/dual-platform-parity.md`「埋点事件契约」。
+>
+> 安全模型：RLS 开启，**只建一条 insert 策略（`to authenticated`）**——客户端只能写、不能读；
+> 不开放匿名写入（匿名 401，不是设计缺陷）。读全量只走 service_role / Studio。
+> 隐私：props 禁 `userId`/`phone`/`email`/`nickname`/`height`/`weight`/`bodyFat`/`measurements`/
+> `planId`/`sessionId`/`weight_kg`/`reps`/`sets`/`duration`/设备标识（OAID/AAID/UDID/deviceId）/自由文本。
+> 非法载荷不进事件表，落 `telemetry_rejections` 并计数，可随时查拒绝原因分布。
+
+**开关默认关闭（硬门禁）**：`docs/legal/privacy-policy.md` 目前明文承诺「不采集埋点与使用行为统计」，
+条款草稿在写、用户未签认。因此迁移把 `telemetry_config.enabled` 建成 `false`，关闭时触发器直接丢行——
+客户端写入既不落库也不报错。**放开开关必须先拿到用户对隐私政策改动的签认**，不由发版节奏决定。
+
+```bash
+# ① 上传迁移（本机仓库根执行）
+scp server/supabase/migrations/20261205000000_telemetry_events.sql ubuntu@<服务器IP>:/opt/fittracker/migrate/
+
+# ② 服务器上执行（姿势同 Wave 4 ①：经容器内直连最稳；迁移幂等，可重复执行）
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres" \
+  < /opt/fittracker/migrate/20261205000000_telemetry_events.sql
+
+# ③ 自检口径（三条都应满足）
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select enabled from public.telemetry_config;\""
+#   → false（开关默认关闭）
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select polname, polcmd from pg_policy where polrelid = 'public.telemetry_events'::regclass;\""
+#   → 只有 1 行，polcmd = a（insert）；没有 s/u/d
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select public.telemetry_known_events();\""
+#   → 恰好 6 个事件名，不含 launch
+```
+
+权限实测（外网，姿势同内容库验证二）：匿名写应 401/403；登录态写应 201/204 但**关闭时事件表行数不变**；
+登录态 select 应返回 `[]` 或被拒（看不到别人的事件）。
+
+```bash
+# 匿名写：期望 401/403
+curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+  -H "apikey: <publishable-key>" -H "Content-Type: application/json" \
+  -d '{"event_name":"login_success","occurred_at":"2026-12-05T00:00:00Z","install_id":"probe-install-0001","platform":"harmony","app_version":"1.0.0","props":{"method":"phone"}}' \
+  "https://api.<域名>/rest/v1/telemetry_events"
+
+# 拒绝计数（service_role / Studio）：
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select reason, count(*) from public.telemetry_rejections group by 1 order by 2 desc;\""
+```
+
+**保留期 180 天（当前手动，不是自动）**：本迁移不注册 `pg_cron` 任务（自托管栈未确认可用）。
+建议在 `daily.sh` 备份后追加一行，或手工定期执行：
+
+```bash
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c 'select public.telemetry_purge();'"
+# 返回删除的事件行数；同一函数同时清理 telemetry_rejections（拒绝表同样只留 180 天）
+```
+
+> 若日后接入 `pg_cron`：`select cron.schedule('telemetry-purge', '30 4 * * *', $$select public.telemetry_purge();$$);`
+> —— 接入后把本节标题下的「当前手动」改成自动，并注明任务名与时间。
+
+**开关操作（签认后才做）**：
+
+```sql
+update public.telemetry_config set enabled = true, updated_at = now() where singleton;
+-- 关回去：update public.telemetry_config set enabled = false, updated_at = now() where singleton;
+```
+
+> 关闭时客户端写入返回成功但不落库（避免客户端把「服务端关着」当故障重试刷屏）；
+> 判断「是否真在上采」只看 `select count(*) from public.telemetry_events where received_at > now() - interval '1 day'`。
+
 ### 备份（每日 03:30，已装 cron）
 
 `/opt/fittracker/backup/daily.sh`：`docker exec supabase-db pg_dump -Fc` → 原子落盘 → 保留 14 天。

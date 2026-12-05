@@ -2,7 +2,7 @@
 // 双端对等校验：把「两端要同步」从口号变成可检查的约束。
 //
 // 为什么需要它：鸿蒙 19 个注册页、安卓 20 个 Screen 目录，跑同一套业务，但 apps/android/
-// 下此前零份 .md——「一端做了、另一端没做」类缺陷单看一端看不出来。本脚本校验五件事：
+// 下此前零份 .md——「一端做了、另一端没做」类缺陷单看一端看不出来。本脚本校验六件事：
 //   1. main_pages.json 的每个注册页，必须出现在 dual-platform-parity.md 的对等清单里
 //   2. 安卓 screens/ 下每个目录，必须在清单里有对应行，或在豁免表里
 //   3. 安卓 applicationId 必须等于鸿蒙 bundleName（上架身份统一）
@@ -10,6 +10,9 @@
 //   5. 头像色键配色：AvatarTint.ets 的 15 个字面色值 vs ProfileScreen.kt avatarTintOf 的 15 个
 //      Color（按 ARGB 语义逐键逐值比对）。覆盖 5 个具名键；默认翡翠键走 PrototypeTokens /
 //      FtColor 两条 token 路径，本轮不覆盖——别把这条门禁读成「头像配色全量守恒」
+//   6. 埋点事件契约三方一致：服务端白名单（迁移 SQL）↔ 鸿蒙 TelemetryEventCatalog.ets ↔
+//      安卓 TelemetryEventCatalog.kt 的事件名集合、props 键集合、枚举取值集合。
+//      事件最典型的失败不是崩溃，是「安卓端少发一个事件，三个月后才发现漏斗少一段」。
 //
 // 规则说明见 docs/process/dual-platform-parity.md。
 // 运行：node tools/check-parity.mjs（cwd 任意，路径由本文件位置推导）
@@ -34,6 +37,18 @@ const HARMONY_AVATAR_TINT = resolve(
 const ANDROID_PROFILE_SCREEN = resolve(
   repoRoot,
   'apps/android/app/src/main/java/com/fittracker/app/ui/screens/profile/ProfileScreen.kt'
+)
+const TELEMETRY_SQL = resolve(
+  repoRoot,
+  'server/supabase/migrations/20261205000000_telemetry_events.sql'
+)
+const HARMONY_TELEMETRY = resolve(
+  appRoot,
+  'entry/src/main/ets/common/services/TelemetryEventCatalog.ets'
+)
+const ANDROID_TELEMETRY = resolve(
+  repoRoot,
+  'apps/android/app/src/main/java/com/fittracker/app/data/telemetry/TelemetryEventCatalog.kt'
 )
 
 function fail(message) {
@@ -196,6 +211,209 @@ export function checkAvatarTintParity(harmony, android) {
         findings.push(
           `头像色值漂移：键「${key}」的 ${field} 鸿蒙 ${harmonyValue} ≠ 安卓 ${androidValue}`
         )
+      }
+    }
+  }
+
+  return findings
+}
+
+// ── 埋点事件契约（第 6 项） ─────────────────────────────────────────────────
+//
+// 三方同源：服务端白名单（迁移 SQL 的 telemetry_known_events / _props_allowlist /
+// _prop_values 三个函数）、鸿蒙目录、安卓目录。任一端多、少、拼错都判红。
+// 为什么连服务端一起比：只比两端时，两端同时删掉同一个事件仍是绿的——那就白设了。
+//
+// 解析全部按「一行一个事件」的固定写法做；写法被重排导致解析欠量时，
+// 比对会以「某侧解析出 0 个事件」或键集合不等的形式判红，不会静默通过。
+
+/** 把 SQL 里 `array['a', 'b']` / `array[]::text[]` 的引号字面量取出。 */
+function parseSqlTextArray(body) {
+  const values = []
+  for (const match of String(body).matchAll(/'([^']*)'/g)) values.push(match[1])
+  return values
+}
+
+/**
+ * 解析鸿蒙 `TelemetryEventCatalog.ets`。
+ * 认的写法是「一行一个事件」：`{ name: 'x', props: [{ key: 'k', values: ['a', 'b'] }] }`，
+ * 无 props 写 `props: []`。逐行解析（不是跨行匹配）——跨行非贪心正则会在内层 `]` 处截断，
+ * 把 props 键漏掉；漏掉后本条门禁会以「鸿蒙缺键」判红，不会静默通过。
+ *
+ * @param {string} text
+ * @returns {Map<string, Map<string, string[]>>} 事件名 → (props 键 → 允许值)
+ */
+export function parseHarmonyTelemetry(text) {
+  const events = new Map()
+  for (const line of text.split(/\r?\n/)) {
+    const nameMatch = line.match(/\{\s*name:\s*'([a-z_]+)'/)
+    if (nameMatch === null) continue
+    const props = new Map()
+    for (const prop of line.matchAll(/key:\s*'([A-Za-z_]+)',\s*values:\s*\[([^\]]*)\]/g)) {
+      props.set(prop[1], parseQuoted(prop[2], /'([^']*)'/g))
+    }
+    events.set(nameMatch[1], props)
+  }
+  return events
+}
+
+/**
+ * 解析安卓 `TelemetryEventCatalog.kt`。
+ * 认的写法：`TelemetryEventSpec("x", listOf(TelemetryPropSpec("k", listOf("a", "b"))))`，无 props 写 `emptyList()`。
+ *
+ * @param {string} text
+ * @returns {Map<string, Map<string, string[]>>}
+ */
+export function parseAndroidTelemetry(text) {
+  const events = new Map()
+  const eventPattern = /TelemetryEventSpec\("([a-z_]+)",\s*([\s\S]*?)\)\s*,?\s*$/gm
+  for (const match of text.matchAll(eventPattern)) {
+    const props = new Map()
+    for (const prop of match[2].matchAll(/TelemetryPropSpec\("([A-Za-z_]+)",\s*(?:listOf\(([^)]*)\)|emptyList\(\))\)/g)) {
+      props.set(prop[1], parseQuoted(prop[2] ?? '', /"([^"]*)"/g))
+    }
+    events.set(match[1], props)
+  }
+  return events
+}
+
+/** 按给定正则抽取所有引号内容。 */
+function parseQuoted(body, pattern) {
+  const values = []
+  for (const match of String(body).matchAll(pattern)) values.push(match[1])
+  return values
+}
+
+/** 取 SQL 里某个函数定义体（从 `function <name>` 到下一个 `$$;`）。 */
+function sqlFunctionBody(text, name) {
+  const start = text.indexOf(`function public.${name}(`)
+  if (start < 0) return null
+  const end = text.indexOf('$$;', start)
+  return end < 0 ? null : text.slice(start, end)
+}
+
+/**
+ * 解析服务端白名单迁移。
+ *
+ * @param {string} text
+ * @returns {Map<string, Map<string, string[]>>|null}
+ */
+export function parseServerTelemetry(text) {
+  const known = sqlFunctionBody(text, 'telemetry_known_events')
+  const allow = sqlFunctionBody(text, 'telemetry_event_props_allowlist')
+  const values = sqlFunctionBody(text, 'telemetry_event_prop_values')
+  if (known === null || allow === null) return null
+
+  const names = parseSqlTextArray(known)
+  const allowed = new Map()
+  for (const match of allow.matchAll(/\(\s*'([a-z_]+)',\s*array\[([^\]]*)\]/g)) {
+    allowed.set(match[1], new Set(parseSqlTextArray(match[2])))
+  }
+  const enumValues = new Map()
+  if (values !== null) {
+    for (const match of values.matchAll(/\(\s*'([a-z_]+)',\s*'([A-Za-z_]+)',\s*array\[([^\]]*)\]\s*\)/g)) {
+      enumValues.set(`${match[1]}/${match[2]}`, parseSqlTextArray(match[3]))
+    }
+  }
+
+  const events = new Map()
+  for (const name of names) {
+    const keys = allowed.get(name)
+    if (keys === undefined) continue
+    const props = new Map()
+    for (const key of keys) props.set(key, enumValues.get(`${name}/${key}`) ?? [])
+    events.set(name, props)
+  }
+  return events
+}
+
+/** 把 Map 的键集合排序后化成数组，便于逐一比对。 */
+function sortedKeys(map) {
+  return [...map.keys()].sort()
+}
+
+/**
+ * 埋点事件契约三方比对（第 6 项校验）。
+ *
+ * 顺序即承诺：
+ *   1. 先断言服务端白名单解析成功且非空——解析失效会让这条门禁退化成永远通过的 no-op；
+ *   2. 再比事件名集合（三方向，多/少都点名）；
+ *   3. 再比每个事件的 props 键集合（三方向）；
+ *   4. 最后比枚举取值集合（鸿蒙 ↔ 安卓；服务端有枚举时也参与）。
+ *
+ * @param {Map<string, Map<string, string[]>>|null} server
+ * @param {Map<string, Map<string, string[]>>} harmony
+ * @param {Map<string, Map<string, string[]>>} android
+ * @returns {string[]} findings
+ */
+export function checkTelemetryParity(server, harmony, android) {
+  const findings = []
+  if (server === null || server.size === 0) {
+    return ['服务端白名单解析出 0 个事件（20261205000000_telemetry_events.sql 的结构变了？先修解析再谈一致）']
+  }
+  if (harmony.size === 0) findings.push('鸿蒙 TelemetryEventCatalog.ets 解析出 0 个事件（写法变了？）')
+  if (android.size === 0) findings.push('安卓 TelemetryEventCatalog.kt 解析出 0 个事件（写法变了？）')
+
+  const sides = [
+    ['服务端 SQL', server],
+    ['鸿蒙目录', harmony],
+    ['安卓目录', android]
+  ]
+
+  // 事件名：以服务端为准点名缺失，再两两对称比（单方向遍历会漏「某端多一个」）
+  for (const [label, map] of sides.slice(1)) {
+    for (const name of sortedKeys(server)) {
+      if (!map.has(name)) findings.push(`埋点事件「${name}」在服务端有、${label}缺`)
+    }
+  }
+  for (const name of sortedKeys(harmony)) {
+    if (!server.has(name)) findings.push(`埋点事件「${name}」只在鸿蒙目录有，服务端白名单不收`)
+    if (!android.has(name)) findings.push(`埋点事件「${name}」只在鸿蒙目录有，安卓目录缺`)
+  }
+  for (const name of sortedKeys(android)) {
+    if (!server.has(name)) findings.push(`埋点事件「${name}」只在安卓目录有，服务端白名单不收`)
+    if (!harmony.has(name)) findings.push(`埋点事件「${name}」只在安卓目录有，鸿蒙目录缺`)
+  }
+
+  // props 键与取值：只比三方都认识的事件
+  for (const name of sortedKeys(harmony)) {
+    if (!android.has(name) || !server.has(name)) continue
+    const h = harmony.get(name)
+    const a = android.get(name)
+    const s = server.get(name)
+
+    for (const key of sortedKeys(h)) {
+      if (!a.has(key)) findings.push(`埋点「${name}」的 props 键「${key}」只在鸿蒙侧，安卓缺`)
+      if (!s.has(key)) findings.push(`埋点「${name}」的 props 键「${key}」只在鸿蒙侧，服务端白名单不收`)
+    }
+    for (const key of sortedKeys(a)) {
+      if (!h.has(key)) findings.push(`埋点「${name}」的 props 键「${key}」只在安卓侧，鸿蒙缺`)
+      if (!s.has(key)) findings.push(`埋点「${name}」的 props 键「${key}」只在安卓侧，服务端白名单不收`)
+    }
+    for (const key of sortedKeys(s)) {
+      if (s.get(key).length === 0) continue // 数值型键（如 exercise_count）无枚举，不比取值
+      if (!h.has(key)) findings.push(`埋点「${name}」的 props 键「${key}」只在服务端白名单，双端都缺`)
+    }
+
+    for (const key of sortedKeys(h)) {
+      if (!a.has(key)) continue
+      const hv = h.get(key)
+      const av = a.get(key)
+      if (hv.length === 0 && av.length === 0) continue
+      const missingInAndroid = hv.filter((value) => !av.includes(value))
+      const missingInHarmony = av.filter((value) => !hv.includes(value))
+      if (missingInAndroid.length > 0) {
+        findings.push(`埋点「${name}.${key}」取值只在鸿蒙侧：${missingInAndroid.join(', ')}`)
+      }
+      if (missingInHarmony.length > 0) {
+        findings.push(`埋点「${name}.${key}」取值只在安卓侧：${missingInHarmony.join(', ')}`)
+      }
+      const sv = s.get(key) ?? []
+      if (sv.length > 0) {
+        const notInServer = hv.filter((value) => !sv.includes(value))
+        if (notInServer.length > 0) {
+          findings.push(`埋点「${name}.${key}」取值不在服务端白名单：${notInServer.join(', ')}`)
+        }
       }
     }
   }
@@ -387,6 +605,19 @@ function main() {
     )
   )
 
+  // 6. 埋点事件契约：服务端白名单 ↔ 鸿蒙目录 ↔ 安卓目录，事件名 / props 键 / 枚举值三方一致
+  const telemetrySql = readOrNull(TELEMETRY_SQL)
+  if (telemetrySql === null) fail(`埋点白名单迁移不存在：${TELEMETRY_SQL}`)
+  const harmonyTelemetryText = readOrNull(HARMONY_TELEMETRY)
+  if (harmonyTelemetryText === null) fail(`鸿蒙埋点事件目录不存在：${HARMONY_TELEMETRY}`)
+  const androidTelemetryText = readOrNull(ANDROID_TELEMETRY)
+  if (androidTelemetryText === null) fail(`安卓埋点事件目录不存在：${ANDROID_TELEMETRY}`)
+
+  const harmonyTelemetry = parseHarmonyTelemetry(harmonyTelemetryText)
+  const androidTelemetry = parseAndroidTelemetry(androidTelemetryText)
+  const serverTelemetry = parseServerTelemetry(telemetrySql)
+  findings.push(...checkTelemetryParity(serverTelemetry, harmonyTelemetry, androidTelemetry))
+
   if (findings.length > 0) {
     console.error(`[dual-platform] ${findings.length} 处不一致：`)
     for (const finding of findings) console.error(`  - ${finding}`)
@@ -396,7 +627,8 @@ function main() {
   console.log(
     `[dual-platform] ${parsed.parity.length} 条对等关系、${parsed.exemptions.length} 条豁免、` +
       `${screenDirs.length} 个安卓屏目录、身份 ${profile.src.length}/${screenDirs.length} 双向覆盖一致、` +
-      `头像色 5 具名键 ${EXPECTED_TINT_VALUES} 字面值一致（默认翡翠键走 token，本轮不覆盖）`
+      `头像色 5 具名键 ${EXPECTED_TINT_VALUES} 字面值一致（默认翡翠键走 token，本轮不覆盖）、` +
+      `埋点事件 ${serverTelemetry.size} 个 · props 键 ${[...serverTelemetry.values()].reduce((n, p) => n + p.size, 0)} 个三方一致`
   )
 }
 

@@ -13,7 +13,11 @@ import {
   parseParityDoc,
   parseApplicationId,
   parseBundleName,
-  checkParity
+  checkParity,
+  parseHarmonyTelemetry,
+  parseAndroidTelemetry,
+  parseServerTelemetry,
+  checkTelemetryParity
 } from './check-parity.mjs'
 
 /** 造一份最小对等文档：parity 4 列、豁免 5 列。 */
@@ -167,4 +171,125 @@ test('checkParity：豁免缺理由或复核方式 → 红', function () {
   assert.equal(findings.length, 2)
   assert.match(findings[0], /缺理由/)
   assert.match(findings[1], /缺复核方式/)
+})
+
+// ── 埋点事件契约（第 6 项） ─────────────────────────────────────────────────
+// 红用例的来源：埋点最典型的失败不是崩溃，是「一端少发一个事件，三个月后才发现漏斗少一段」。
+
+/** 鸿蒙目录 fixture：与 TelemetryEventCatalog.ets 同写法（一行一个事件）。 */
+const HARMONY_TELEMETRY = [
+  'export const TELEMETRY_EVENT_SPECS: TelemetryEventSpec[] = [',
+  "  { name: 'login_success', props: [{ key: 'method', values: ['phone', 'email', 'wechat', 'qq', 'huawei'] }] },",
+  "  { name: 'home_empty_state_shown', props: [] },",
+  "  { name: 'plan_enabled', props: [{ key: 'source', values: ['preset', 'goal', 'first_workout'] }] },",
+  "  { name: 'workout_completed', props: [{ key: 'exercise_count', values: [] }] },",
+  ']'
+].join('\n')
+
+/** 安卓目录 fixture：与 TelemetryEventCatalog.kt 同写法。 */
+const ANDROID_TELEMETRY = [
+  'object TelemetryEventCatalog {',
+  '    val EVENT_SPECS: List<TelemetryEventSpec> = listOf(',
+  '        TelemetryEventSpec("login_success", listOf(TelemetryPropSpec("method", listOf("phone", "email", "wechat", "qq", "huawei")))),',
+  '        TelemetryEventSpec("home_empty_state_shown", emptyList()),',
+  '        TelemetryEventSpec("plan_enabled", listOf(TelemetryPropSpec("source", listOf("preset", "goal", "first_workout")))),',
+  '        TelemetryEventSpec("workout_completed", listOf(TelemetryPropSpec("exercise_count", emptyList()))),',
+  '    )',
+  '}'
+].join('\n')
+
+/** 服务端白名单 fixture：与迁移里的三个函数同写法。 */
+const SERVER_TELEMETRY = [
+  'create or replace function public.telemetry_known_events()',
+  'returns text[] language sql as $$',
+  "  select array['login_success', 'home_empty_state_shown', 'plan_enabled', 'workout_completed'];",
+  '$$;',
+  'create or replace function public.telemetry_event_props_allowlist(p_event_name text)',
+  'returns text[] language sql as $$',
+  '  select a.keys from (values',
+  "    ('login_success',           array['method']),",
+  '    (\'home_empty_state_shown\',  array[]::text[]),',
+  "    ('plan_enabled',            array['source']),",
+  "    ('workout_completed',       array['exercise_count'])",
+  '  ) as a(event_name, keys) where a.event_name = p_event_name;',
+  '$$;',
+  'create or replace function public.telemetry_event_prop_values(p_event_name text, p_key text)',
+  'returns text[] language sql as $$',
+  '  select v.values from (values',
+  "    ('login_success',    'method', array['phone', 'email', 'wechat', 'qq', 'huawei']),",
+  "    ('plan_enabled',     'source', array['preset', 'goal', 'first_workout'])",
+  '  ) as v(event_name, key, values) where v.event_name = p_event_name and v.key = p_key;',
+  '$$;'
+].join('\n')
+
+function threeWay(serverText = SERVER_TELEMETRY, harmonyText = HARMONY_TELEMETRY, androidText = ANDROID_TELEMETRY) {
+  return checkTelemetryParity(
+    parseServerTelemetry(serverText),
+    parseHarmonyTelemetry(harmonyText),
+    parseAndroidTelemetry(androidText)
+  )
+}
+
+test('parseHarmonyTelemetry / parseAndroidTelemetry：真实写法解析出事件名、props 键与取值', function () {
+  const harmony = parseHarmonyTelemetry(HARMONY_TELEMETRY)
+  const android = parseAndroidTelemetry(ANDROID_TELEMETRY)
+
+  assert.deepEqual([...harmony.keys()], ['login_success', 'home_empty_state_shown', 'plan_enabled', 'workout_completed'])
+  assert.deepEqual([...android.keys()], [...harmony.keys()])
+  assert.deepEqual(harmony.get('login_success').get('method'), ['phone', 'email', 'wechat', 'qq', 'huawei'])
+  assert.deepEqual([...harmony.get('home_empty_state_shown').keys()], [], '无 props 事件必须解析成空键集')
+  assert.deepEqual(android.get('workout_completed').get('exercise_count'), [], '数值型键无枚举')
+})
+
+test('parseServerTelemetry：从迁移的三个函数读出事件、键与枚举值', function () {
+  const server = parseServerTelemetry(SERVER_TELEMETRY)
+
+  assert.notEqual(server, null)
+  assert.deepEqual([...server.keys()], ['login_success', 'home_empty_state_shown', 'plan_enabled', 'workout_completed'])
+  assert.deepEqual([...server.get('login_success').keys()], ['method'])
+  assert.deepEqual(server.get('plan_enabled').get('source'), ['preset', 'goal', 'first_workout'])
+  assert.deepEqual([...server.get('home_empty_state_shown').keys()], [])
+})
+
+test('checkTelemetryParity：三方一致 → 绿', function () {
+  const findings = threeWay()
+  assert.deepEqual(findings, [], `应无 finding，实际：${findings.join(' / ')}`)
+})
+
+test('checkTelemetryParity：安卓端少一个事件 → 红（点出事件名）', function () {
+  const android = ANDROID_TELEMETRY.replace(/.*TelemetryEventSpec\("plan_enabled".*\n/, '')
+  const findings = threeWay(SERVER_TELEMETRY, HARMONY_TELEMETRY, android)
+
+  assert.ok(findings.some((f) => /「plan_enabled」.*安卓目录缺/.test(f)), findings.join(' / '))
+})
+
+test('checkTelemetryParity：鸿蒙端事件名拼错 → 红（多一个 + 少一个都要点名）', function () {
+  const harmony = HARMONY_TELEMETRY.replace("name: 'plan_enabled'", "name: 'plan_enabeld'")
+  const findings = threeWay(SERVER_TELEMETRY, harmony, ANDROID_TELEMETRY)
+
+  assert.ok(findings.some((f) => /「plan_enabeld」.*服务端白名单不收/.test(f)), findings.join(' / '))
+  assert.ok(findings.some((f) => /「plan_enabled」.*鸿蒙目录缺/.test(f)), findings.join(' / '))
+})
+
+test('checkTelemetryParity：某端多一个 props 键 → 红', function () {
+  const android = ANDROID_TELEMETRY.replace(
+    'TelemetryPropSpec("method", listOf("phone", "email", "wechat", "qq", "huawei"))',
+    'TelemetryPropSpec("method", listOf("phone", "email", "wechat", "qq", "huawei")), TelemetryPropSpec("planId", listOf("p1"))'
+  )
+  const findings = threeWay(SERVER_TELEMETRY, HARMONY_TELEMETRY, android)
+
+  assert.ok(findings.some((f) => /props 键「planId」只在安卓侧/.test(f)), findings.join(' / '))
+})
+
+test('checkTelemetryParity：枚举取值漂移 → 红', function () {
+  const android = ANDROID_TELEMETRY.replace('"qq", "huawei"', '"qq"')
+  const findings = threeWay(SERVER_TELEMETRY, HARMONY_TELEMETRY, android)
+
+  assert.ok(findings.some((f) => /login_success\.method」取值只在鸿蒙侧：huawei/.test(f)), findings.join(' / '))
+})
+
+test('checkTelemetryParity：服务端白名单解析不出事件 → 红（不允许退化成 no-op）', function () {
+  const findings = threeWay('create or replace function public.telemetry_known_events() returns text[] as $$ select array[]; $$;')
+  assert.equal(findings.length, 1)
+  assert.match(findings[0], /服务端白名单解析出 0 个事件/)
 })

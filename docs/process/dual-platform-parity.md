@@ -77,6 +77,24 @@
 
 云端凭据链路（2026-10-28 复验）：安卓 `local.properties` → Gradle `buildConfigField` → `BuildConfig.SUPABASE_URL` / `BuildConfig.SUPABASE_PUBLISHABLE_KEY`；鸿蒙 `AppScope\resources\rawfile\supabase.json` → `SupabaseConfig`。两端读同一个自托管 Supabase 项目，缺配置即各自降级为沙盒（见 `docs\process\auth-verification.md`）。
 
+## 埋点事件契约（三方同源）
+
+埋点事件名、props 键与枚举值由**一处契约、三处载体**持有，`check-parity.mjs` 第 6 项校验三方逐事件、逐键、逐值一致：
+
+| 载体 | 路径 | 作用 |
+|---|---|---|
+| 服务端白名单 | `server\supabase\migrations\20261205000000_telemetry_events.sql` | 落库前的唯一闸口：非法事件名 / 未知键 / 越界值一律丢弃并计入 `telemetry_rejections` |
+| 鸿蒙目录 | `apps\harmony\entry\src\main\ets\common\services\TelemetryEventCatalog.ets` | 客户端可上报的事件与键 |
+| 安卓目录 | `apps\android\app\src\main\java\com\fittracker\app\data\telemetry\TelemetryEventCatalog.kt` | 同上 |
+
+当前 6 个事件（已删 `launch`，不要加回去）：`login_success` / `home_empty_state_shown` / `plan_enabled` / `workout_started` / `workout_completed` / `review_viewed`。
+
+为什么连服务端一起比：只比双端时，两端同时少发同一个事件仍是绿的——漏斗缺一段三个月都发现不了。任一端多、少、拼错、键名不一致、枚举值漂移都判红。
+
+隐私红线（写进迁移注释与该表）：props 禁 `userId` / `phone` / `email` / `nickname` / `height` / `weight` / `bodyFat` / `measurements` / `planId` / `sessionId` / `weight_kg` / `reps` / `sets` / `duration` / 任何系统设备标识（OAID/AAID/UDID/deviceId）/ 任何自由文本。`planId`、`sessionId` 同样禁——它们能把事件与具体用户的训练内容关联。
+
+开关当前**默认关闭**（隐私政策未终审）；服务端 `telemetry_config.enabled = false` 时客户端写入不落库也不报错。放开开关属产品决策，不由客户端代码决定。
+
 ## 改动时的同步要求
 
 1. **用户可见行为改动，双端都要落。** 只做一端的，提交信息必须写「仅 \<端\>」并说明原因（例：「仅鸿蒙：安卓侧待 Compose 版本升级后跟进」）。
@@ -91,5 +109,6 @@
 ## 本文的验证边界
 
 - 对等清单由 `check-parity.mjs` 校验**文件级存在性**：页面文件存在、Screen 目录存在、身份字段一致
+- 埋点契约由同一脚本校验**集合级一致性**：事件名、props 键、枚举值三方相等；不校验上报时机与触发条件是否正确
 - **行为等价无法静态验证**——同一功能两端交互是否一致，必须设备侧人工核对
 - 待裁决 3 项已于 2026-10-27 全部裁决（见上表），本文件的对照表为**已确认契约**，不再是待定快照

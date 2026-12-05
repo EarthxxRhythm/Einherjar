@@ -19,6 +19,7 @@
 - `WorkoutSessionService.ets`：旧训练会话存储、统计和个人纪录 API。
 - `WorkoutDraftService.ets`：训练草稿的保存、读取和清理。
 - `ExerciseService.ets`：稳定的动作目录读取 API。
+- `TelemetryEventCatalog.ets`：埋点事件名与 props 键的唯一清单（纯常量，无网络、无持久化）。上报层另放，**不得在别处再声明一份事件名**：事件名以本文件 + 安卓 `TelemetryEventCatalog.kt` + 服务端白名单三处同源，由 `tools/check-parity.mjs` 第 6 项门禁校验。
 
 ## 约定
 
