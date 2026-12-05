@@ -12,6 +12,8 @@
  */
 import { describe, it, expect, beforeEach } from '@ohos/hypium'
 import TelemetryService, {
+  TELEMETRY_DELIVERY_NOT_WIRED,
+  TELEMETRY_DELIVERY_WIRED,
   TELEMETRY_DROP_ENUM_RANGE,
   TELEMETRY_DROP_HTTP_4XX,
   TELEMETRY_DROP_HTTP_ERROR,
@@ -91,6 +93,44 @@ export default function telemetryServiceTest(): void {
       expect(TelemetryService.dropCountOf(TELEMETRY_DROP_ENUM_RANGE)).assertEqual(2)
       expect(TelemetryService.dropSummary())
         .assertEqual(TELEMETRY_DROP_UNKNOWN_EVENT + '=1 ' + TELEMETRY_DROP_ENUM_RANGE + '=2')
+    })
+  })
+
+  /**
+   * 未接线守卫。
+   *
+   * 本轮**不实现 HttpTelemetrySink**（依赖迁移上线 + token + 重试队列，单独成任务），所以
+   * `sink` 恒为 undefined。此时 `report()` 在第一行早返回，「零上报」**永远为真**——它不能
+   * 证明「真的没发」，只能证明本地早返回。依赖投递的断言必须先过 `requireWiredSink()`。
+   */
+  describe('TelemetryService — 未接线守卫（不许把零上报当投递证据）', () => {
+
+    it('未接线时 requireWiredSink 抛错，而不是静默通过', 0, () => {
+      TelemetryService.useSink(undefined)
+      expect(TelemetryService.deliveryState()).assertEqual(TELEMETRY_DELIVERY_NOT_WIRED)
+
+      let threw: boolean = false
+      try {
+        TelemetryService.requireWiredSink()
+      } catch (error) {
+        threw = true
+      }
+      expect(threw).assertTrue()
+    })
+
+    it('注入假通道后守卫通过，且事件真的到达通道（只证明服务侧链路）', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+      TelemetryService.useSink(sink)
+      expect(TelemetryService.deliveryState()).assertEqual(TELEMETRY_DELIVERY_WIRED)
+      TelemetryService.requireWiredSink()
+
+      TelemetryService.report('workout_started', [telemetryProp('entry', 'home')])
+      expect(sink.names.length).assertEqual(1)
+
+      // 反证：假通道只证明「服务层把事件交给了 sink」，不证明任何网络投递。
+      TelemetryService.useSink(undefined)
+      TelemetryService.report('workout_started', [telemetryProp('entry', 'home')])
+      expect(sink.names.length).assertEqual(1)
     })
   })
 

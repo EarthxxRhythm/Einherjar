@@ -33,7 +33,9 @@ import {
   createEmptyWorkoutDraftSnapshot,
   WorkoutDraftSnapshot
 } from '../../../main/ets/common/services/WorkoutDraftService'
-import TelemetryService from '../../../main/ets/common/telemetry/TelemetryService'
+import TelemetryService, {
+  TELEMETRY_DELIVERY_NOT_WIRED
+} from '../../../main/ets/common/telemetry/TelemetryService'
 
 function getTestContext(): Context {
   return abilityDelegatorRegistry.getAbilityDelegator().getAppContext()
@@ -215,9 +217,12 @@ export default function firstWorkoutPlanServiceTest() {
 
   describe('TelemetryService — 默认关闭', () => {
 
-    it('未注入通道时不上报', 0, () => {
+    it('未接线时 report 是空操作（只证明本地早返回，不证明投递）', 0, () => {
+      // 边界写死：这里**只能**断言「关闭态下没有异常、没有写入」，不能写成「验证了不上报」。
+      // 本轮不实现 HttpTelemetrySink（sink 恒未接线），任何依赖投递的断言必须先过
+      // TelemetryService.requireWiredSink()，否则就是真空通过（见 TelemetryService.test.ets）。
       expect(TelemetryService.isEnabled()).assertFalse()
-      // 关闭状态下调用是安全的空操作（不得抛异常，也不得触发任何写入）。
+      expect(TelemetryService.deliveryState()).assertEqual(TELEMETRY_DELIVERY_NOT_WIRED)
       TelemetryService.report('home_empty_state_shown', [])
       expect(TelemetryService.isEnabled()).assertFalse()
     })

@@ -94,6 +94,44 @@ class TelemetryServiceTest {
     }
 
     /**
+     * 未接线守卫。
+     *
+     * 本轮**不实现 HttpTelemetrySink**（依赖迁移上线 + token + 重试队列，单独成任务），所以
+     * [TelemetryService] 的 sink 恒为 null。此时 [TelemetryService.report] 在第一行早返回，
+     * 「零上报」**永远为真**——它不能证明「真的没发」，只能证明本地早返回。依赖投递的断言必须先过
+     * [TelemetryService.requireWiredSink]。
+     */
+    @Test
+    fun `未接线时 requireWiredSink 抛错而不是静默通过`() {
+        TelemetryService.useSink(null)
+        assertEquals(TelemetryService.DELIVERY_NOT_WIRED, TelemetryService.deliveryState())
+
+        var threw = false
+        try {
+            TelemetryService.requireWiredSink()
+        } catch (expected: IllegalStateException) {
+            threw = true
+        }
+        assertTrue(threw)
+    }
+
+    @Test
+    fun `注入假通道后守卫通过且事件真的到达通道`() {
+        val sink = RecordingSink()
+        TelemetryService.useSink(sink)
+        assertEquals(TelemetryService.DELIVERY_WIRED, TelemetryService.deliveryState())
+        TelemetryService.requireWiredSink()
+
+        TelemetryService.report("workout_started", mapOf("entry" to "home"))
+        assertEquals(1, sink.names.size)
+
+        // 反证：假通道只证明「服务层把事件交给了 sink」，不证明任何网络投递。
+        TelemetryService.useSink(null)
+        TelemetryService.report("workout_started", mapOf("entry" to "home"))
+        assertEquals(1, sink.names.size)
+    }
+
+    /**
      * 服务端 `20261205000000_telemetry_events.sql` 的 props_not_object 分支：
      * `if new.props is not null and jsonb_typeof(new.props) <> 'object'` → 整行硬拒。
      * `[]` 的类型是 array，所以**无 props 的事件必须整条省略 props 字段**；而本地

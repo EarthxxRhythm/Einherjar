@@ -79,8 +79,34 @@ object TelemetryService {
     /** 本地丢弃计数（内存态，进程内累加）。 */
     private val dropCounters = linkedMapOf<TelemetryDropReason, Int>()
 
+    /** 交付状态：已注入通道（**仍不代表对端可达**，通道实现负责真正的投递）。 */
+    const val DELIVERY_WIRED = "wired"
+
+    /** 交付状态：未接线。本轮不实现 HttpTelemetrySink，此时只能证明本地计数。 */
+    const val DELIVERY_NOT_WIRED = "not_wired"
+
     /** 当前是否会上报（UI/单测可读，便于断言「默认关闭」这条不变量）。 */
     fun isEnabled(): Boolean = sink != null
+
+    /**
+     * 交付状态。[DELIVERY_NOT_WIRED] 时**一切「已发出 / 没发出」的结论都不成立**——
+     * [report] 会在第一行早返回，能证明的只有本地计数。
+     */
+    fun deliveryState(): String = if (sink == null) DELIVERY_NOT_WIRED else DELIVERY_WIRED
+
+    /**
+     * 断言「真的会走到通道」。sink 未接线时抛错，让依赖投递的断言显式红，而不是真空通过。
+     *
+     * 为什么必须有这道守卫：[isEnabled] 就是 `sink != null`，未接线时 [report] 直接早返回，
+     * 于是「开关关闭 → 零上报」这类用例**永远为真**——它证明的只是早返回，不是投递。
+     * 写测试时把「本地计数」与「是否已投递」分开：前者不需要通道，后者必须先在调用点过这道守卫。
+     */
+    fun requireWiredSink() {
+        check(sink != null) {
+            "[telemetry] sink 未接线（$DELIVERY_NOT_WIRED）：该断言只能证明本地计数，不能证明已投递；" +
+                "本轮不实现 HttpTelemetrySink，不得把零上报当投递证据"
+        }
+    }
 
     /** 注入通道；传 null 即关闭。计数不随通道重置（它统计的是本进程发生过什么）。 */
     fun useSink(next: TelemetrySink?) {

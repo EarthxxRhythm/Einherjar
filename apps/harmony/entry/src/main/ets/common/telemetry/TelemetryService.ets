@@ -49,6 +49,11 @@ export const TELEMETRY_DROP_HTTP_4XX: string = 'http_4xx'
 /** 通道回执：其余失败（5xx / 网络不可达 / 超时），与 4xx 分开计数，便于区分「我们错了」和「对面挂了」。 */
 export const TELEMETRY_DROP_HTTP_ERROR: string = 'http_error'
 
+/** 交付状态：已注入通道（**仍不代表对端可达**，通道实现负责真正的投递）。 */
+export const TELEMETRY_DELIVERY_WIRED: string = 'wired'
+/** 交付状态：未接线。本轮不实现 HttpTelemetrySink，此时只能证明本地计数。 */
+export const TELEMETRY_DELIVERY_NOT_WIRED: string = 'not_wired'
+
 /** 按 reason 的本地丢弃计数快照（只读副本，调用方改不动内部状态）。 */
 export interface TelemetryDropCounts {
   unknownEvent: number
@@ -82,6 +87,29 @@ class TelemetryService {
   /** 当前是否会上报（UI/单测可读，便于断言「默认关闭」这条不变量）。 */
   isEnabled(): boolean {
     return this.sink !== undefined
+  }
+
+  /**
+   * 交付状态。`'not_wired'` 时**一切「已发出 / 没发出」的结论都不成立**——`report()` 会在
+   * 第一行早返回，能证明的只有本地计数。
+   */
+  deliveryState(): string {
+    return this.sink === undefined ? TELEMETRY_DELIVERY_NOT_WIRED : TELEMETRY_DELIVERY_WIRED
+  }
+
+  /**
+   * 断言「真的会走到通道」。sink 未接线时抛错，让依赖投递的断言显式红，而不是真空通过。
+   *
+   * 为什么必须有这道守卫：`isEnabled()` 就是 `sink !== undefined`，未接线时 `report()` 直接
+   * 早返回，于是「开关关闭 → 零上报」这类用例**永远为真**——它证明的只是早返回，不是投递。
+   * 写测试时把「本地计数」与「是否已投递」分开：前者不需要通道，后者必须先在调用点过这道守卫
+   * （未接线时由用例自己判红或显式 skip）。
+   */
+  requireWiredSink(): void {
+    if (this.sink === undefined) {
+      throw new Error('[telemetry] sink 未接线（' + TELEMETRY_DELIVERY_NOT_WIRED + '）：' +
+        '该断言只能证明本地计数，不能证明已投递；本轮不实现 HttpTelemetrySink，不得把零上报当投递证据')
+    }
   }
 
   /** 注入通道；传 undefined 即关闭。计数不随通道重置（它统计的是本进程发生过什么）。 */

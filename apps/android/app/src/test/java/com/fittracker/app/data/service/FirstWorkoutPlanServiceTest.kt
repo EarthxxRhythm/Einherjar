@@ -245,7 +245,11 @@ class FirstWorkoutPlanServiceTest {
     // ── 4. 埋点层 ────────────────────────────────────────────────────────
 
     @Test
-    fun `埋点默认关闭不发送`() {
+    fun `埋点默认关闭时不进入通道（假通道验证链路，不证明投递）`() {
+        // 边界写死：本轮不实现 HttpTelemetrySink，sink 恒未接线，所以下面这段只能证明
+        // 「关闭态下 report 早返回」。任何依赖「真的发出去了」的断言必须先过
+        // TelemetryService.requireWiredSink()，否则就是真空通过。
+        assertEquals(TelemetryService.DELIVERY_NOT_WIRED, TelemetryService.deliveryState())
         assertFalse(TelemetryService.isEnabled())
         var sent = 0
         TelemetryService.report("home_empty_state_shown")
