@@ -246,9 +246,13 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 | 400 | 结构兜底：`23502` 缺字段 / `23514` 约束 / `22P02` 类型 |
 
 > 非法事件在服务端是**行级丢弃 + 记账**：不报错、不落库、`telemetry_rejections` 记一条。
-> 「被拒了几条」由客户端自己知道——发送前用 `contracts/telemetry-events.json` 自校验，
-> 非法事件不上报、本地只计数与原因（不记内容）。这份 JSON 由
-> `node tools/export-telemetry-catalog.mjs` 从迁移白名单生成，**不要手写第二份**。
+> 这是本版**设计**，不是待修项：客户端拿到 201 就代表「请求已被受理」，不是「这条一定落库了」。
+>
+> 因此有一条**客户端前置要求（移动端负责，B0 验收项）**：发送前用
+> `contracts/telemetry-events.json` 自校验，非法事件不上报，本地只计数与原因（不记内容）。
+> 少了这一步，行级丢弃就退化成静默丢弃——服务端侧能看见的只有拒绝计数。
+> 这份 JSON 由 `node tools/export-telemetry-catalog.mjs` 从迁移白名单生成，**不要手写第二份**；
+> 两侧 `TelemetryEventCatalog`（`.ets` / `.kt`）就是它的消费方，第 6 项 parity 门禁盯着它们与 SQL 一致。
 
 **开关默认关闭（硬门禁）**：`docs/legal/privacy-policy.md` 目前明文承诺「不采集埋点与使用行为统计」，
 条款草稿在写、用户未签认。因此迁移把 `telemetry_config.enabled` 建成 `false`，关闭时守卫直接丢行——
@@ -301,8 +305,13 @@ sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"selec
 > `  values ('workout_completed', now(), 'probe-install-0001', 'harmony', '1.0.0', '{"exercise_count":0}');`
 > `exercise_count` 的合法区间是 **[1, 500]**（0 表示“完成了一场 0 个动作的训练”，判非法）。
 
-**保留期 180 天（当前手动，不是自动）**：本迁移不注册 `pg_cron` 任务（自托管栈未确认可用）。
-建议在 `daily.sh` 备份后追加一行，或手工定期执行：
+**保留期 180 天（当前手动，不是自动）**：本迁移不注册 `pg_cron` 任务（自托管栈未确认可用，
+20 人灰度、每天几十条的量不值为它多一层部署面）。
+
+> ⚠ **首次应清日期：2027-06-05**（首个事件入库日 + 180 天；实际首入库日顺推）。
+> 到那天只需要跑下面这一句；已完成则把日期改成下一次，或接入 `pg_cron` 后删掉整节提示。
+> 同一到期日已挂在 `.rivet/COMMAND.md`「待办（挂到期日）」——
+> **没人盯的手动清理等于不清理**，这是那行待办存在的唯一理由。
 
 ```bash
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c 'select public.telemetry_purge();'"
