@@ -30,6 +30,11 @@
 - [ ] **应用内通知（上架前必须）**：政策开头自拘束条款写着 “this policy will be updated accordingly and you will be notified in the app”。第七节新增后尚未实现应用内提示，条款未完全履行。最小实现：新版本首次启动的一次性提示（可关闭，只说“新增可选的匿名使用数据统计，默认关闭”）。
 - [ ] **设置页开关标签（与上一条同批）**：`settings_row_anonymous` / `settings_row_anonymous_data` 现为「匿名使用数据」，看不出“开启后才会收集”。改标签须同步更新 `SettingsServiceTest.设置屏文案资源中文逐字对齐原型`（该测试以原型稿为文案真源，不得为变绿而放宽）。
 
+## 已知缺陷（非本次法务提交引入）
+
+- [ ] **鸿蒙三套唯中文字串键不齐**：`settings_row_profile` 在 `zh_CN` / `en_US` 缺失（`base` 38 个键 / `zh_CN` 37 / `en_US` 37）。HEAD 上即不一致，后果是鸿蒙切到非中文语言时设置页少一行文案。复跑方式见下方「复跑自检」。
+- [ ] **安卓法务副本无生成器**：`apps/android/app/src/main/assets/legal/` 两份中英文副本**不由** `convert-legal-docs.mjs` 生成（该脚本只处理鸿蒙 rawfile），因此安卓副本必然与 `docs/legal/*.md` 漂移。2026-12-05 已发生一次（`user-agreement` 少一句云同步、多一个“默认”）。建议把脚本扩展到安卓两份，否则只能人工比对。
+
 ## 复跑自检
 
 三套本地化字符串资源（`base` / `zh_CN` / `en_US`）的键集必须一致，可用一条命令复跑：

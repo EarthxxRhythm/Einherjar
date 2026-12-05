@@ -16,10 +16,9 @@ The app is a fitness training log tool. The current version provides:
 - Browsing, previewing and executing training plans (set timing and logging);
 - Workout summaries and history review;
 - Exercise library browsing and exercise key-point viewing;
-- Body data logging;
-- A cross-platform (HarmonyOS / Android) JSON backup package format and system backup callbacks.
+- Body data logging.
 
-By default, the app's data is stored only on your own device (see the privacy policy for details). The app is not a medical service, is not a medical diagnostic tool, and does not provide medical advice.
+The app's data is stored on your own device and, after you sign in, synced to our self-hosted Supabase (see the privacy policy for details). The app is not a medical service, is not a medical diagnostic tool, and does not provide medical advice.
 
 3. Health and safety disclaimer
 
