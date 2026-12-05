@@ -18,6 +18,7 @@ import FirstWorkoutPlanService from '../shared/services/FirstWorkoutPlanService'
 import TelemetryService, { telemetryProp } from '../common/telemetry/TelemetryService'
 import { FontTokens, MotionTokens, SpacingTokens, TouchTokens } from '../common/styles/DesignTokens'
 import { PrototypeTokens } from '../common/styles/PrototypeTokens'
+import SettingsService from '../common/services/SettingsService'
 
 /**
  * 「训练进行中」悬浮条底色：沿用训练页 dock 的 rgba(10,13,18,.98)（原型 `.wo-dock`，
@@ -59,6 +60,13 @@ export struct PencilAppShell {
   /** 胶囊被按下时的收束量（0→1）：只在「点按 → 进训练页」的 110ms 里非 0。 */
   @State private resumeBarSink: number = 0
   /**
+   * 「隐私条款已改」的一次性提示是否显示。
+   *
+   * 政策写明条款变更会在应用内告知，所以这是**必须兑现的承诺**；只显示一次（持久化键带内容
+   * 版本号，见 `SettingsService.isPrivacyNoticePending`）。可关闭、不阻断：它只是一条浮条。
+   */
+  @State private privacyNoticeVisible: boolean = false
+  /**
    * 胶囊计时的每秒节拍（每次 +1，值本身无意义）。
    *
    * 它只承担一件事：让 ArkUI 知道「现在变了」，从而重跑 build 里的
@@ -83,6 +91,16 @@ export struct PencilAppShell {
     }
     const mainWindow: window.Window = await window.getLastWindow(hostContext)
     await mainWindow.setWindowLayoutFullScreen(false)
+    this.privacyNoticeVisible = await SettingsService.isPrivacyNoticePending(hostContext)
+  }
+
+  /** 关掉条款提示并记下「已看过」（写失败不重试：下次启动再提示一次，好过提示不出来）。 */
+  private dismissPrivacyNotice(): void {
+    this.privacyNoticeVisible = false
+    const context: Context | undefined = this.getUIContext().getHostContext()
+    if (context !== undefined) {
+      SettingsService.markPrivacyNoticeShown(context)
+    }
   }
 
   // 从「计划组」列表/详情、身体数据、设置等被压栈页面返回时重新显示本页——若当前停在该 Tab，
@@ -277,6 +295,38 @@ export struct PencilAppShell {
    * 形态：贴底栏上沿、左右各 18 留白；用 Stack 覆盖不参与布局，切 Tab 时不挤内容区。
    * 底色 RESUME_BAR_SURFACE 不透明——半透明会让下面的 Tab 内容透上来，在深色页上读成脏色。
    */
+  /**
+   * 隐私条款变更的一次性告知浮条。
+   *
+   * 文案只说「新增可选的匿名使用数据统计，默认关闭」——不展开、不诱导开启（那是设置页的事）。
+   * 与训练悬浮条同一视觉语汇：同色底、同圆角、同描边，不新增第二种浮层样式。
+   */
+  @Builder
+  private privacyNoticeBar() {
+    Row({ space: 10 }) {
+      Text('新增可选的匿名使用数据统计，默认关闭')
+        .fontFamily('Noto Sans SC')
+        .fontSize(12)
+        .lineHeight(17)
+        .fontColor(PrototypeTokens.WHITE_A70)
+        .layoutWeight(1)
+      Text('知道了')
+        .fontFamily('Noto Sans SC')
+        .fontSize(12)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(PrototypeTokens.ACCENT)
+        .padding({ left: 10, right: 6, top: 6, bottom: 6 })
+        .onClick(() => {
+          this.dismissPrivacyNotice()
+        })
+    }
+    .width('100%')
+    .padding({ left: 14, right: 8, top: 10, bottom: 10 })
+    .backgroundColor(RESUME_BAR_SURFACE)
+    .borderRadius(16)
+    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+  }
+
   @Builder
   private resumeWorkoutBar() {
     Column() {
@@ -600,9 +650,21 @@ export struct PencilAppShell {
       // 训练进行中的悬浮入口：贴在底栏上方，跨 Tab 常驻。
       // 与首页卡片内的「继续训练」CTA 不冲突：那个随内容滚动会移出视口，
       // 而「有一场没做完的训练」是需要持续可见的状态，不能滚走就消失。
-      if (this.hasActiveDraft()) {
+      // 底栏上沿的浮层：条款提示在上、训练悬浮条在下，两者可同时出现（互不重叠）。
+      if (this.privacyNoticeVisible || this.hasActiveDraft()) {
         Column() {
-          this.resumeWorkoutBar()
+          if (this.privacyNoticeVisible) {
+            Column() {
+              this.privacyNoticeBar()
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16 })
+            Row()
+              .height(10)
+          }
+          if (this.hasActiveDraft()) {
+            this.resumeWorkoutBar()
+          }
           Row()
             .height(this.tabBarHeight() + 10)
         }

@@ -82,7 +82,7 @@
     },
     {
       "name": "settings_row_anonymous",
-      "value": "匿名使用数据"
+      "value": "匿名使用数据（默认关闭，开启后才收集）"
     },
     {
       "name": "settings_row_health",

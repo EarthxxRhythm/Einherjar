@@ -35,7 +35,10 @@
     <string name="settings_row_keep_screen_on">训练中屏幕常亮</string>
     <string name="settings_row_health_auth">健康数据授权</string>
     <string name="settings_row_value_authorized">已授权</string>
-    <string name="settings_row_anonymous_data">匿名使用数据</string>
+    <string name="settings_row_anonymous_data">匿名使用数据（默认关闭，开启后才收集）</string>
+    <!-- 隐私条款变更的一次性应用内告知（政策承诺「changed → notified in the app」） -->
+    <string name="privacy_notice_text">新增可选的匿名使用数据统计，默认关闭</string>
+    <string name="privacy_notice_dismiss">知道了</string>
     <string name="settings_row_version">版本</string>
     <string name="settings_row_privacy">隐私说明</string>
 

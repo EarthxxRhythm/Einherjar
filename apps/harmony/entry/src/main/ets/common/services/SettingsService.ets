@@ -32,6 +32,14 @@ const KEY_ANONYMOUS = 'anonymous'
  * 收益不抵风险（已在计划「同步失明陷阱」条目标注）。故仅本地持久化，换设备需重设。
  */
 const KEY_WEIGHT_GOAL = 'weight_goal_kg'
+/**
+ * 「隐私政策已改、请在应用内告知」的一次性提示是否已看过。
+ *
+ * **键名带内容版本号**（`_v1`）：下次条款实质变更时改成 `_v2`，老用户会重新看到一次提示——
+ * 这正是政策里那句「this policy will be updated accordingly and you will be notified in the app」
+ * 的落地。不按「每版本弹一次」实现：那会让只改了措辞的补丁版本也弹，读成骚扰。
+ */
+const KEY_PRIVACY_NOTICE = 'privacy_notice_v1'
 
 /** 目标体重合法区间（kg）——与回顾页目标弹窗的越界校验同口径。 */
 const WEIGHT_GOAL_MIN_KG = 30
@@ -186,6 +194,32 @@ class SettingsService {
       await prefs.flush()
     } catch (error) {
       this.lastPersistenceError = 'save_weight_goal_failed'
+    }
+  }
+
+  /**
+   * 一次性条款变更提示是否还没看过（true = 该提示一次）。
+   *
+   * 读盘失败返回 **false**（按「已看过」处理）：提示的价值低于「坏盘时每次启动都弹」的代价。
+   */
+  async isPrivacyNoticePending(context: Context): Promise<boolean> {
+    try {
+      const prefs = await preferences.getPreferences(context, STORE_NAME)
+      const seen = await prefs.get(KEY_PRIVACY_NOTICE, false) as boolean
+      return !seen
+    } catch (error) {
+      return false
+    }
+  }
+
+  /** 记下「已提示过」。写失败不重试：下次启动再弹一次，好过弹不出来。 */
+  async markPrivacyNoticeShown(context: Context): Promise<void> {
+    try {
+      const prefs = await preferences.getPreferences(context, STORE_NAME)
+      await prefs.put(KEY_PRIVACY_NOTICE, true)
+      await prefs.flush()
+    } catch (error) {
+      // 静默：提示是旁路，不能因写盘失败阻断任何流程
     }
   }
 

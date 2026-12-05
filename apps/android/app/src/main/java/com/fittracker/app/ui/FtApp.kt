@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,9 +45,11 @@ import com.fittracker.app.nav.FtNavHost
 import com.fittracker.app.nav.FtRoutes
 import com.fittracker.app.nav.navigateToTab
 import com.fittracker.app.data.persist.JsonStore
+import com.fittracker.app.data.service.SettingsService
 import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.WorkoutDraftService
 import com.fittracker.app.ui.components.FtBottomTabBar
+import com.fittracker.app.ui.components.FtTelemetryNotice
 import com.fittracker.app.ui.components.ResumeDraftSummary
 import com.fittracker.app.ui.components.ResumeWorkoutBar
 import com.fittracker.app.ui.components.WeightGateDialog
@@ -54,6 +57,7 @@ import com.fittracker.app.ui.screens.workout.WorkoutPreviewScreen
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtTheme
+import kotlinx.coroutines.launch
 
 // ── Tab 切换内容动效令牌（W2-5） ──────────────────────────────────────────
 // 取值逐条来自原型 `select()`：`fittracker-welcome-home.html:964-995`
@@ -110,6 +114,15 @@ fun FtApp() {
         // 因为悬浮条只在训练页之外显示；回到主壳时 currentId 必变，够用。
         val appContext = LocalContext.current
         val draftStore = remember { JsonStore(appContext.appDataStore) }
+        // ── 隐私条款变更的一次性提示（「匿名使用数据」新增条款的应用内告知） ────
+        // 政策写明「条款变更会在应用内告知」，所以这是一条**必须兑现**的承诺，不是装饰。
+        // 只出现一次：键带内容版本号（`SettingsService.isPrivacyNoticePending`）。
+        val noticeStore = remember { JsonStore(appContext.appDataStore) }
+        val noticeScope = rememberCoroutineScope()
+        var privacyNoticePending by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            privacyNoticePending = SettingsService.isPrivacyNoticePending(noticeStore)
+        }
         var resumeDraft by remember { mutableStateOf<ResumeDraftSummary?>(null) }
 
         // ── Tab 切换内容动效（W2-5，对齐原型 `select()`） ──────────────────
@@ -275,6 +288,20 @@ fun FtApp() {
                             showWeightGate = false
                             showPreview = true
                         },
+                    )
+                }
+
+                // 条款告知浮条：贴在底栏上方，可关闭、不阻断（不是模态，底下的 Tab 照常可用）。
+                if (privacyNoticePending) {
+                    FtTelemetryNotice(
+                        onDismiss = {
+                            privacyNoticePending = false
+                            noticeScope.launch { SettingsService.markPrivacyNoticeShown(noticeStore) }
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = BOTTOM_BAR_STACK_HEIGHT_DP.dp + 10.dp),
                     )
                 }
 

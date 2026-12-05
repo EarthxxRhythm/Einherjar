@@ -27,7 +27,9 @@
     <string name="settings_row_keep_screen_on">Keep screen on during workouts</string>
     <string name="settings_row_health_auth">Health data access</string>
     <string name="settings_row_value_authorized">Authorized</string>
-    <string name="settings_row_anonymous_data">Anonymous usage data</string>
+    <string name="settings_row_anonymous_data">Anonymous usage data (off by default; collected only when on)</string>
+    <string name="privacy_notice_text">New: optional anonymous usage stats. Off by default.</string>
+    <string name="privacy_notice_dismiss">Got it</string>
     <string name="settings_row_version">Version</string>
     <string name="settings_row_privacy">Privacy notice</string>
 

@@ -83,6 +83,25 @@ class SettingsServiceTest {
         SyncOrchestrator.setStoreForTesting(null)
     }
 
+    /**
+     * 条款变更提示只出现一次。
+     *
+     * 键名带内容版本号（`privacy_notice_v1`）：这里顺便锁住「键里有版本号」这件事——
+     * 下次改条款必须换键，否则老用户永远看不到新的告知。
+     */
+    @Test
+    fun `条款提示只出现一次且键带内容版本号`() = runBlocking {
+        val store = createStore()
+        assertEquals(true, SettingsService.isPrivacyNoticePending(store))
+
+        SettingsService.markPrivacyNoticeShown(store)
+        assertEquals(false, SettingsService.isPrivacyNoticePending(store))
+        // 落盘键必须是带版本号的那一个（改名即等于「对全部老用户重新告知」）
+        assertEquals("1", store.readString("privacy_notice_v1"))
+        // v2 的键必须仍为空：只把 v1 标记为已读，不能顺手把未来版本也标掉
+        assertEquals(null, store.readString("privacy_notice_v2"))
+    }
+
     // --- 存储模型（W1-6） ---------------------------------------------------
 
     @Test
@@ -320,7 +339,7 @@ class SettingsServiceTest {
             R.string.settings_row_keep_screen_on to "训练中屏幕常亮",
             R.string.settings_row_health_auth to "健康数据授权",
             R.string.settings_row_value_authorized to "已授权",
-            R.string.settings_row_anonymous_data to "匿名使用数据",
+            R.string.settings_row_anonymous_data to "匿名使用数据（默认关闭，开启后才收集）",
             R.string.settings_row_version to "版本",
             R.string.settings_row_privacy to "隐私说明",
             R.string.settings_option_kg to "千克",

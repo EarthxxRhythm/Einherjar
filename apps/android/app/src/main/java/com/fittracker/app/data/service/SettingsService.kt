@@ -89,6 +89,17 @@ object SettingsService {
     /** 实际 JsonStore 键——语义库名 `fit_tracker_settings`（见 [StoreNames.SETTINGS]）。 */
     const val STORE_KEY: String = StoreNames.SETTINGS
 
+    /**
+     * 「隐私政策已改、请在应用内告知」的一次性提示是否已看过。
+     *
+     * **键名带内容版本号**（`privacy_notice_v1`）：下次条款实质变更时改成 v2，老用户会重新看到
+     * 一次提示——这正是政策里「will be updated accordingly and you will be notified in the app」
+     * 的落地。不按「每版本弹一次」实现：只改措辞的补丁版本也弹，会被读成骚扰。
+     */
+    private const val PRIVACY_NOTICE_PREFIX = "privacy_notice_v"
+    private const val PRIVACY_NOTICE_VERSION = 1
+    private val privacyNoticeKey: String get() = PRIVACY_NOTICE_PREFIX + PRIVACY_NOTICE_VERSION
+
     /** 语义库名（与落盘键同值，供排障对照）。 */
     const val STORE_NAME: String = "fit_tracker_settings"
 
@@ -102,6 +113,27 @@ object SettingsService {
      * 字段（丢更新）。加锁后每个临界区原子完成，消除该窗口。
      */
     private val writeMutex: Mutex = Mutex()
+
+    /**
+     * 一次性条款变更提示是否还没看过（true = 该提示一次）。
+     *
+     * 读盘失败返回 **false**（按「已看过」处理）：提示的价值低于「坏盘时每次启动都弹」的代价。
+     */
+    suspend fun isPrivacyNoticePending(store: JsonStore): Boolean = try {
+        // 落盘用字符串（JsonStore 只有字符串读写）：`"1"` = 已看过，缺键 = 没看过。
+        store.readString(privacyNoticeKey) != "1"
+    } catch (error: Exception) {
+        false
+    }
+
+    /** 记下「已提示过」。写失败不重试：下次启动再弹一次，好过弹不出来。 */
+    suspend fun markPrivacyNoticeShown(store: JsonStore) {
+        try {
+            store.writeString(privacyNoticeKey, "1")
+        } catch (error: Exception) {
+            // 静默：提示是旁路，不能因写盘失败阻断任何流程
+        }
+    }
 
     /** 最近一次持久化错误码；无错误为空串。 */
     fun getLastPersistenceError(): String = lastPersistenceError

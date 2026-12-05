@@ -82,7 +82,7 @@
     },
     {
       "name": "settings_row_anonymous",
-      "value": "Anonymous usage data"
+      "value": "Anonymous usage data (off by default; collected only when on)"
     },
     {
       "name": "settings_row_health",
