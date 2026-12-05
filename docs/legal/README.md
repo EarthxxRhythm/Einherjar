@@ -28,7 +28,10 @@
 - [ ] **真短信启用（上架后）**：手机验证码短信通道走自托管 Supabase 的 `server/deploy/sms-hook`（见 `server/deploy/.env.template` 的 B 段）；启用时复核本目录隐私政策论述。
 - [ ] **英文稿母语/法务复审（上架前必须）**：`apps/android/app/src/main/assets/legal/privacy-policy.en.txt` 为中文稿的对应翻译（2026-12-05 新增第七节「Usage statistics」），**尚未经母语或法务复审**。上架前必须复审；复审前英文界面用户的政策承诺以翻译稿为准，存在措辞风险。
 - [ ] **应用内通知（上架前必须）**：政策开头自拘束条款写着 “this policy will be updated accordingly and you will be notified in the app”。第七节新增后尚未实现应用内提示，条款未完全履行。最小实现：新版本首次启动的一次性提示（可关闭，只说“新增可选的匿名使用数据统计，默认关闭”）。
-- [ ] **设置页开关标签（与上一条同批）**：`settings_row_anonymous` / `settings_row_anonymous_data` 现为「匿名使用数据」，看不出“开启后才会收集”。改标签须同步更新 `SettingsServiceTest.设置屏文案资源中文逐字对齐原型`（该测试以原型稿为文案真源，不得为变绿而放宽）。
+- [ ] **设置页开关解释文案（与上一条同批）**：标签保持「匿名使用数据」**不动**（`SettingsServiceTest.设置屏文案资源中文逐字对齐原型` 以原型稿为文案真源，不得为变绿而放宽）。
+      解释文字优先放在**开关行副标题/描述**（用户做决定的那一行）；若行组件不支持再退到节 meta。
+      **现状核实（2026-12-05）**：两端行组件都不支持副标题——安卓 `FtSettingRow` 只有 `labelRes/trailing/action/key`，鸿蒙 `SwitchRow` 只有 `key/label/on`。所以无论走哪条都要先改组件；安卓 `FtSettingsSection.metaRes` 已有机制（当前仅「关于」使用），鸿蒙需同步加。
+      建议文案：**默认关闭；开启后才会收集事件名与版本，不含任何内容**。
 
 ## 已知缺陷（非本次法务提交引入）
 
