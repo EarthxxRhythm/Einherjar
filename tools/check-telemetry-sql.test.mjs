@@ -134,7 +134,7 @@ test('非法载荷 = 行级丢弃 + 记账，不是 raise、也不是静默丢',
   }
   // 记账出口只收 reason：不许把任何载荷带进拒绝表
   assert.match(fnBody('telemetry_record_rejection'), /telemetry_record_rejection\(p_reason text\)/)
-  assert.match(fnBody('telemetry_record_rejection'), /insert into public\.telemetry_rejections \(reason, event_count\) values \(p_reason, 1\)/)
+  assert.match(fnBody('telemetry_record_rejection'), /insert into public\.telemetry_rejections \(reason\) values \(p_reason\)/)
   assert.equal(/set_config/.test(fnBody('telemetry_record_rejection')), false, '记账函数只做一件事：写计数')
 })
 
@@ -149,10 +149,10 @@ test('开关关闭是唯一静默丢行分支（不计拒绝、不报错）', fu
   assert.equal(switchBranch.includes('telemetry_record_rejection'), false, '开关关闭不是非法载荷，不得计拒绝')
 })
 
-test('拒绝表只存 reason + 条数，没有任何载荷列', function () {
+test('拒绝表一行一条丢弃事件：只存 reason 与时间，没有任何载荷列', function () {
   const table = sql.match(/create table if not exists public\.telemetry_rejections \(([\s\S]*?)\n\);/)[1]
   const columns = [...table.matchAll(/^\s*([a-z_]+)\s+(?:bigserial|text|integer|timestamptz)/gm)].map((m) => m[1])
-  assert.deepEqual(columns, ['id', 'reason', 'event_count', 'reported_at'])
+  assert.deepEqual(columns, ['id', 'reason', 'received_at'], '验收命令是 select reason, count(*) … where received_at > now() - interval')
   assert.equal(/jsonb/.test(table), false, '拒绝表不得有 jsonb 列（那等于把客户端原文存下来）')
   // 直接把载荷值拼进 SQL 的写法一律禁止
   assert.equal(/new\.props\s*->>/.test(sql), false, 'SQL 里不得摘取 props 的值（可能是隐私文本）')

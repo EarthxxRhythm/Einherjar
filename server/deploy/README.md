@@ -241,9 +241,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 | 方法 / 路径 | `POST {SUPABASE_URL}/rest/v1/telemetry_events` |
 | 头 | `apikey: <publishable key>`、`Authorization: Bearer <登录态 access_token>`、`Content-Type: application/json`、`Prefer: return=minimal` |
 | 体 | **单条对象**（不要数组：一条非法会让整批 400，还连累合法事件） |
-| 201 | 已收下（开关关闭时也是 201，但不落库） |
+| 201 | 已接受（含开关关闭时不落库；非法事件也返回 201，只是进了拒绝表） |
 | 401 | 无 token / 匿名 / 无 insert 授权 |
-| 400 | 结构兜底：`23502` 缺字段 / `23514` 约束 / `22P02` 类型 |
+| 400 | 仅 body 不是合法 JSON（结构兜底）；非法事件名 / 未知键 / 越界值**不会**返回 4xx |
 
 > 非法事件在服务端是**行级丢弃 + 记账**：不报错、不落库、`telemetry_rejections` 记一条。
 > 这是本版**设计**，不是待修项：客户端拿到 201 就代表「请求已被受理」，不是「这条一定落库了」。
@@ -254,9 +254,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 > 这份 JSON 由 `node tools/export-telemetry-catalog.mjs` 从迁移白名单生成，**不要手写第二份**；
 > 两侧 `TelemetryEventCatalog`（`.ets` / `.kt`）就是它的消费方，第 6 项 parity 门禁盯着它们与 SQL 一致。
 
-**开关默认关闭（硬门禁）**：`docs/legal/privacy-policy.md` 目前明文承诺「不采集埋点与使用行为统计」，
-条款草稿在写、用户未签认。因此迁移把 `telemetry_config.enabled` 建成 `false`，关闭时守卫直接丢行——
-写入返回 201 但不落库、也不计拒绝。**放开开关必须先拿到用户对隐私政策改动的签认**，不由发版节奏决定。
+**开关默认关闭（产品选的口径，不是待办）**：用户 2026-12-05 已签认条款，并自己选了**默认关闭**
+——签认 ≠ 立即开采集。因此迁移把 `telemetry_config.enabled` 建成 `false`，关闭时守卫直接丢行：
+写入返回 201 但不落库、也不计拒绝。开启前必须先完成「开关操作」节列的三条前置条件。
 
 ```bash
 # ① 上传迁移（本机仓库根执行）
@@ -288,8 +288,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 **拒绝观测（可直接粘贴）**
 
 ```bash
-# 过去 24h 按原因计数（主查询；拒绝表只有 reason + 条数，没有任何载荷）
-sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select reason, sum(event_count) as n, max(reported_at) as last_seen from public.telemetry_rejections where reported_at > now() - interval '24 hours' group by 1 order by 2 desc;\""
+# 过去 24h 按原因计数（主查询；拒绝表一行一条丢弃事件，只有 reason，没有任何载荷）
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select reason, count(*) from public.telemetry_rejections where received_at > now() - interval '1 day' group by 1 order by 2 desc;\""
 
 # 落地量对照
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select event_name, count(*) from public.telemetry_events where received_at > now() - interval '1 day' group by 1 order by 2 desc;\""

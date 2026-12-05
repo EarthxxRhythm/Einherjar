@@ -28,8 +28,8 @@
 --     {"event_name":"plan_enabled","occurred_at":"2026-12-05T09:12:33Z",
 --      "install_id":"8f3c1d2e9a7b4c60","platform":"harmony","app_version":"1.0.0",
 --      "props":{"source":"preset"}}
---   码：201 已收下（开关关闭时也是 201，但不落库）/ 401 无 token 或匿名 /
---       400 结构兜底（23502 缺字段 / 23514 约束 / 22P02 类型）
+-- 码：201 已接受（含开关关闭时不落库；非法事件也返回 201，只是进了拒绝表）/ 401 无 token 或匿名 /
+--     400 仅 body 不是合法 JSON（结构兜底）。非法事件名、未知键、越界值**不会**返回 4xx。
 --   不要发数组：一条非法就会让整批 400，把合法事件一起丢掉。逐条发。
 --
 -- 非法事件的「客户端可见性」不在这里：客户端发送前用白名单自校验（见下行），
@@ -66,6 +66,9 @@
 -- install_id 是每次安装随机生成的一次性标识，不是 OAID/AAID/UDID/deviceId；
 --   **它从不与任何用户标识一起发送、存储或关联**：本表没有 user_id 列，守卫不写
 --   auth.uid()，库内没有 install_id → user 的映射表/视图/外键。将来若要关联，先报备。
+--   服务端只校验形状（^[A-Za-z0-9_-]{8,64}$），不归一化、不去重、不派生；
+--   「同一安装不变」由客户端持久化保证——**能校验「这是同一台设备」，就等于做了设备指纹**，
+--   那正好是隐私红线要避开的东西，所以服务端故意不做这个校验。
 --
 -- ── 写入权限（客户端只能写、不能读）────────────────────────────────────────
 -- RLS 开启，只建一条 insert 策略（to authenticated），不建 select / update / delete 策略：
@@ -74,11 +77,11 @@
 --   · 读全量事件只走 service_role（服务端密钥 / Dashboard / 后台），客户端永远拿不到。
 -- 不开放匿名写入：曾经用于上报 launch 的匿名口子已从事件清单删除，不要为兼容重新打开。
 --
--- ── 开关默认关闭（硬门禁，不是可选配置）──────────────────────────────────
--- docs/legal/privacy-policy.md 目前明文承诺「不采集埋点与使用行为统计」；
--- 条款草稿在写、用户未签认。因此 telemetry_config.enabled 默认 false，
--- 关闭时守卫直接 RETURN NULL：RPC 回执标 dropped、不计拒绝、不落库。
--- 代码可发、数据不采；放开开关前必须先拿到用户对隐私政策改动的签认。
+-- ── 开关默认关闭（产品选的口径，不是可选配置）──────────────────────────
+-- 用户 2026-12-05 已签认条款，并自己选了**默认关闭**——签认 ≠ 立即开采集。
+-- 因此 telemetry_config.enabled 默认 false；关闭时守卫直接 RETURN NULL：不计拒绝、不落库（仍 201）。
+-- 代码可发、表可建、数据不采。开启前需同时满足：政策文本四处落地 / 迁移已上线且自检过 /
+-- 用户明确说「开」。这三条也写在 server/deploy/README.md「开关操作」节里。
 --
 -- ── 保留期 180 天（当前为手动清理，无 pg_cron 依赖）─────────────────────
 -- select public.telemetry_purge();   -- 同时清理事件表与拒绝表里 180 天前的数据
@@ -125,17 +128,19 @@ create index if not exists idx_telemetry_events_name_occurred
 create index if not exists idx_telemetry_events_install
   on public.telemetry_events (install_id);
 
--- ── 3. 拒绝计数表（只记 reason + 条数；没有任何载荷列） ───────────────────────
--- 行级丢弃时 INSERT 语句会正常提交，所以守卫里写的这条计数是真的（不会被回滚）。
+-- ── 3. 拒绝表（一行一条被丢弃的事件；只记 reason，没有任何载荷列） ─────────
+-- 行为口径 v3：非法载荷**整行丢弃**（触发 RETURN NULL）并把这一条记到这里，
+-- 客户端拿到的仍是 201（不把错误推回用户路径）。行级丢弃时 INSERT 语句会正常提交，
+-- 所以这里的行是真的（不会随事务回滚）——这也是不用 RAISE 的原因。
+-- 一行一条：`select reason, count(*)` 就是拒绝分布，不需要额外聚合列。
 create table if not exists public.telemetry_rejections (
   id          bigserial primary key,
   reason      text not null,
-  event_count integer not null check (event_count > 0),
-  reported_at timestamptz not null default now()
+  received_at timestamptz not null default now()
 );
 
 create index if not exists idx_telemetry_rejections_reason
-  on public.telemetry_rejections (reason, reported_at desc);
+  on public.telemetry_rejections (reason, received_at desc);
 
 alter table public.telemetry_rejections enable row level security;
 -- 不建任何策略：拒绝计数是运维面数据，只给 service_role / 后台看。
@@ -228,7 +233,7 @@ as $$
 $$;
 
 -- ── 5. 行级丢弃的唯一出口 ───────────────────────────────────────────────────
--- 只做一件事：记一条拒绝计数（reason + 1），由调用方随后 RETURN NULL 把该行丢掉。
+-- 只做一件事：把这一次丢弃记一行（reason），由调用方随后 RETURN NULL 把该行丢掉。
 -- **不存任何客户端值**：没有 detail、没有原文字段（写错的客户端把手机号发进 method 时，
 -- 这里只会多一行 props_value_not_allowed，手机号本身进不了库）。
 create or replace function public.telemetry_record_rejection(p_reason text)
@@ -238,7 +243,7 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  insert into public.telemetry_rejections (reason, event_count) values (p_reason, 1);
+  insert into public.telemetry_rejections (reason) values (p_reason);
 end;
 $$;
 
@@ -385,7 +390,7 @@ begin
   get diagnostics v_deleted = row_count;
 
   delete from public.telemetry_rejections
-  where reported_at < now() - make_interval(days => v_keep);
+  where received_at < now() - make_interval(days => v_keep);
 
   return v_deleted;
 end;
@@ -454,8 +459,8 @@ revoke all on function public.telemetry_purge(integer) from public;
 --   select enabled from public.telemetry_config;                                                  -- 必须是 false
 --   select polname, polcmd from pg_policy where polrelid = 'public.telemetry_events'::regclass;   -- 只应有 insert（polcmd = a）
 --   select public.telemetry_known_events();                                                       -- 6 个事件名，无 launch
---   select reason, sum(event_count) from public.telemetry_rejections                              -- 拒绝计数
---     where reported_at > now() - interval '24 hours' group by 1 order by 2 desc;
+--   select reason, sum(event_count) from public.telemetry_rejections                              -- 拒绝分布（24h）
+--     where received_at > now() - interval '24 hours' group by 1 order by 2 desc;
 --   -- 行级丢弃自测（开关开着时跑，不会报错、不落行，但拒绝表 +1）
 --   -- insert into public.telemetry_events (event_name, occurred_at, install_id, platform, app_version, props)
 --   --   values ('launch', now(), 'probe-install-0001', 'harmony', '1.0.0', null);
