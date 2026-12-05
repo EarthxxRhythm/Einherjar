@@ -20,7 +20,9 @@ import {
   checkTelemetryParity,
   parseFirstWorkoutIds,
   parseContentSeedIds,
-  checkFirstWorkoutIdsParity
+  checkFirstWorkoutIdsParity,
+  parseContractTelemetry,
+  checkTelemetryContractParity
 } from './check-parity.mjs'
 
 /** 造一份最小对等文档：parity 4 列、豁免 5 列。 */
@@ -385,4 +387,87 @@ test('checkFirstWorkoutIdsParity：种子解析出空集 → 红（不允许当�
   const findings = checkFirstWorkoutIdsParity(ids, ids.slice(), null)
   assert.equal(findings.length, 1)
   assert.match(findings[0], /内容库种子解析出 0 个 exerciseId/)
+})
+
+// ── 埋点契约单一真源（第 8 项） ──────────────────────────────────
+
+const CONTRACT_JSON = JSON.stringify({
+  version: 1,
+  source: 'server/supabase/migrations/20261205000000_telemetry_events.sql',
+  events: [
+    { name: 'login_success', props: [{ key: 'method', type: 'enum', values: ['phone', 'email'] }] },
+    { name: 'home_empty_state_shown', props: [] },
+    { name: 'workout_completed', props: [{ key: 'exercise_count', type: 'integer', min: 1, max: 200 }] }
+  ]
+})
+
+/** 与服务端 / 两端解析结果同形状的一份「契约」Map。 */
+function contractMap() {
+  return new Map([
+    ['login_success', new Map([['method', ['phone', 'email']]])],
+    ['home_empty_state_shown', new Map()],
+    ['workout_completed', new Map([['exercise_count', []]])]
+  ])
+}
+
+test('parseContractTelemetry：事件 / props 键 / 枚举值逐项取出，数值型键归一为空数组', function () {
+  const parsed = parseContractTelemetry(CONTRACT_JSON)
+  assert.notEqual(parsed, null)
+  assert.deepEqual([...parsed.keys()], ['login_success', 'home_empty_state_shown', 'workout_completed'])
+  assert.deepEqual(parsed.get('login_success').get('method'), ['phone', 'email'])
+  assert.deepEqual(parsed.get('workout_completed').get('exercise_count'), [])
+  assert.equal(parsed.get('home_empty_state_shown').size, 0)
+})
+
+test('parseContractTelemetry：不是 JSON / 没有 events / 事件缺 name → null（不退化成空绿）', function () {
+  assert.equal(parseContractTelemetry(''), null)
+  assert.equal(parseContractTelemetry('not json'), null)
+  assert.equal(parseContractTelemetry('{"version":1}'), null)
+  assert.equal(parseContractTelemetry('{"events":[{"props":[]}]}'), null)
+  assert.equal(parseContractTelemetry('{"events":[{"name":"a","props":[{}]}]}'), null)
+})
+
+test('checkTelemetryContractParity：三方都与契约一致 → 绿', function () {
+  const findings = checkTelemetryContractParity(contractMap(), contractMap(), contractMap(), contractMap())
+  assert.deepEqual(findings, [])
+})
+
+test('checkTelemetryContractParity：契约有、某端缺事件 → 红（点出是哪一端）', function () {
+  const android = contractMap()
+  android.delete('login_success')
+  const findings = checkTelemetryContractParity(contractMap(), contractMap(), contractMap(), android)
+  assert.deepEqual(findings, ['契约登记了埋点事件「login_success」，安卓目录缺'])
+})
+
+test('checkTelemetryContractParity：某端多一个事件 → 红（契约未登记）', function () {
+  const harmony = contractMap()
+  harmony.set('launch', new Map())
+  const findings = checkTelemetryContractParity(contractMap(), contractMap(), harmony, contractMap())
+  assert.deepEqual(findings, ['埋点事件「launch」只在鸿蒙目录有，contracts/telemetry-events.json 未登记'])
+})
+
+test('checkTelemetryContractParity：枚举值漂移 → 红（双向点名）', function () {
+  const server = contractMap()
+  server.get('login_success').set('method', ['phone', 'email', 'wechat'])
+  const findings = checkTelemetryContractParity(contractMap(), server, contractMap(), contractMap())
+  assert.deepEqual(findings, ['埋点「login_success.method」取值「wechat」只在服务端 SQL有，契约未登记'])
+})
+
+test('checkTelemetryContractParity：props 键多一个 → 红', function () {
+  const android = contractMap()
+  android.get('workout_completed').set('duration', [])
+  const findings = checkTelemetryContractParity(contractMap(), contractMap(), contractMap(), android)
+  assert.deepEqual(findings, ['埋点「workout_completed」的 props 键「duration」只在安卓目录有，契约未登记'])
+})
+
+test('checkTelemetryContractParity：契约解析失败 → 红（单一真源失效不当成通过）', function () {
+  const findings = checkTelemetryContractParity(null, contractMap(), contractMap(), contractMap())
+  assert.equal(findings.length, 1)
+  assert.match(findings[0], /contracts\/telemetry-events\.json 解析出 0 个事件/)
+})
+
+test('checkTelemetryContractParity：某一侧解析失败 → 红，不静默跳过', function () {
+  const findings = checkTelemetryContractParity(contractMap(), null, contractMap(), contractMap())
+  assert.equal(findings.length, 1)
+  assert.match(findings[0], /服务端 SQL解析失败/)
 })

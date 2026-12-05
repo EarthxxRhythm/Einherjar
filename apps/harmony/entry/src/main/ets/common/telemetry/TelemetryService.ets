@@ -2,15 +2,23 @@
  * TelemetryService —— 埋点上报层（鸿蒙侧）。**默认关闭，端点未就绪时不发任何字节**。
  *
  * 与 `TelemetryEventCatalog.ets` 的分工：catalog 是「允许上报什么」的唯一清单（纯常量，
- * 由 `tools/check-parity.mjs` 第 6 项三方校验），本文件只负责「怎么送出去」。
- * 因此这里**不声明任何事件名**——调用点直接写事件名字面量，由 `isAllowed()` 按 catalog
- * 校验；拼错、多传键、传了白名单外的枚举值，都会在上报前被丢弃（并留一条 console.warn）。
+ * 由 `tools/check-parity.mjs` 第 6 项三方校验 + 第 8 项对齐 `contracts/telemetry-events.json`），
+ * 本文件只负责「怎么送出去」。因此这里**不声明任何事件名**——调用点直接写事件名字面量，
+ * 由 `isAllowed()` 按 catalog 校验；拼错、多传键、传了白名单外的枚举值，都会在上报前被丢弃。
+ *
+ * 丢弃**不再只是 console.warn**：每条丢弃按 reason 落本地计数（见 `TELEMETRY_DROP_*` 与
+ * `dropCounts()`），四类本地校验 + 两类通道回执。为什么必须计数：丢弃是静默的，没有计数时
+ * 「安卓少发一个事件」只能靠人肉比对漏斗；有计数就能直接读出「哪一类因为什么被丢了多少条」。
+ * 计数只在内存里（不落盘、不上报），进程重启归零——它是诊断量，不是业务数据。
  *
  * 为什么现在不接网络：
  *  - 服务端 `telemetry_config.enabled` 默认 false（隐私政策未终审），此时写入会被触发器丢弃；
  *  - 客户端开关同口径默认关，且 HTTP 端点尚未交付。
  * 故 `sink` 默认 undefined = 关闭。交付端点后只需在任何启动位置调一次
  * `TelemetryService.useSink(new HttpTelemetrySink(...))`，调用点一行都不用改。
+ * 届时 sink 只多做两件事：把 HTTP 状态码交给 `noteHttpStatus(code)`（4xx 记 `http_4xx`、
+ * 其余非 2xx 记 `http_error`），以及按 `isRetryableStatus(code)` 决定是否重发——4xx 一律不重发。
+ * 两条都必须吞异常：埋点是旁路，任何失败都不得冒泡到调用点（不弹窗、不阻断、不影响登录与训练）。
  *
  * 隐私红线（与 catalog 同一份）：props 只允许清单里的键与值；不得携带 userId / phone /
  * email / nickname / 身高体重 / planId / sessionId / 组次重量 / 任何系统设备标识 / 自由文本。
@@ -28,6 +36,29 @@ export interface TelemetrySink {
   send(eventName: string, props: TelemetryProp[], occurredAt: number): void
 }
 
+/** 丢弃原因 1：事件名不在 catalog 里（拼错、或删了 catalog 条目忘了改调用点）。 */
+export const TELEMETRY_DROP_UNKNOWN_EVENT: string = 'unknown_event'
+/** 丢弃原因 2：prop 键不在该事件的声明里（传了 catalog 没有的键）。 */
+export const TELEMETRY_DROP_UNKNOWN_PROP: string = 'unknown_prop_key'
+/** 丢弃原因 3：prop 值不在声明的枚举里（白名单内的键、白名单外的值）。 */
+export const TELEMETRY_DROP_ENUM_RANGE: string = 'enum_value_out_of_range'
+/** 丢弃原因 4：其余 props 形状问题（最常见：事件声明不带 props，却传了 props）。 */
+export const TELEMETRY_DROP_OTHER_PROPS: string = 'other_props'
+/** 通道回执：HTTP 4xx（客户端错误，重发也不会有不同结果，**不重试**）。 */
+export const TELEMETRY_DROP_HTTP_4XX: string = 'http_4xx'
+/** 通道回执：其余失败（5xx / 网络不可达 / 超时），与 4xx 分开计数，便于区分「我们错了」和「对面挂了」。 */
+export const TELEMETRY_DROP_HTTP_ERROR: string = 'http_error'
+
+/** 按 reason 的本地丢弃计数快照（只读副本，调用方改不动内部状态）。 */
+export interface TelemetryDropCounts {
+  unknownEvent: number
+  unknownPropKey: number
+  enumOutOfRange: number
+  otherProps: number
+  http4xx: number
+  httpError: number
+}
+
 class TelemetryService {
   /**
    * 上报通道。undefined = 关闭（默认）。
@@ -38,13 +69,22 @@ class TelemetryService {
   private sink: TelemetrySink | undefined = undefined
   /** 已上报过的「一次性」事件名（见 `reportOnce`），避免每次刷新都重复发。 */
   private reportedOnce: string[] = []
+  /** 本地丢弃计数（内存态，进程内累加；键是 `TELEMETRY_DROP_*` 那六个 reason）。 */
+  private dropCount: TelemetryDropCounts = {
+    unknownEvent: 0,
+    unknownPropKey: 0,
+    enumOutOfRange: 0,
+    otherProps: 0,
+    http4xx: 0,
+    httpError: 0
+  }
 
   /** 当前是否会上报（UI/单测可读，便于断言「默认关闭」这条不变量）。 */
   isEnabled(): boolean {
     return this.sink !== undefined
   }
 
-  /** 注入通道；传 undefined 即关闭。 */
+  /** 注入通道；传 undefined 即关闭。计数不随通道重置（它统计的是本进程发生过什么）。 */
   useSink(sink: TelemetrySink | undefined): void {
     this.sink = sink
     this.reportedOnce = []
@@ -59,8 +99,11 @@ class TelemetryService {
     if (this.sink === undefined) {
       return
     }
-    if (!this.isAllowed(eventName, props)) {
-      console.warn('[telemetry] dropped event outside catalog: ' + eventName)
+    const reason: string = this.classify(eventName, props)
+    if (reason.length > 0) {
+      this.recordDrop(reason)
+      console.warn('[telemetry] dropped event ' + eventName + ' reason=' + reason +
+        ' count=' + this.dropCountOf(reason).toString())
       return
     }
     this.sink.send(eventName, props, Date.now())
@@ -75,11 +118,130 @@ class TelemetryService {
     this.report(eventName, props)
   }
 
+  /** 按 catalog 校验（外部调用点 / 单测用）：true = 可以上报。 */
+  isAllowed(eventName: string, props: TelemetryProp[]): boolean {
+    return this.classify(eventName, props).length === 0
+  }
+
   /**
-   * 按 catalog 校验：事件名必须存在；事件声明不带 props 时一条都不许传；
-   * 每个键必须在声明里、值必须落在枚举内（`values` 为空表示按数值形状校验，本层不拦）。
+   * 记一条丢弃。sink 自己拦下的（例如它认为 payload 不合规）也走这里，保证「所有丢弃都有计数」。
    */
-  private isAllowed(eventName: string, props: TelemetryProp[]): boolean {
+  recordDrop(reason: string): void {
+    if (reason === TELEMETRY_DROP_UNKNOWN_EVENT) {
+      this.dropCount.unknownEvent += 1
+    } else if (reason === TELEMETRY_DROP_UNKNOWN_PROP) {
+      this.dropCount.unknownPropKey += 1
+    } else if (reason === TELEMETRY_DROP_ENUM_RANGE) {
+      this.dropCount.enumOutOfRange += 1
+    } else if (reason === TELEMETRY_DROP_OTHER_PROPS) {
+      this.dropCount.otherProps += 1
+    } else if (reason === TELEMETRY_DROP_HTTP_4XX) {
+      this.dropCount.http4xx += 1
+    } else if (reason === TELEMETRY_DROP_HTTP_ERROR) {
+      this.dropCount.httpError += 1
+    }
+  }
+
+  /** 某个 reason 的累计丢弃数（未知 reason 返回 0）。 */
+  dropCountOf(reason: string): number {
+    if (reason === TELEMETRY_DROP_UNKNOWN_EVENT) {
+      return this.dropCount.unknownEvent
+    }
+    if (reason === TELEMETRY_DROP_UNKNOWN_PROP) {
+      return this.dropCount.unknownPropKey
+    }
+    if (reason === TELEMETRY_DROP_ENUM_RANGE) {
+      return this.dropCount.enumOutOfRange
+    }
+    if (reason === TELEMETRY_DROP_OTHER_PROPS) {
+      return this.dropCount.otherProps
+    }
+    if (reason === TELEMETRY_DROP_HTTP_4XX) {
+      return this.dropCount.http4xx
+    }
+    if (reason === TELEMETRY_DROP_HTTP_ERROR) {
+      return this.dropCount.httpError
+    }
+    return 0
+  }
+
+  /** 计数快照（给调试页 / 日志 / 单测读；返回副本，外部改不动内部）。 */
+  dropCounts(): TelemetryDropCounts {
+    const snapshot: TelemetryDropCounts = {
+      unknownEvent: this.dropCount.unknownEvent,
+      unknownPropKey: this.dropCount.unknownPropKey,
+      enumOutOfRange: this.dropCount.enumOutOfRange,
+      otherProps: this.dropCount.otherProps,
+      http4xx: this.dropCount.http4xx,
+      httpError: this.dropCount.httpError
+    }
+    return snapshot
+  }
+
+  /** 一行可读摘要（只列非零项；全零时给出「无丢弃」而不是空串）。 */
+  dropSummary(): string {
+    const parts: string[] = []
+    this.appendCount(parts, TELEMETRY_DROP_UNKNOWN_EVENT, this.dropCount.unknownEvent)
+    this.appendCount(parts, TELEMETRY_DROP_UNKNOWN_PROP, this.dropCount.unknownPropKey)
+    this.appendCount(parts, TELEMETRY_DROP_ENUM_RANGE, this.dropCount.enumOutOfRange)
+    this.appendCount(parts, TELEMETRY_DROP_OTHER_PROPS, this.dropCount.otherProps)
+    this.appendCount(parts, TELEMETRY_DROP_HTTP_4XX, this.dropCount.http4xx)
+    this.appendCount(parts, TELEMETRY_DROP_HTTP_ERROR, this.dropCount.httpError)
+    if (parts.length === 0) {
+      return '无丢弃'
+    }
+    return parts.join(' ')
+  }
+
+  /** 清空计数（单测用；进程重启本来就会归零）。 */
+  resetDropCounts(): void {
+    this.dropCount = {
+      unknownEvent: 0,
+      unknownPropKey: 0,
+      enumOutOfRange: 0,
+      otherProps: 0,
+      http4xx: 0,
+      httpError: 0
+    }
+  }
+
+  /**
+   * 记一条通道回执。**4xx 与其它失败分开计数**：4xx 说明请求本身有问题（事件名/payload/
+   * 鉴权），重发不会有不同结果，故记 `http_4xx` 且 `isRetryableStatus` 返回 false；
+   * 5xx / 网络不可达记 `http_error`，可重发。
+   *
+   * 吞掉一切异常语义：本方法不抛、不返回、不触碰 UI。2xx 直接返回（成功不计丢弃）。
+   */
+  noteHttpStatus(statusCode: number): void {
+    if (statusCode >= 200 && statusCode < 300) {
+      return
+    }
+    if (statusCode >= 400 && statusCode < 500) {
+      this.recordDrop(TELEMETRY_DROP_HTTP_4XX)
+      return
+    }
+    this.recordDrop(TELEMETRY_DROP_HTTP_ERROR)
+  }
+
+  /**
+   * 该状态码是否值得重发。
+   *
+   * 4xx = false（重发不会有不同结果）；0 = 本地网络错误，可重发；其余（5xx / 未知）= true。
+   */
+  isRetryableStatus(statusCode: number): boolean {
+    if (statusCode >= 400 && statusCode < 500) {
+      return false
+    }
+    return true
+  }
+
+  /**
+   * 按 catalog 分类一条事件：'' = 合规；否则返回 `TELEMETRY_DROP_*` 里的一个 reason。
+   *
+   * 判定顺序即优先级：事件名 → 「事件声明不带 props」→ 逐条 prop 的键 → 逐条 prop 的值。
+   * 顺序会决定一处错误被记成哪一类，故写死在这里（而不是散在调用点）。
+   */
+  private classify(eventName: string, props: TelemetryProp[]): string {
     let spec: TelemetryEventSpec | undefined = undefined
     for (let index = 0; index < TELEMETRY_EVENT_SPECS.length; index++) {
       if (TELEMETRY_EVENT_SPECS[index].name === eventName) {
@@ -88,30 +250,38 @@ class TelemetryService {
       }
     }
     if (spec === undefined) {
-      return false
+      return TELEMETRY_DROP_UNKNOWN_EVENT
     }
     const allowedProps: TelemetryPropSpec[] = spec.props
+    // 事件声明不带 props 时传了 props：不是「键未知」，是形状不对（常见于复制了别的调用点）。
     if (props.length > 0 && allowedProps.length === 0) {
-      return false
+      return TELEMETRY_DROP_OTHER_PROPS
     }
     for (let index = 0; index < props.length; index++) {
       const prop: TelemetryProp = props[index]
-      let matched: boolean = false
+      let allowed: TelemetryPropSpec | undefined = undefined
       for (let allowedIndex = 0; allowedIndex < allowedProps.length; allowedIndex++) {
-        if (allowedProps[allowedIndex].key !== prop.key) {
-          continue
+        if (allowedProps[allowedIndex].key === prop.key) {
+          allowed = allowedProps[allowedIndex]
+          break
         }
-        const values: string[] = allowedProps[allowedIndex].values
-        if (values.length === 0 || values.indexOf(prop.value) >= 0) {
-          matched = true
-        }
-        break
       }
-      if (!matched) {
-        return false
+      if (allowed === undefined) {
+        return TELEMETRY_DROP_UNKNOWN_PROP
+      }
+      const values: string[] = allowed.values
+      if (values.length > 0 && values.indexOf(prop.value) < 0) {
+        return TELEMETRY_DROP_ENUM_RANGE
       }
     }
-    return true
+    return ''
+  }
+
+  private appendCount(parts: string[], reason: string, count: number): void {
+    if (count <= 0) {
+      return
+    }
+    parts.push(reason + '=' + count.toString())
   }
 }
 

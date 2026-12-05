@@ -17,6 +17,10 @@
 //      的 exerciseId 列表逐项逐序一致，且每个 id 都在内容库种子里真实存在。
 //      为什么必须盯：两端各写一套 id 列表就是这个门禁立项的原因——名字可改、id 不改，
 //      任何一端少一个 / 拼错一个，首练卡会静默缩水（用户看到 3 个动作而不是 4 个）。
+//   8. 埋点契约单一真源：contracts/telemetry-events.json ↔ 服务端白名单 ↔ 两端 catalog
+//      逐事件、逐 props 键、逐枚举值一致。第 6 项管「三方互相对齐」，本项管「都对得上那份
+//      生成物」——JSON 是客户端做发送前自校验的依据，它一旦滞后于 SQL，客户端就会按旧清单
+//      丢事件，而第 6 项仍然是绿的（SQL 与两端都被同步改过、只是忘了重新导出）。
 //
 // 规则说明见 docs/process/dual-platform-parity.md。
 // 运行：node tools/check-parity.mjs（cwd 任意，路径由本文件位置推导）
@@ -64,6 +68,8 @@ const ANDROID_FIRST_WORKOUT = resolve(
 )
 /** 内容库种子（双端内容的唯一源：安卓资产由 tools/sync-content-to-android.mjs 从这里生成）。 */
 const CONTENT_SEED_EXERCISES = resolve(appRoot, 'content/exercises/exercises.zh-CN.jsonl')
+/** 跨端埋点契约（生成物）：`node tools/export-telemetry-catalog.mjs` 从迁移白名单导出。 */
+const TELEMETRY_CONTRACT = resolve(repoRoot, 'contracts/telemetry-events.json')
 
 function fail(message) {
   throw new Error(`[dual-platform] ${message}`)
@@ -436,6 +442,103 @@ export function checkTelemetryParity(server, harmony, android) {
 }
 
 /**
+ * 解析跨端埋点契约 `contracts/telemetry-events.json`。
+ *
+ * 形状归一成与服务端解析一致的 `Map<事件名, Map<prop 键, 枚举数组>>`：契约里 `type: integer`
+ * 的键没有 `values`，归一成空数组（与服务端「无数值白名单」同义，表示按类型/区间校验）。
+ *
+ * @param {string} text JSON 全文
+ * @returns {Map<string, Map<string, string[]>>|null} 结构不对返回 null（由调用方当作红报）
+ */
+export function parseContractTelemetry(text) {
+  if (typeof text !== 'string' || text.trim().length === 0) return null
+  let doc
+  try {
+    doc = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (doc === null || typeof doc !== 'object' || !Array.isArray(doc.events)) return null
+  const events = new Map()
+  for (const event of doc.events) {
+    if (event === null || typeof event !== 'object') return null
+    if (typeof event.name !== 'string' || event.name.length === 0) return null
+    const props = new Map()
+    const declared = Array.isArray(event.props) ? event.props : []
+    for (const prop of declared) {
+      if (prop === null || typeof prop !== 'object') return null
+      if (typeof prop.key !== 'string' || prop.key.length === 0) return null
+      props.set(prop.key, Array.isArray(prop.values) ? prop.values.map((value) => String(value)) : [])
+    }
+    events.set(event.name, props)
+  }
+  return events
+}
+
+/**
+ * 埋点契约单一真源比对（第 8 项校验）。
+ *
+ * 顺序即承诺：
+ *   1. 先断言契约解析成功且非空——解析失效会让这条门禁退化成永远通过的 no-op；
+ *   2. 再逐个载体（服务端 / 鸿蒙 / 安卓）与契约**双向**比事件名集合（多一个、少一个都点名）；
+ *   3. 再比每个事件的 props 键集合（双向）；
+ *   4. 最后比枚举取值集合（一侧无数值（数值型键）时跳过，不是「不一致」）。
+ *
+ * @param {Map<string, Map<string, string[]>>|null} contract
+ * @param {Map<string, Map<string, string[]>>|null} server
+ * @param {Map<string, Map<string, string[]>>} harmony
+ * @param {Map<string, Map<string, string[]>>} android
+ * @returns {string[]} findings
+ */
+export function checkTelemetryContractParity(contract, server, harmony, android) {
+  if (contract === null || contract.size === 0) {
+    return ['contracts/telemetry-events.json 解析出 0 个事件（结构变了？跑 node tools/export-telemetry-catalog.mjs 重新生成）']
+  }
+  const findings = []
+  const sides = [
+    ['服务端 SQL', server],
+    ['鸿蒙目录', harmony],
+    ['安卓目录', android]
+  ]
+  for (const [label, map] of sides) {
+    if (map === null || map === undefined) {
+      findings.push(`${label}解析失败，无法与 contracts/telemetry-events.json 比对`)
+      continue
+    }
+    for (const name of sortedKeys(contract)) {
+      if (!map.has(name)) findings.push(`契约登记了埋点事件「${name}」，${label}缺`)
+    }
+    for (const name of sortedKeys(map)) {
+      if (!contract.has(name)) findings.push(`埋点事件「${name}」只在${label}有，contracts/telemetry-events.json 未登记`)
+    }
+    for (const name of sortedKeys(contract)) {
+      if (!map.has(name)) continue
+      const expected = contract.get(name)
+      const actual = map.get(name)
+      for (const key of sortedKeys(expected)) {
+        if (!actual.has(key)) findings.push(`契约「${name}」声明了 props 键「${key}」，${label}缺`)
+      }
+      for (const key of sortedKeys(actual)) {
+        if (!expected.has(key)) findings.push(`埋点「${name}」的 props 键「${key}」只在${label}有，契约未登记`)
+      }
+      for (const key of sortedKeys(expected)) {
+        if (!actual.has(key)) continue
+        const declared = expected.get(key)
+        const implemented = actual.get(key)
+        if (declared.length === 0 || implemented.length === 0) continue
+        for (const value of declared) {
+          if (!implemented.includes(value)) findings.push(`契约「${name}.${key}」取值「${value}」${label}缺`)
+        }
+        for (const value of implemented) {
+          if (!declared.includes(value)) findings.push(`埋点「${name}.${key}」取值「${value}」只在${label}有，契约未登记`)
+        }
+      }
+    }
+  }
+  return findings
+}
+
+/**
  * 取行内第一个反引号包裹的片段；无则返回原文。
  * 表格里的路径常带中文括注（如 `app\PencilAppShell`（应用壳，非内容页）），
  * 单纯去首尾反引号取不到值。
@@ -758,6 +861,14 @@ function main() {
     ...checkFirstWorkoutIdsParity(harmonyFirstWorkoutIds, androidFirstWorkoutIds, contentSeedIds)
   )
 
+  // 8. 埋点契约单一真源：contracts/telemetry-events.json ↔ 服务端白名单 ↔ 两端 catalog
+  const contractText = readOrNull(TELEMETRY_CONTRACT)
+  if (contractText === null) fail(`埋点契约生成物不存在：${TELEMETRY_CONTRACT}（跑 node tools/export-telemetry-catalog.mjs）`)
+  const contractTelemetry = parseContractTelemetry(contractText)
+  findings.push(
+    ...checkTelemetryContractParity(contractTelemetry, serverTelemetry, harmonyTelemetry, androidTelemetry)
+  )
+
   if (findings.length > 0) {
     console.error(`[dual-platform] ${findings.length} 处不一致：`)
     for (const finding of findings) console.error(`  - ${finding}`)
@@ -769,6 +880,7 @@ function main() {
       `${screenDirs.length} 个安卓屏目录、身份 ${profile.src.length}/${screenDirs.length} 双向覆盖一致、` +
       `头像色 5 具名键 ${EXPECTED_TINT_VALUES} 字面值一致（默认翡翠键走 token，本轮不覆盖）、` +
       `埋点事件 ${serverTelemetry.size} 个 · props 键 ${[...serverTelemetry.values()].reduce((n, p) => n + p.size, 0)} 个三方一致、` +
+      `埋点契约 ${contractTelemetry === null ? 0 : contractTelemetry.size} 个事件与 contracts/telemetry-events.json 逐事件逐枚举值一致、` +
       `首练卡动作 id ${harmonyFirstWorkoutIds.length} 个两端同序且均在内容库种子里`
   )
 }

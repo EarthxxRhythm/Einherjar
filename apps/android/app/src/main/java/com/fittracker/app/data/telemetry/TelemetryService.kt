@@ -1,18 +1,29 @@
 package com.fittracker.app.data.telemetry
 
+import android.util.Log
+
 /**
  * 埋点上报层（Android 侧）。**默认关闭，端点未就绪时不发任何字节**。
  *
  * 与 [TelemetryEventCatalog] 的分工：catalog 是「允许上报什么」的唯一清单（纯常量，由
- * `apps/harmony/tools/check-parity.mjs` 第 6 项三方校验），本文件只负责「怎么送出去」。
- * 因此这里**不声明任何事件名**——调用点直接写事件名字面量，由 [isAllowed] 按 catalog 校验；
- * 拼错、多传键、传了白名单外的枚举值，都会在上报前被丢弃。
+ * `apps/harmony/tools/check-parity.mjs` 第 6 项三方校验 + 第 8 项对齐
+ * `contracts/telemetry-events.json`），本文件只负责「怎么送出去」。因此这里**不声明任何事件名**——
+ * 调用点直接写事件名字面量，由 [isAllowed] 按 catalog 校验；拼错、多传键、传了白名单外的枚举值，
+ * 都会在上报前被丢弃。
+ *
+ * 丢弃**不再静默**：每条丢弃按 reason 落本地计数（见 [TelemetryDropReason] 与 [dropCounts]），
+ * 四类本地校验 + 两类通道回执。为什么必须计数：丢弃是静默的，没有计数时「安卓少发一个事件」
+ * 只能靠人肉比对漏斗；有计数就能直接读出「哪一类因为什么被丢了多少条」。计数只在内存里
+ * （不落盘、不上报），进程重启归零——它是诊断量，不是业务数据。
  *
  * 为什么现在不接网络：
  * - 服务端 `telemetry_config.enabled` 默认 false（隐私政策未终审），此时写入会被触发器丢弃；
  * - 客户端开关同口径默认关，且 HTTP 端点尚未交付。
  * 故 [sink] 默认 null = 关闭。交付端点后只需在启动位置调一次
  * `TelemetryService.useSink(HttpTelemetrySink(...))`，调用点一行都不用改。
+ * 届时 sink 只多做两件事：把 HTTP 状态码交给 [noteHttpStatus]（4xx 记 `http_4xx`、其余非 2xx
+ * 记 `http_error`），以及按 [isRetryableStatus] 决定是否重发——4xx 一律不重发。
+ * 两条都必须吞异常：埋点是旁路，任何失败都不得冒泡到调用点（不弹窗、不阻断、不影响登录与训练）。
  *
  * 隐私红线（与 catalog 同一份）：props 只允许清单里的键与值；不得携带 userId / phone / email /
  * nickname / 身高体重 / planId / sessionId / 组次重量 / 任何系统设备标识 / 自由文本。
@@ -21,7 +32,35 @@ interface TelemetrySink {
     fun send(eventName: String, props: Map<String, String>, occurredAt: Long)
 }
 
+/**
+ * 丢弃原因。四个本地校验类 + 两个通道回执类，逐条与鸿蒙侧 `TELEMETRY_DROP_*` 同值。
+ *
+ * 分成两类是为了分得清责任：本地四类 = 我们的调用点写错了；`http_4xx` = 请求被对面拒绝
+ * （payload / 鉴权 / 路径），重发无用；`http_error` = 对面挂了或网络不通，可重发。
+ */
+enum class TelemetryDropReason(val code: String) {
+    /** 事件名不在 catalog 里（拼错、或删了 catalog 条目忘了改调用点）。 */
+    UNKNOWN_EVENT("unknown_event"),
+
+    /** prop 键不在该事件的声明里（传了 catalog 没有的键）。 */
+    UNKNOWN_PROP_KEY("unknown_prop_key"),
+
+    /** prop 值不在声明的枚举里（白名单内的键、白名单外的值）。 */
+    ENUM_VALUE_OUT_OF_RANGE("enum_value_out_of_range"),
+
+    /** 其余 props 形状问题（最常见：事件声明不带 props，却传了 props）。 */
+    OTHER_PROPS("other_props"),
+
+    /** HTTP 4xx：客户端错误，重发也不会有不同结果，**不重试**。 */
+    HTTP_4XX("http_4xx"),
+
+    /** 其余失败（5xx / 网络不可达 / 超时），与 4xx 分开计数。 */
+    HTTP_ERROR("http_error"),
+}
+
 object TelemetryService {
+
+    private const val TAG = "Telemetry"
 
     /**
      * 上报通道。null = 关闭（默认）。
@@ -34,10 +73,13 @@ object TelemetryService {
     /** 已上报过的「一次性」事件名（见 [reportOnce]），避免每次刷新都重复发。 */
     private val reportedOnce = mutableSetOf<String>()
 
+    /** 本地丢弃计数（内存态，进程内累加）。 */
+    private val dropCounters = linkedMapOf<TelemetryDropReason, Int>()
+
     /** 当前是否会上报（UI/单测可读，便于断言「默认关闭」这条不变量）。 */
     fun isEnabled(): Boolean = sink != null
 
-    /** 注入通道；传 null 即关闭。 */
+    /** 注入通道；传 null 即关闭。计数不随通道重置（它统计的是本进程发生过什么）。 */
     fun useSink(next: TelemetrySink?) {
         sink = next
         reportedOnce.clear()
@@ -50,7 +92,12 @@ object TelemetryService {
      */
     fun report(eventName: String, props: Map<String, String> = emptyMap()) {
         val current = sink ?: return
-        if (!isAllowed(eventName, props)) return
+        val reason = classify(eventName, props)
+        if (reason != null) {
+            recordDrop(reason)
+            Log.w(TAG, "dropped event $eventName reason=${reason.code} count=${dropCount(reason)}")
+            return
+        }
         current.send(eventName, props, System.currentTimeMillis())
     }
 
@@ -60,16 +107,72 @@ object TelemetryService {
         report(eventName, props)
     }
 
+    /** 按 catalog 校验（外部调用点 / 单测用）：true = 可以上报。 */
+    fun isAllowed(eventName: String, props: Map<String, String>): Boolean = classify(eventName, props) == null
+
+    /** 记一条丢弃。sink 自己拦下的（例如它认为 payload 不合规）也走这里，保证「所有丢弃都有计数」。 */
+    fun recordDrop(reason: TelemetryDropReason) {
+        dropCounters[reason] = dropCount(reason) + 1
+    }
+
+    /** 某个 reason 的累计丢弃数。 */
+    fun dropCount(reason: TelemetryDropReason): Int = dropCounters[reason] ?: 0
+
+    /** 计数快照（给调试页 / 日志 / 单测读；返回副本，外部改不动内部）。 */
+    fun dropCounts(): Map<TelemetryDropReason, Int> = dropCounters.toMap()
+
+    /** 一行可读摘要（只列非零项；全零时给出「无丢弃」而不是空串）。 */
+    fun dropSummary(): String {
+        val parts = TelemetryDropReason.values().asList()
+            .mapNotNull { reason -> dropCount(reason).takeIf { it > 0 }?.let { "${reason.code}=$it" } }
+        return if (parts.isEmpty()) "无丢弃" else parts.joinToString(" ")
+    }
+
+    /** 清空计数（单测用；进程重启本来就会归零）。 */
+    fun resetDropCounts() {
+        dropCounters.clear()
+    }
+
     /**
-     * 按 catalog 校验：事件名必须存在；事件声明不带 props 时一条都不许传；
-     * 每个键必须在声明里、值必须落在枚举内（`values` 为空表示按数值形状校验，本层不拦）。
+     * 记一条通道回执。**4xx 与其它失败分开计数**：4xx 说明请求本身有问题（事件名 / payload /
+     * 鉴权），重发不会有不同结果，故记 [TelemetryDropReason.HTTP_4XX] 且 [isRetryableStatus]
+     * 返回 false；5xx / 网络不可达记 [TelemetryDropReason.HTTP_ERROR]，可重发。
+     *
+     * 本方法不抛、不返回、不触碰 UI。2xx 直接返回（成功不计丢弃）。
      */
-    fun isAllowed(eventName: String, props: Map<String, String>): Boolean {
-        val spec = TelemetryEventCatalog.EVENT_SPECS.firstOrNull { it.name == eventName } ?: return false
-        if (props.isNotEmpty() && spec.props.isEmpty()) return false
-        return props.all { (key, value) ->
-            val allowed = spec.props.firstOrNull { it.key == key } ?: return@all false
-            allowed.values.isEmpty() || allowed.values.contains(value)
+    fun noteHttpStatus(statusCode: Int) {
+        when {
+            statusCode in 200..299 -> return
+            statusCode in 400..499 -> recordDrop(TelemetryDropReason.HTTP_4XX)
+            else -> recordDrop(TelemetryDropReason.HTTP_ERROR)
         }
+    }
+
+    /**
+     * 该状态码是否值得重发。
+     *
+     * 4xx = false（重发不会有不同结果）；0 = 本地网络错误，可重发；其余（5xx / 未知）= true。
+     */
+    fun isRetryableStatus(statusCode: Int): Boolean = statusCode !in 400..499
+
+    /**
+     * 按 catalog 分类一条事件：null = 合规；否则返回原因。
+     *
+     * 判定顺序即优先级：事件名 → 「事件声明不带 props」→ 逐条 prop 的键 → 逐条 prop 的值。
+     * 顺序会决定一处错误被记成哪一类，故写死在这里（而不是散在调用点）。
+     */
+    private fun classify(eventName: String, props: Map<String, String>): TelemetryDropReason? {
+        val spec = TelemetryEventCatalog.EVENT_SPECS.firstOrNull { it.name == eventName }
+            ?: return TelemetryDropReason.UNKNOWN_EVENT
+        // 事件声明不带 props 时传了 props：不是「键未知」，是形状不对（常见于复制了别的调用点）。
+        if (props.isNotEmpty() && spec.props.isEmpty()) return TelemetryDropReason.OTHER_PROPS
+        for ((key, value) in props) {
+            val allowed = spec.props.firstOrNull { it.key == key }
+                ?: return TelemetryDropReason.UNKNOWN_PROP_KEY
+            if (allowed.values.isNotEmpty() && !allowed.values.contains(value)) {
+                return TelemetryDropReason.ENUM_VALUE_OUT_OF_RANGE
+            }
+        }
+        return null
     }
 }

@@ -6,6 +6,11 @@ package com.fittracker.app.data.telemetry
  * 与 `apps/harmony/entry/src/main/ets/common/services/TelemetryEventCatalog.ets` 逐事件、
  * 逐键对齐，由 `apps/harmony/tools/check-parity.mjs` 第 6 项门禁校验（任一端多/少/拼错即红灯），
  * 服务端白名单 `server/supabase/migrations/20261205000000_telemetry_events.sql` 同源。
+ *
+ * **单一真源 = 迁移白名单导出的 `contracts/telemetry-events.json`**（本文件是手写载体）：
+ * 第 8 项门禁把三者与这份 JSON 逐事件、逐 props 键、逐枚举值对齐。所以改事件 / 加枚举值的
+ * 顺序是「改迁移 → `node tools/export-telemetry-catalog.mjs` 重新导出 → 再改两端 catalog」；
+ * 只改两端会在这里红。别按本文件去反向改 JSON。
  * 事件最典型的失败不是崩溃，是「一端少发一个事件，三个月后才发现漏斗少一段」。
  *
  * 隐私红线：props 只允许本清单列出的键与值。禁 userId / phone / email / nickname /

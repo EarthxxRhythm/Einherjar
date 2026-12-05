@@ -1,0 +1,165 @@
+/**
+ * TelemetryService 自校验单测（鸿蒙侧）。
+ *
+ * 锁五件事：
+ *  1. **四类本地丢弃各记一条计数**：未知事件 / 未知 prop 键 / 枚举值越界 / 其他 props 问题。
+ *     分类不能靠「都记成 dropped」——分不开就查不出是哪一种写错了。
+ *  2. **计数可读**：`dropSummary()` 只列非零项，全零时是「无丢弃」而不是空串。
+ *  3. **合规事件不被误杀**：计数不动、sink 收到一次。
+ *  4. **4xx 不重试且单独计数**：`noteHttpStatus(4xx)` 记 http_4xx 且 `isRetryableStatus` 为 false；
+ *     5xx / 网络错误记 http_error 可重发；2xx 不计丢弃。
+ *  5. **绝不上抛**：越界调用不抛异常、不触碰 sink（埋点是旁路，不能影响登录与训练）。
+ */
+import { describe, it, expect, beforeEach } from '@ohos/hypium'
+import TelemetryService, {
+  TELEMETRY_DROP_ENUM_RANGE,
+  TELEMETRY_DROP_HTTP_4XX,
+  TELEMETRY_DROP_HTTP_ERROR,
+  TELEMETRY_DROP_OTHER_PROPS,
+  TELEMETRY_DROP_UNKNOWN_EVENT,
+  TELEMETRY_DROP_UNKNOWN_PROP,
+  TelemetryDropCounts,
+  TelemetryProp,
+  TelemetrySink,
+  telemetryProp
+} from '../../../main/ets/common/telemetry/TelemetryService'
+
+class RecordingSink implements TelemetrySink {
+  sent: TelemetryProp[][] = []
+  names: string[] = []
+
+  send(eventName: string, props: TelemetryProp[], occurredAt: number): void {
+    this.names.push(eventName)
+    this.sent.push(props)
+  }
+}
+
+export default function telemetryServiceTest(): void {
+  describe('TelemetryService — 本地按 reason 计数', () => {
+
+    beforeEach(() => {
+      TelemetryService.useSink(undefined)
+      TelemetryService.resetDropCounts()
+    })
+
+    it('四类本地丢弃各记一条（分类不混在一起）', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+      TelemetryService.useSink(sink)
+
+      // 1. 未知事件
+      TelemetryService.report('not_in_catalog', [])
+      // 2. 未知 prop 键
+      TelemetryService.report('workout_started', [telemetryProp('where', 'home')])
+      // 3. 枚举值越界
+      TelemetryService.report('workout_started', [telemetryProp('entry', 'nowhere')])
+      // 4. 其他 props 问题：事件声明不带 props，却传了 props
+      TelemetryService.report('home_empty_state_shown', [telemetryProp('source', 'home')])
+
+      const counts: TelemetryDropCounts = TelemetryService.dropCounts()
+      expect(counts.unknownEvent).assertEqual(1)
+      expect(counts.unknownPropKey).assertEqual(1)
+      expect(counts.enumOutOfRange).assertEqual(1)
+      expect(counts.otherProps).assertEqual(1)
+      // 一条都没送出去：越界事件不进 sink。
+      expect(sink.names.length).assertEqual(0)
+    })
+
+    it('合规事件不被误杀，且计数不动', 0, () => {
+      const sink: RecordingSink = new RecordingSink()
+      TelemetryService.useSink(sink)
+      TelemetryService.resetDropCounts()
+
+      TelemetryService.report('workout_started', [telemetryProp('entry', 'home')])
+      TelemetryService.report('home_empty_state_shown', [])
+
+      expect(sink.names.length).assertEqual(2)
+      expect(sink.names[0]).assertEqual('workout_started')
+      expect(TelemetryService.dropCounts().unknownEvent).assertEqual(0)
+      expect(TelemetryService.dropCounts().unknownPropKey).assertEqual(0)
+      expect(TelemetryService.dropCounts().enumOutOfRange).assertEqual(0)
+      expect(TelemetryService.dropCounts().otherProps).assertEqual(0)
+      expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+    })
+
+    it('summary 只列非零项，可读', 0, () => {
+      TelemetryService.useSink(new RecordingSink())
+      TelemetryService.report('nope', [])
+      TelemetryService.report('workout_started', [telemetryProp('entry', 'nope')])
+      TelemetryService.report('workout_started', [telemetryProp('entry', 'nope')])
+
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_UNKNOWN_EVENT)).assertEqual(1)
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_ENUM_RANGE)).assertEqual(2)
+      expect(TelemetryService.dropSummary())
+        .assertEqual(TELEMETRY_DROP_UNKNOWN_EVENT + '=1 ' + TELEMETRY_DROP_ENUM_RANGE + '=2')
+    })
+  })
+
+  describe('TelemetryService — 4xx 不重试、绝不上抛', () => {
+
+    beforeEach(() => {
+      TelemetryService.useSink(undefined)
+      TelemetryService.resetDropCounts()
+    })
+
+    it('4xx 记 http_4xx 且不重试', 0, () => {
+      TelemetryService.noteHttpStatus(400)
+      TelemetryService.noteHttpStatus(404)
+      TelemetryService.noteHttpStatus(422)
+
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_HTTP_4XX)).assertEqual(3)
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_HTTP_ERROR)).assertEqual(0)
+      expect(TelemetryService.isRetryableStatus(400)).assertFalse()
+      expect(TelemetryService.isRetryableStatus(404)).assertFalse()
+      expect(TelemetryService.isRetryableStatus(499)).assertFalse()
+    })
+
+    it('5xx / 网络错误记 http_error 且可重发', 0, () => {
+      TelemetryService.noteHttpStatus(500)
+      TelemetryService.noteHttpStatus(0)
+
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_HTTP_ERROR)).assertEqual(2)
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_HTTP_4XX)).assertEqual(0)
+      expect(TelemetryService.isRetryableStatus(500)).assertTrue()
+      expect(TelemetryService.isRetryableStatus(0)).assertTrue()
+    })
+
+    it('2xx 不计丢弃', 0, () => {
+      TelemetryService.noteHttpStatus(204)
+      expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+    })
+
+    it('越界上报不抛异常（旁路不得影响调用方）', 0, () => {
+      // 关闭态调用是空操作；即使通道在，越界事件也只记计数。
+      expect(TelemetryService.isEnabled()).assertFalse()
+      TelemetryService.report('unknown_event_name', [])
+      TelemetryService.report('unknown_event_name', [])
+      expect(TelemetryService.dropSummary()).assertEqual('无丢弃')
+
+      TelemetryService.useSink(new RecordingSink())
+      let threw: boolean = false
+      try {
+        TelemetryService.report('unknown_event_name', [telemetryProp('a', 'b')])
+      } catch (error) {
+        threw = true
+      }
+      expect(threw).assertFalse()
+      expect(TelemetryService.dropCountOf(TELEMETRY_DROP_UNKNOWN_EVENT)).assertEqual(1)
+    })
+
+    it('reason 常量与计数键一一对应（不许有只记不显示的 reason）', 0, () => {
+      const reasons: string[] = [
+        TELEMETRY_DROP_UNKNOWN_EVENT,
+        TELEMETRY_DROP_UNKNOWN_PROP,
+        TELEMETRY_DROP_ENUM_RANGE,
+        TELEMETRY_DROP_OTHER_PROPS,
+        TELEMETRY_DROP_HTTP_4XX,
+        TELEMETRY_DROP_HTTP_ERROR
+      ]
+      for (let index = 0; index < reasons.length; index++) {
+        TelemetryService.recordDrop(reasons[index])
+        expect(TelemetryService.dropCountOf(reasons[index])).assertEqual(1)
+      }
+      expect(TelemetryService.dropSummary().split(' ').length).assertEqual(6)
+    })
+  })
+}

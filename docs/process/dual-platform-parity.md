@@ -79,14 +79,14 @@
 
 ## 埋点事件契约（三方同源）
 
-埋点事件名、props 键与枚举值由**一处契约、三处载体**持有，`check-parity.mjs` 第 6 项校验三方逐事件、逐键、逐值一致：
+埋点事件名、props 键与枚举值由**一处契约、三处载体**持有：`check-parity.mjs` 第 6 项校验三方（SQL ↔ 两端 catalog）逐事件、逐键、逐值一致，第 8 项再把三方与生成物 `contracts\telemetry-events.json` 逐事件、逐枚举值对齐——两者缺一不可（第 6 项在「SQL 与两端都被同步改过、只是忘了重新导出」时仍是绿的）：
 
 | 载体 | 路径 | 作用 |
 |---|---|---|
 | 服务端白名单 | `server\supabase\migrations\20261205000000_telemetry_events.sql` | 落库前的唯一闸口：非法事件名 / 未知键 / 越界值一律**硬拒**（400 + `telemetry_reject:reason`），整行不落库；拒绝量不进库、从日志数 |
 | 鸿蒙目录 | `apps\harmony\entry\src\main\ets\common\services\TelemetryEventCatalog.ets` | 客户端可上报的事件与键 |
 | 安卓目录 | `apps\android\app\src\main\java\com\fittracker\app\data\telemetry\TelemetryEventCatalog.kt` | 同上 |
-| 导出物（生成） | `contracts\telemetry-events.json` | `node tools\export-telemetry-catalog.mjs` 从迁移白名单生成，给客户端做发送前自校验；手改或未重新生成即红 |
+| 导出物（生成） | `contracts\telemetry-events.json` | `node tools\export-telemetry-catalog.mjs` 从迁移白名单生成，给客户端做发送前自校验；手改或未重新生成即红（`check-telemetry-sql.test.mjs` 比 SQL ↔ 导出物，`check-parity.mjs` 第 8 项比导出物 ↔ 三方） |
 
 当前 6 个事件（已删 `launch`，不要加回去）：`login_success` / `home_empty_state_shown` / `plan_enabled` / `workout_started` / `workout_completed` / `review_viewed`。
 
@@ -95,6 +95,8 @@
 隐私红线（写进迁移注释与该表）：props 禁 `userId` / `phone` / `email` / `nickname` / `height` / `weight` / `bodyFat` / `measurements` / `planId` / `sessionId` / `weight_kg` / `reps` / `sets` / `duration` / 任何系统设备标识（OAID/AAID/UDID/deviceId）/ 任何自由文本。`planId`、`sessionId` 同样禁——它们能把事件与具体用户的训练内容关联。
 
 开关当前**默认关闭**（隐私政策未终审）；服务端 `telemetry_config.enabled = false` 时客户端写入不落库也不报错。放开开关属产品决策，不由客户端代码决定。
+
+**客户端丢弃要按 reason 计数**（两端 `TelemetryService` 同口径）：四个本地校验类 `unknown_event` / `unknown_prop_key` / `enum_value_out_of_range` / `other_props`，两个通道回执类 `http_4xx` / `http_error`。计数只在内存里（不落盘、不上报），`dropSummary()` 给出一行可读摘要。为什么必须计数：丢弃本身是静默的，没有分类计数时「安卓少发一个事件」只能靠人肉比对漏斗。HTTP 侧的两条纪律：**4xx 不重试**（`isRetryableStatus` 对 4xx 返回 false，重发不会有不同结果）、**任何上报失败都不得冒泡**（不弹窗、不阻断、不影响登录与训练）。
 
 ## 首练卡固定动作集合（双端同值同序）
 
