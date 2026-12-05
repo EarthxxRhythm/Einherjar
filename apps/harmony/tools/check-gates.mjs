@@ -169,13 +169,16 @@ function main() {
       // ok = 1 次整体检查，fail = 它报出的问题行数（正常为 0）。
       countAs: 'git-whitespace',
       countFrom: (text) => {
-        // 只数*真正的行尾空白报告*（形如 `path:12: trailing whitespace.`）。
-        // `git diff --check` 还会把 CRLF 转换提示打到 stderr（`warning: ... will be replaced`），
-        // 那是本仓 autocrlf=input 的常态噪音，不是缺陷——把它计成 fail 会让这道门禁永远红。
-        const problems = text
-          .split(/\r?\n/)
-          .filter((line) => line.trim().length > 0 && !line.startsWith('warning:'))
-        return { ok: 1, fail: problems.length }
+        // 三类行分开数，谁也不丢：
+        //   fail = 真正的行尾空白报告（`path:12: trailing whitespace.` / `indent with spaces.`）
+        //   warn = CRLF 归一化提示（`warning: ... will be replaced by LF`）——不是缺陷，但是信号
+        //   ok   = 1（本门禁的单位是“全仓一次行尾空白检查”）
+        // 早期版本把 warning 行计成 fail（得出假 fail=11），后来改成直接过滤（丢信号）；
+        // 现在改成三数并存：不过滤、不误判，warn 可回归。
+        const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0)
+        const warnings = lines.filter((line) => line.startsWith('warning:'))
+        const problems = lines.filter((line) => !line.startsWith('warning:'))
+        return { ok: 1, fail: problems.length, warn: warnings.length }
       },
       help: '清理制表符/尾随空白后重跑。'
     },
@@ -247,72 +250,73 @@ function main() {
 
   // 非 fail-fast：每一步都跑完再汇总。原因：门禁之间有依赖（知识库清单由生成器产出，
   // 生成器坏了会连带 glossary/specs 红），fail-fast 只会看到第一个症状。
-  const failures = []
-  let passed = 0
+  // 先收集每条步骤的**执行结果**，再统一打印与汇总。
+  //
+  // 关键：汇总行由 entries 数组 reduce 出来，而不是另算一遍——两套独立计算就有两套出错的可能，
+  // 上面那版就出过「子行 fail=11 / 汇总 fail=0」的自相矛盾。现在结构上不可能不一致。
+  // 每条 entry 也保留自身 status 与计数，供 checkCountConsistency 做**数据完整性**断言
+  // （某条自称 fail>0 而退出码是 0 —— 数据本身在说谎）。
+  const entries = []
   for (const step of steps) {
     const result = runCommand(step.command, step.args, step.cwd ?? process.cwd())
     const text = String(result.output ?? '')
+    const entry = {
+      step: step,
+      status: result.status,
+      output: text,
+      gateName: step.countAs === undefined ? step.name : step.countAs,
+      counts: null,
+      failure: null,
+    }
+
     // 零输出 = 该脚本没真正执行（历史成因：入口守卫只比字符串，经联结调用时 main() 不跑）。
-    // 这种「退出码 0 + 零字节」是最危险的假绿，必须与真失败同等对待。
     if (result.status === 0 && text.trim().length === 0 && step.quietOnSuccess !== true) {
-      failures.push({
-        name: step.name,
-        detail:
-          '[build-gates] 零输出且 exit 0：该门禁没有真正执行（入口守卫失效？路径不同写法？）\n' +
-          '建议: 用真实路径（D:\\...）直接跑一次该脚本；预期它至少打一行 [gate] <name> ok=N fail=M。',
-      })
+      entry.failure =
+        '[build-gates] 零输出且 exit 0：该门禁没有真正执行（入口守卫失效？路径不同写法？）\n' +
+        '建议: 用真实路径直接跑一次该脚本；预期它至少打一行 [gate] <name> ok=N fail=M warn=N。'
+      entries.push(entry)
       continue
     }
     if (result.status !== 0) {
-      failures.push({
-        name: step.name,
-        detail: `[build-gates] ${step.name} failed (exit ${result.status})\n${parseOutput(text)}\n建议: ${step.help}`,
-      })
+      entry.failure = `[build-gates] ${step.name} failed (exit ${result.status})\n${parseOutput(text)}\n建议: ${step.help}`
+      entries.push(entry)
       continue
     }
-    passed += 1
-    console.log(`[build-gates] ${step.name} passed`)
-    if (typeof step.countFrom === 'function') {
-      // 脚本自身不打 [gate] 行（如 `git diff --check` 成功时完全静默）：由本调度器按声明的
-      // 单位给出计数，并在下面统一汇总——避免出现「这道门禁只有 exit 0」的盲区。
-      const own = step.countFrom(text)
-      const ownName = step.countAs === undefined ? step.name : step.countAs
-      emitCountLine(ownName, own.ok, own.fail)
-      const mismatch = checkCountConsistency(result.status, own)
-      if (mismatch !== null) {
-        failures.push({ name: step.name, detail: `[build-gates] ${ownName} ${mismatch}` })
-      }
+
+    entry.counts = typeof step.countFrom === 'function' ? step.countFrom(text) : parseCountLine(text)
+    if (entry.counts === null) {
+      entry.failure =
+        `[build-gates] ${step.name} 通过但未输出可解析计数行（预期 [gate] <name> ok=N fail=M warn=N）\n` +
+        '建议: 在该脚本正常结束处调用 gate-cli.mjs 的 emitCountLine，并在该步骤声明计数单位。'
+      entries.push(entry)
       continue
     }
-    const counted = parseCountLine(text)
-    if (counted !== null) {
-      // 用规范形态再打一遍：无论计数来自子脚本还是 node:test 汇总，顶层输出里
-      // 每道门禁都有一行 `[gate] <name> ok=N fail=M`，验收时无需翻子进程输出。
-      emitCountLine(counted.name, counted.ok, counted.fail)
-      const mismatch = checkCountConsistency(result.status, counted)
-      if (mismatch !== null) {
-        failures.push({ name: step.name, detail: `[build-gates] ${counted.name} ${mismatch}` })
-        continue
-      }
-    } else {
-      // 每道门禁都必须给出可核计数：缺了就是「不知道它干了多少」，按判红处理，
-      // 而不是留一句「仅凭 exit 0 判定通过」的过渡标记（留着会变成永久噪音）。
-      failures.push({
-        name: step.name,
-        detail:
-          `[build-gates] ${step.name} 通过但未输出可解析计数行（预期 [gate] <name> ok=N fail=M）\n` +
-          '建议: 在该脚本正常结束处调用 gate-cli.mjs 的 emitCountLine，并在该步骤声明计数单位。',
-      })
-      continue
+    const mismatch = checkCountConsistency(result.status, entry.counts)
+    if (mismatch !== null) {
+      entry.failure = `[build-gates] ${entry.gateName} ${mismatch}`
     }
+    entries.push(entry)
   }
 
-  if (failures.length > 0) {
-    for (const failure of failures) {
-      console.error(failure.detail)
+  // 打印与汇总读的是同一个数组。
+  const failures = entries.filter((entry) => entry.failure !== null)
+  const passedEntries = entries.filter((entry) => entry.failure === null)
+  for (const entry of entries) {
+    if (entry.failure !== null) {
+      console.error(entry.failure)
+      continue
     }
-    emitCountLine('gates', passed, failures.length)
-    throw new Error(`[build-gates] ${failures.length} 道门禁未通过：${failures.map((f) => f.name).join(', ')}`)
+    console.log(`[build-gates] ${entry.step.name} passed`)
+    // 规范形态再打一遍：无论计数来自子脚本还是 node:test 汇总，顶层输出里每道门禁都有
+    // 一行 `[gate] <name> ok=N fail=M warn=N`，验收时无需翻子进程输出。
+    emitCountLine(entry.gateName, entry.counts.ok, entry.counts.fail, entry.counts.warn)
+  }
+  const warnTotal = entries.reduce((sum, entry) => sum + (entry.counts === null ? 0 : entry.counts.warn), 0)
+  if (failures.length > 0) {
+    emitCountLine('gates', passedEntries.length, failures.length, warnTotal)
+    throw new Error(
+      `[build-gates] ${failures.length} 道门禁未通过：${failures.map((entry) => entry.step.name).join(', ')}`,
+    )
   }
 
   // ---- ArkTS 编译门禁 ----
@@ -320,7 +324,7 @@ function main() {
   // 从未真正调用编译器 —— 于是「main_pages.json 注册了 5 个不存在的页面」
   // 这类 HEAD 级破损长期潜伏。现在改为真实编译，且无法编译时绝不声称通过。
   if (skipBuild) {
-    emitCountLine('gates', passed, 0)
+    emitCountLine('gates', passedEntries.length, 0, warnTotal)
     console.warn('[build-gates] ⚠ --skip-build：ArkTS 编译门禁被显式跳过，产物未经编译验证。')
     console.warn('[build-gates] ⚠ --skip-build：build-profile.json5 的「构建前后不变」不变式本次未验证。')
     console.warn('[build-gates]   仅在明确已知编译状态时使用；提交前请去掉该参数。')
@@ -367,7 +371,7 @@ function main() {
     )
   }
   console.log('[build-gates] ArkTS 编译通过')
-  emitCountLine('gates', passed + 1, 0)
+  emitCountLine('gates', passedEntries.length + 1, 0, warnTotal)
 }
 
 // 仅在直接执行本文件时运行门禁；被 import（例如单测）时只暴露工具函数。

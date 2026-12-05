@@ -91,22 +91,34 @@ test('isDirectRun：经 subst 盘调用必须判成直接运行', function () {
   }
 })
 
-test('emitCountLine / parseCountLine：格式固定且可往返', function () {
-  const lines = captureCountLine(() => emitCountLine('parity', 21, 0))
-  assert.deepEqual(lines, ['[gate] parity ok=21 fail=0'])
-  assert.deepEqual(parseCountLine(lines.join('\n')), { name: 'parity', ok: 21, fail: 0 })
-  // 多条时取最后一条（门禁可能先打中间计数）
-  assert.deepEqual(parseCountLine('[gate] x ok=1 fail=0\n噪声\n[gate] parity ok=3 fail=2'), {
-    name: 'parity',
-    ok: 3,
-    fail: 2,
+test('emitCountLine / parseCountLine：三数格式（ok/fail/warn）固定且可往返', function () {
+  const lines = captureCountLine(() => emitCountLine('parity', 21, 0, 0))
+  assert.deepEqual(lines, ['[gate] parity ok=21 fail=0 warn=0'])
+  assert.deepEqual(parseCountLine(lines.join('\n')), { name: 'parity', ok: 21, fail: 0, warn: 0 })
+
+  // warn 是独立信号：git 的 CRLF 归一化提示既不是 fail、也不该被丢掉
+  const gitLines = captureCountLine(() => emitCountLine('git-whitespace', 1, 0, 12))
+  assert.deepEqual(gitLines, ['[gate] git-whitespace ok=1 fail=0 warn=12'])
+  assert.deepEqual(parseCountLine(gitLines.join('\n')), {
+    name: 'git-whitespace',
+    ok: 1,
+    fail: 0,
+    warn: 12,
   })
+
+  // 多条时取最后一条（门禁可能先打中间计数）
+  assert.deepEqual(
+    parseCountLine('[gate] x ok=1 fail=0 warn=0\n噪声\n[gate] parity ok=3 fail=2 warn=1'),
+    { name: 'parity', ok: 3, fail: 2, warn: 1 },
+  )
+  // 两数形态仍接受（历史脚本），warn 记 0
+  assert.deepEqual(parseCountLine('[gate] legacy ok=5 fail=1'), { name: 'legacy', ok: 5, fail: 1, warn: 0 })
   // 零输出 / 无计数行 → null（调用方据此判红，不得当通过）
   assert.equal(parseCountLine(''), null)
   assert.equal(parseCountLine('[build-gates] content build passed'), null)
   // 负数/非数按 0 兜底，不产生 NaN
-  const lines2 = captureCountLine(() => emitCountLine('x', Number.NaN, -3))
-  assert.deepEqual(lines2, ['[gate] x ok=0 fail=0'])
+  const lines2 = captureCountLine(() => emitCountLine('x', Number.NaN, -3, Number.NaN))
+  assert.deepEqual(lines2, ['[gate] x ok=0 fail=0 warn=0'])
 })
 
 test('经联结运行真实门禁：不得再出现「零字节输出 + exit 0」', function () {

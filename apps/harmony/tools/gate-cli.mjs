@@ -58,16 +58,22 @@ export function isDirectRun(importMetaUrl, entry) {
  * 打印机器可读的计数行。每个门禁**正常结束都必须打一行**，否则调用方（CI / check-gates）
  * 应当按「未执行」判红——零输出不是通过。
  *
- * 格式固定：`[gate] <name> ok=<n> fail=<n>`
+ * 格式固定：`[gate] <name> ok=<n> fail=<n> warn=<n>`
+ *
+ * 为什么有第三个数 `warn`：把「不阻断但有信号」的情况直接过滤掉，等于把一个信号删了。
+ * 实例：`git diff --check` 会把 CRLF 归一化提示打到 stderr——它不是行尾空白错误（不能算 fail），
+ * 但也确实在说“这里有 CRLF 差异”（不该被悄悄丢掉）。warn 让它可数、可回归、不误判。
  *
  * @param {string} name 门禁短名（如 `parity`）
  * @param {number} ok 通过项数
  * @param {number} fail 失败项数
+ * @param {number} [warn] 警告项数（不阻断，但要可见）
  */
-export function emitCountLine(name, ok, fail) {
+export function emitCountLine(name, ok, fail, warn = 0) {
   const safeOk = Number.isFinite(ok) ? Math.max(0, Math.trunc(ok)) : 0
   const safeFail = Number.isFinite(fail) ? Math.max(0, Math.trunc(fail)) : 0
-  console.log(`[gate] ${name} ok=${safeOk} fail=${safeFail}`)
+  const safeWarn = Number.isFinite(warn) ? Math.max(0, Math.trunc(warn)) : 0
+  console.log(`[gate] ${name} ok=${safeOk} fail=${safeFail} warn=${safeWarn}`)
 }
 
 /**
@@ -78,10 +84,16 @@ export function emitCountLine(name, ok, fail) {
  */
 export function parseCountLine(output) {
   const text = String(output)
+  // 三数形态优先；两数形态仍接受（历史脚本/第三方输出可能还没补 warn）。
+  const withWarn = [...text.matchAll(/\[gate\]\s+([A-Za-z0-9_-]+)\s+ok=(\d+)\s+fail=(\d+)\s+warn=(\d+)/g)]
+  if (withWarn.length > 0) {
+    const last = withWarn[withWarn.length - 1]
+    return { name: last[1], ok: Number(last[2]), fail: Number(last[3]), warn: Number(last[4]) }
+  }
   const matches = [...text.matchAll(/\[gate\]\s+([A-Za-z0-9_-]+)\s+ok=(\d+)\s+fail=(\d+)/g)]
   if (matches.length > 0) {
     const last = matches[matches.length - 1]
-    return { name: last[1], ok: Number(last[2]), fail: Number(last[3]) }
+    return { name: last[1], ok: Number(last[2]), fail: Number(last[3]), warn: 0 }
   }
   // `node --test` 的汇总块同样可解析：`ℹ tests N` / `ℹ pass N` / `ℹ fail N`。
   // 这类门禁不自己打 [gate] 行，但它的“跑了多少”是可核的——不要因此判它没执行。
@@ -89,19 +101,20 @@ export function parseCountLine(output) {
   const pass = text.match(/ℹ\s*pass\s+(\d+)/)
   const fail = text.match(/ℹ\s*fail\s+(\d+)/)
   if (tests !== null && pass !== null) {
-    return { name: 'node-test', ok: Number(pass[1]), fail: fail === null ? 0 : Number(fail[1]) }
+    return { name: 'node-test', ok: Number(pass[1]), fail: fail === null ? 0 : Number(fail[1]), warn: 0 }
   }
   return null
 }
 
 /**
- * 计数与退出码的一致性校验。
+ * 单条计数与它自己的退出码是否自洽（**数据完整性断言**，不是两套汇总互校）。
  *
- * 为什么需要：门禁是两层数据——**步骤自己的计数**（`[gate] x ok=N fail=M`）与**调度器的汇总**。
- * 两层不互相校验时会出现自相矛盾的输出：例如某步报 `fail=11`，而汇总仍是 `ok=11 fail=0` 且
- * exit 0。今天的实况是「假报 11」尚不可怕，可怕的是反过来——真 11 处问题却被汇总算成通过。
+ * 汇总行现在由同一条结果数组 `reduce` 出来（见 `check-gates`），结构上不可能与子行矛盾；
+ * 本函数校验的是另一件事：**某条记录自称 fail>0，而它的进程退出码却是 0**。
+ * 这种情况真实发生过（`git diff --check` 的 CRLF `warning:` 被计成 fail，步骤 exit 0），
+ * 而它比“汇总算错”更危险——数据本身就在说谎时，汇总再自洽也只是把一个假数放大。
  *
- * 规则：**步骤自称有失败（fail>0）时，它的退出码必须非零**；两者不一致即视为门禁失败。
+ * 规则：`fail>0` 时退出码必须非零；不一致即视为门禁失败。
  *
  * @param {number|null} status 进程退出码（null 视为未知）
  * @param {{ok: number, fail: number}|null} counts 解析/计算出的计数

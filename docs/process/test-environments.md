@@ -293,7 +293,7 @@ node tools/device-smoke.mjs
   断言「不得零字节输出，且必须有可解析计数行或非零退出」；另有实测三变体（真实路径 / C: 目录联结 /
   subst 盘 / 大小写变体）跑同一道门禁，四种路径下**输出字节数完全相同（706 B）、退出码均为 0**。
   两种 cwd（仓库根 / `apps/harmony`）下输出也逐字节一致（1044 B）。
-  可解析计数行（`[gate] <name> ok=N fail=M`）现已覆盖 **11/11 道门禁**，`check-gates` 顶层固定输出
+  可解析计数行（`[gate] <name> ok=N fail=M warn=N`）现已覆盖 **11/11 道门禁**，`check-gates` 顶层固定输出
   12 行（11 道 + 汇总 `[gate] gates ok=11 fail=0`），不再出现「未输出计数行/仅凭 exit 0」这类过渡标记。
   **每一道的计数单位都写在该步骤定义上方**，因为 ok=N 的 N 如果没人看得懂，这个数就只是噪音：
 
@@ -301,13 +301,17 @@ node tools/device-smoke.mjs
   |---|---|
   | content build | 生成的动作条目数 |
   | main page check | 通过 `@Entry` 校验的注册页数 |
-  | git whitespace/style | **1 = 全仓一次行尾空白检查**（fail = 真正的问题行数；git 的 CRLF `warning:` 不算） |
+  | git whitespace/style | **1 = 全仓一次行尾空白检查**；fail = 真正的问题行数；**warn = CRLF 归一化提示行数**（不是缺陷，但保留为信号——过滤掉等于删信号） |
   | doc dead-refs | 核过的路径断言条数 |
   | web css vars / spec registry / glossary / code rules | **1 = 一次整体判定**（内部不枚举条目） |
   | knowledge base | 通过一致性检查的文档份数 |
   | dual-platform parity | 逐项比对条目数之和（21 对等 + 3 豁免 + 18 屏目录 + 6 服务端事件 + 6 契约事件 + 4 政策文本 + 8 渠道映射 + 4 首练卡 id + 5 头像色键 = 75） |
   | content gif regression | `node --test` 的 pass 数 |
 
+  **汇总行由子行派生，而不是独立算一遍**：`check-gates` 先收集每步的执行结果数组，子行与
+  `[gate] gates ...` 汇总读同一个数组（`reduce`）——两套独立计算就有两套出错的可能，历史上真出过
+  「子行 `fail=11` / 汇总 `fail=0`」。剩下的 `checkCountConsistency` 只做**数据完整性**断言：
+  某条记录自称 `fail>0` 而它自己的退出码是 0（数据本身在说谎）。
   **计数行与退出码必须互相校验**：步骤自称 `fail>0` 却 `exit 0`，`check-gates` 判为门禁失败
   （`checkCountConsistency`）。今天的实况是“假报 11”（`git diff --check` 的 CRLF `warning:` 被计成失败），
   本身不可怕；可怕的是反过来——真 11 处问题却被汇总算成通过，两条数据互不校验时没人拦得住。
