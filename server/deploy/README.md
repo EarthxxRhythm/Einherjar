@@ -323,13 +323,24 @@ sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c 'select
 
 **开关操作（签认后才做）**：
 
+> 用户 2026-12-05 已签认条款，但**自己选了默认关闭**：签认 ≠ 立即开采集。
+> 开关只能在用户主动打开时改，且必须**先完成下面三条**，缺一条就不许执行 `update ... enabled = true`：
+>
+> 1. 隐私政策文本四处落地（`docs/legal/privacy-policy.md` + 鸿蒙 rawfile + 安卓中英两份）——
+>    否则会出现「代码能采、政策写不采」的窗口，比不开更糟；
+> 2. 迁移已在服务器执行且三条自检均过（`enabled=false` / 只有 insert 策略 / 6 个事件名）；
+> 3. 用户明确说「开」，而不是「先准备好」。准备与开启是两件事。
+
 ```sql
+-- 仅当上面三条都满足才执行
 update public.telemetry_config set enabled = true, updated_at = now() where singleton;
--- 关回去：update public.telemetry_config set enabled = false, updated_at = now() where singleton;
+-- 关回去（任何时候都可执行，不需要理由）：
+update public.telemetry_config set enabled = false, updated_at = now() where singleton;
 ```
 
 > 关闭时写入返回 201 但不落库、不计拒绝；判断「是否真在上采」只看
 > `select count(*) from public.telemetry_events where received_at > now() - interval '1 day'`。
+> 迁移本身永远不会把开关改成 true（`on conflict do nothing` + 离线断言盯着），可重复执行。
 
 ### 备份（每日 03:30，已装 cron）
 
