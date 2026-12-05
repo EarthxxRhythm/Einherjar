@@ -271,7 +271,11 @@ export struct HomeContent {
         .height('100%')
         .backgroundColor(PrototypeTokens.BG_INK)
       Column() {
-        Column() {
+        // 内容区必须可滚动：320vp 窄屏下首练卡比视口高，没有滚动时主 CTA 会永久压在
+        // 浮层底栏后面（实测 320×533vp：CTA 在 1451–1571px，底栏顶边约 1285px，且页面
+        // 完全不可滚动——不是「差一屏」，是点不到）。393vp 参考屏内容本来就放得下，
+        // 加 Scroll 不改变它的观感。
+        Scroll() {
           Column() {
             Column({ space: 5.4 }) {
               Text(this.state.currentDateText)
@@ -323,6 +327,9 @@ export struct HomeContent {
         }
         .layoutWeight(1)
         .width('100%')
+        // 不画滚动条、不做边缘回弹：首页不是列表，滚动只是为了让窄屏能够到底。
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.None)
       }
       .width('100%')
       .height('100%')
