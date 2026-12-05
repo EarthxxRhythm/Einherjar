@@ -3,7 +3,7 @@
  *
  * 覆盖「计划 Tab」数据源切换后新增的映射逻辑：由计划组已启用的预置计划
  * （UserPlan）构建日卡片，以及短标签 / 焦点肌群 / 副标题 / 位置徽标的口径。
- * 对齐真实预置数据（preset_ppl 三分化 · 谭成义 / preset_bro_split 五分化）。
+ * 对齐真实预置数据（preset_ppl 三分化 / preset_bro_split 五分化）。
  */
 import { describe, it, expect } from '@ohos/hypium'
 import TrainingPlanService, {

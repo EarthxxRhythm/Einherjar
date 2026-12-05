@@ -10,7 +10,7 @@
 
     <!-- Summary card -->
     <string name="plangroup_summary_label">Plan group</string>
-    <string name="plangroup_name">Push/Pull/Legs split (3 days)</string>
+    <string name="plangroup_name">3-day split</string>
     <string name="plangroup_desc">Cycles through movement patterns: push (chest, shoulders, triceps), pull (back, biceps), legs (lower body). Each muscle group is trained 1-2 times a week, and it suits lifters at any stage.</string>
     <string name="plangroup_tag_audience">All levels</string>
     <string name="plangroup_tag_freq">3-6 days / week</string>

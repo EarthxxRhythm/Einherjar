@@ -94,7 +94,7 @@ export default function trainingPlanServiceTest() {
       const plans = TrainingPlanService.getAllPresetPlans()
       const names = plans.map(p => p.name)
       expect(names.includes('二分化（上下肢）')).assertTrue()
-      expect(names.includes('三分化 · 谭成义')).assertTrue()
+      expect(names.includes('三分化')).assertTrue()
       expect(names.includes('四分化')).assertTrue()
       expect(names.includes('五分化')).assertTrue()
       expect(names.length).assertEqual(4)
@@ -239,7 +239,7 @@ export default function trainingPlanServiceTest() {
       expect(preset !== undefined).assertTrue()
 
       // Verify all fields that would be carried over
-      expect(preset!.name).assertContain('谭成义')
+      expect(preset!.name).assertEqual('三分化')
       expect(preset!.coverColor).assertContain('#')
       expect(preset!.targetAudience.length).assertLarger(0)
       expect(preset!.weeklyFrequency.length).assertLarger(0)

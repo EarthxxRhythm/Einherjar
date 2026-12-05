@@ -78,11 +78,11 @@ export default function trainingPlanServiceTest(): void {
         }
       })
 
-      it('should find the 三分化 · 谭成义 plan', 0, () => {
+      it('should find the 三分化 plan', 0, () => {
         const plan = trainingPlanService.getPresetPlanById('preset_ppl')
         expect(plan !== undefined).assertTrue()
         if (plan) {
-          expect(plan.name).assertEqual('三分化 · 谭成义')
+          expect(plan.name).assertEqual('三分化')
           expect(plan.days.length).assertEqual(3)
         }
       })
@@ -335,7 +335,7 @@ export default function trainingPlanServiceTest(): void {
         expect(presetId).assertEqual('preset_ppl')
         if (current !== null && third !== null) {
           expect(current.id).assertEqual(third.id)
-          expect(current.name).assertEqual('三分化 · 谭成义')
+          expect(current.name).assertEqual('三分化')
           expect(current.days.length).assertEqual(3)
         }
         // 单活动计划：不再累积历史副本，存的值始终只有一份计划的体量。

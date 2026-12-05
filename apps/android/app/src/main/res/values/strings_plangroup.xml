@@ -19,8 +19,11 @@
 
     <!-- 概要卡（`.pgd-summary`，OD 新版 L172-193） -->
     <string name="plangroup_summary_label">计划组</string>
-    <!-- 计划名（原型 `PLAN.name`，OD 新版 L438） -->
-    <string name="plangroup_name">三分化（推拉腿）</string>
+    <!-- 计划名（原型 `PLAN.name`，OD 新版 L438）。
+         现仅在 `detail == null`（未找到该计划）时作为顶栏标题兜底；命中真实数据时用 `detail.name`。
+         值必须与真实预置 `preset_ppl` 的显示名一致（`PresetPlans` / `TrainingPlanService`），
+         否则未找到页会显示一个仓库里已不存在的计划名。 -->
+    <string name="plangroup_name">三分化</string>
     <!-- 计划描述（原型 `PLAN.desc`） -->
     <string name="plangroup_desc">按动作模式循环：推（胸、肩、三头）、拉（背、二头）、腿（下肢）。每个部位每周练 1-2 次，适合各阶段训练者。</string>
     <!-- 概要卡三标签（原型同级字段 `audience`/`freq`/`totalDays` 拼装，OD 新版 L443） -->

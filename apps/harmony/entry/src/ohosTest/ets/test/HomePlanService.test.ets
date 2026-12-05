@@ -135,7 +135,7 @@ export default function homePlanServiceTest(): void {
 
         expect(summary.hasTodayWorkout).assertTrue()
         expect(summary.planId).assertEqual(currentPlan.id)
-        expect(summary.planName).assertEqual('三分化 · 谭成义')
+        expect(summary.planName).assertEqual('三分化')
         expect(summary.todayTitle).assertEqual(trainingDay.dayLabel)
         expect(summary.todayExerciseCount).assertEqual(trainingDay.exercises.length)
         expect(summary.todayMuscleGroupCount).assertEqual(3)

@@ -788,7 +788,7 @@ private fun CheckIcon(modifier: Modifier = Modifier, color: Color = Color.Unspec
 //
 // 历史：本区块原为原型 `PLAN` 的逐字硬编码副本（OD 新版 L437-477），与计划列表页
 // 消费的 `PresetPlans.ALL` 是**两条独立数据源**——列表页已接真实数据、详情页仍读硬编码，
-// 导致「三分化（推拉杆）」等文案与真实预置计划（`preset_ppl` = 「三分化 · 谭成义」）对不上。
+// 导致「三分化（推拉腿）」等文案与真实预置计划（`preset_ppl` = 「三分化」）对不上。
 // 现改为与鸿蒙 `PlanGroupDetailContent.ets:89-90` 同构：`getPresetPlanById(planId)` 取数后映射。
 //
 // `FrameSpec.ExerciseRef` 只有 (name, targetMuscle, sets, reps)——**无器械/要领字段**

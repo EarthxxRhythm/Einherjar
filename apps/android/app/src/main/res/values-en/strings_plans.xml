@@ -23,7 +23,7 @@
 
     <!-- Prototype `GROUPS` static baseline (verbatim port; not referenced yet) -->
     <string name="plans_baseline_upper_lower_name">Upper/Lower split (2 days)</string>
-    <string name="plans_baseline_ppl_name">Push/Pull/Legs split (3 days)</string>
+    <string name="plans_baseline_ppl_name">3-day split</string>
     <string name="plans_baseline_split4_name">4-day split</string>
     <string name="plans_baseline_split5_name">5-day split</string>
     <string name="plans_baseline_audience_beginner">Beginner to intermediate</string>

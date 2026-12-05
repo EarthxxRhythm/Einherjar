@@ -122,7 +122,7 @@ class SessionAndPlanTest {
     fun `预置计划四套_名字_id_天数对齐源`() {
         assertEquals(4, PresetPlans.count())
         assertEquals(
-            listOf("二分化（上下肢）", "三分化 · 谭成义", "四分化", "五分化"),
+            listOf("二分化（上下肢）", "三分化", "四分化", "五分化"),
             PresetPlans.ALL.map { it.name },
         )
         assertEquals(
@@ -199,7 +199,7 @@ class SessionAndPlanTest {
     fun `启用预置计划_克隆为我的计划并设为当前_模板不被污染`() = runBlocking {
         val store = createStore()
         val enabled: UserPlan = TrainingPlanRepository.enablePlan(store, "preset_ppl")!!
-        assertEquals("三分化 · 谭成义", enabled.name)
+        assertEquals("三分化", enabled.name)
         assertTrue(enabled.id.startsWith("user_plan_"))
 
         TrainingPlanRepository.clearLocal()
