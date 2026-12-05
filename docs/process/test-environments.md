@@ -348,6 +348,9 @@ node tools/device-smoke.mjs
 - **派验证任务前先确认三件事**（2026-12-05）：① 验的是哪个 sha（`git log -1` / `git merge-base --is-ancestor`）；② 命令在当前树能否命中（`-ClassNames` 是否真的匹配到用例）；③ 预期输出长什么样（例：`tests run` 应约等于多少）。
   否则“绿”可能是验了别的东西：修复前的 sha、不命中的过滤、或没跑完的批次。**“让它去验”本身也要先验。**
 - **`-ClassNames` 过滤不命中同样产出 `tests run: 0`**（2026-12-05）：`ohos-test.ps1 -ClassNames "<describe 全名>"` 在该 suite 上三次尝试均 0 tests（批次 `20261205-212749-p21556`：`status: failed · tests run: 0 · failure: 0 · result code: 0`）。也就是说 **class 过滤不生效 ≠ 没有失败**。所以：① 不得用 `-ClassNames` 作为通过依据；② 定向验证只能用全量批次 + 在日志里核到目标用例名；③ `tests run: 0` 与“过滤没命中”都要先归因再下结论。
+- **设备可用性必须探针化，不得以 `hdc list targets` 为证**（2026-12-05）：`list targets` 显示 `Connected` 不等于设备可用——实测存在“list 显示 Connected，一跑测试即报 `target is listed but not usable yet … Offline`”的反复抖动（模拟器，重启后仍偶发）。
+  要求：跑设备证据前先做一次真实可用性探针（短 `aa start` 或 `hdc shell echo`），成败即判；summary 写 `device_probe: <命令> → ok/failed`。
+  报告写法：设备环境不稳时写「**验收能力受限**」并附 `device_probe`，不要写成“测试偶尔失败”——后者会让人去查代码，前者指向环境。
 - **`ohos-test.ps1` 不出 `[gate]` 行是故意的，不要“补全”**：它以 `ohos-test-summary.md` 的五个字段（status / tests / pass / failure / error）为唯一真源，再包一层计数行就是造第二个真源，两个真源必然会在某天不一致。
 - **旧 HAP 假绿的治本方案（下一阶段，尚未实现）**：目标不是“加个提醒”，而是让旧包**默认不可能**进入证据链。
   1. `ohos-test.ps1` 默认即强制重建（`-ForceBuild` 语义为默认）；
