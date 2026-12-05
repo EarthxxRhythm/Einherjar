@@ -31,6 +31,7 @@
 // 运行：node tools/check-parity.mjs（cwd 任意，路径由本文件位置推导）
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { emitCountLine, isDirectRun as isDirectInvocation } from './gate-cli.mjs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -1027,9 +1028,22 @@ function main() {
   const androidLoginPairs = parseLoginMethodTable(androidLoginMethodText)
   findings.push(...checkLoginMethodParity(harmonyLoginPairs, androidLoginPairs))
 
+  // 检查项总数：各类被逐项比对的条目数之和（用来让「跑了多少」可核，而不是只看有没有红）。
+  const checkedItems =
+    parsed.parity.length +
+    parsed.exemptions.length +
+    screenDirs.length +
+    (serverTelemetry === null ? 0 : serverTelemetry.size) +
+    (contractTelemetry === null ? 0 : contractTelemetry.size) +
+    policyStates.length +
+    harmonyLoginPairs.length +
+    harmonyFirstWorkoutIds.length +
+    5 /* 头像色 5 个具名键 */
+
   if (findings.length > 0) {
     console.error(`[dual-platform] ${findings.length} 处不一致：`)
     for (const finding of findings) console.error(`  - ${finding}`)
+    emitCountLine('parity', Math.max(0, checkedItems - findings.length), findings.length)
     process.exit(1)
   }
 
@@ -1043,17 +1057,25 @@ function main() {
       `隐私政策 ${policyStates.length} 份事件表与契约同集、` +
       `登录渠道映射 ${harmonyLoginPairs.length} 条两端同值`
   )
+  // 机器可读计数行：check-gates 用它判断「本门禁真的执行了」。
+  // 零输出 / 无计数行的门禁一律判未执行（第六种假绿），不得当通过。
+  emitCountLine('parity', checkedItems, 0)
 }
 
-const isDirectRun =
-  process.argv[1] !== undefined &&
-  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+// 仅在直接执行本文件时运行门禁；被 import（例如单测）时只暴露工具函数。
+//
+// 判据必须对**两侧都取 realpath**：只比字符串（`resolve(a) === resolve(b)`）时，经 C: 联结 /
+// subst / 大小写不同路径调用会判 false → main() 不跑 → 零字节输出 + exit 0（假绿）。
+// 见 tools/gate-cli.mjs 顶部说明。
+const isDirectRun = isDirectInvocation(import.meta.url)
 
 if (isDirectRun) {
   try {
     main()
   } catch (error) {
+    // 任何异常都必须非零退出，并且**不留空输出**：调用方据此判红。
     console.error(error instanceof Error ? error.message : String(error))
+    emitCountLine('parity', 0, 1)
     process.exit(1)
   }
 }

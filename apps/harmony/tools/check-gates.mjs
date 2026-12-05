@@ -1,3 +1,4 @@
+import { emitCountLine, isDirectRun as isDirectInvocation, parseCountLine } from './gate-cli.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -138,6 +139,9 @@ function main() {
       name: 'git whitespace/style',
       command: 'git',
       args: ['diff', '--check'],
+      // `git diff --check` 成功时**本就零输出**（它只在有行尾空白时才说话）。
+      // 零输出判红只适用于「本该打点东西」的脚本，否则会把这道门禁误判成没执行。
+      quietOnSuccess: true,
       help: '清理制表符/尾随空白后重跑。'
     },
     {
@@ -174,6 +178,8 @@ function main() {
       name: 'dual-platform parity',
       command: 'node',
       args: ['tools/check-parity.mjs'],
+      // 已接 gate-cli 的计数行（`[gate] parity ok=N fail=M`）；缺了就是没真正执行。
+      requireCount: true,
       help: '双端对等清单与代码不一致。修法：新屏加到 docs/process/dual-platform-parity.md 的对等清单，或加进已知不对称表并写清理由与复核方式；上架身份不一致时对齐 applicationId 与 bundleName。'
     },
     {
@@ -190,16 +196,57 @@ function main() {
     }
   ]
 
+  // 非 fail-fast：每一步都跑完再汇总。原因：门禁之间有依赖（知识库清单由生成器产出，
+  // 生成器坏了会连带 glossary/specs 红），fail-fast 只会看到第一个症状。
+  const failures = []
+  let passed = 0
   for (const step of steps) {
     const result = runCommand(step.command, step.args)
-    if (result.status !== 0) {
-      throw new Error(
-        ` [build-gates] ${step.name} failed (exit ${result.status})\n` +
-        `${parseOutput(result.output)}\n` +
-        `建议: ${step.help}`
-      )
+    const text = String(result.output ?? '')
+    // 零输出 = 该脚本没真正执行（历史成因：入口守卫只比字符串，经联结调用时 main() 不跑）。
+    // 这种「退出码 0 + 零字节」是最危险的假绿，必须与真失败同等对待。
+    if (result.status === 0 && text.trim().length === 0 && step.quietOnSuccess !== true) {
+      failures.push({
+        name: step.name,
+        detail:
+          '[build-gates] 零输出且 exit 0：该门禁没有真正执行（入口守卫失效？路径不同写法？）\n' +
+          '建议: 用真实路径（D:\\...）直接跑一次该脚本；预期它至少打一行 [gate] <name> ok=N fail=M。',
+      })
+      continue
     }
+    if (result.status !== 0) {
+      failures.push({
+        name: step.name,
+        detail: `[build-gates] ${step.name} failed (exit ${result.status})\n${parseOutput(text)}\n建议: ${step.help}`,
+      })
+      continue
+    }
+    passed += 1
     console.log(`[build-gates] ${step.name} passed`)
+    const counted = parseCountLine(text)
+    if (counted !== null) {
+      console.log(`[build-gates] ${step.name} 计数 ${counted.name} ok=${counted.ok} fail=${counted.fail}`)
+    } else if (step.requireCount === true) {
+      // 声明了 requireCount 的步骤必须给可解析计数行，否则按「未执行/不可核」判红。
+      failures.push({
+        name: step.name,
+        detail:
+          `[build-gates] ${step.name} 通过但未输出可解析计数行（预期 [gate] <name> ok=N fail=M）\n` +
+          '建议: 在该脚本正常结束处调用 gate-cli.mjs 的 emitCountLine；零输出/无计数不得当通过。',
+      })
+      continue
+    } else {
+      // 还没接计数行的步骤：显式记录「没有可核计数」，不让它冒充「已核对」。
+      console.log(`[build-gates] ${step.name} 未输出计数行（仅凭 exit 0 判定通过）`)
+    }
+  }
+
+  if (failures.length > 0) {
+    for (const failure of failures) {
+      console.error(failure.detail)
+    }
+    emitCountLine('gates', passed, failures.length)
+    throw new Error(`[build-gates] ${failures.length} 道门禁未通过：${failures.map((f) => f.name).join(', ')}`)
   }
 
   // ---- ArkTS 编译门禁 ----
@@ -207,6 +254,7 @@ function main() {
   // 从未真正调用编译器 —— 于是「main_pages.json 注册了 5 个不存在的页面」
   // 这类 HEAD 级破损长期潜伏。现在改为真实编译，且无法编译时绝不声称通过。
   if (skipBuild) {
+    emitCountLine('gates', passed, 0)
     console.warn('[build-gates] ⚠ --skip-build：ArkTS 编译门禁被显式跳过，产物未经编译验证。')
     console.warn('[build-gates] ⚠ --skip-build：build-profile.json5 的「构建前后不变」不变式本次未验证。')
     console.warn('[build-gates]   仅在明确已知编译状态时使用；提交前请去掉该参数。')
@@ -253,18 +301,21 @@ function main() {
     )
   }
   console.log('[build-gates] ArkTS 编译通过')
+  emitCountLine('gates', passed + 1, 0)
 }
 
 // 仅在直接执行本文件时运行门禁；被 import（例如单测）时只暴露工具函数。
-const isDirectRun =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+// 判据对两侧都取 realpath（见 tools/gate-cli.mjs）：只比字符串时，经 C: 联结 / subst /
+// 大小写不同路径调用会判 false → main() 不跑 → 零字节输出 + exit 0（假绿）。
+const isDirectRun = isDirectInvocation(import.meta.url)
 
 if (isDirectRun) {
   try {
     main()
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
+    // 异常路径也要留可解析计数行：调用方据此判红，而不是「没输出所以当作没事」。
+    emitCountLine('gates', 0, 1)
     process.exit(1)
   }
 }

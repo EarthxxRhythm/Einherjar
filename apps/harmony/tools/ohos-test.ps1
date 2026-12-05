@@ -676,3 +676,16 @@ finally {
   Write-Host ''
   Write-Host ('[FitTracker OhosTest] Summary written to ' + $RunSummaryPath)
 }
+
+# Exit code must agree with the summary status.
+# History: this script returned 0 even when the summary said "status: failed", so CI (which only
+# looks at the exit code) treated a red run as green (false-green class 2).
+# Now: failed / blocked-* exit non-zero; passed / check-only exit 0.
+# The judge is still the summary status; the exit code only amplifies it.
+if ($runStatus -eq "failed" -or $runStatus -eq "blocked-device-lock" -or $runStatus -eq "blocked-device-interrupted") {
+  Write-Host ("[FitTracker OhosTest] EXIT 1 (status=" + $runStatus + ")")
+  exit 1
+}
+
+Write-Host ("[FitTracker OhosTest] EXIT 0 (status=" + $runStatus + ")")
+exit 0

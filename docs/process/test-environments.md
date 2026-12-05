@@ -282,6 +282,21 @@ node tools/device-smoke.mjs
   已知不稳定线索（未归因、未复现）：同一棵树、同一参数下设备侧偶发 `App died`，位置集中在备份相关用例附近；重跑即通过。
 - **多设备环境必须显式 `-DeviceId`，否则 `tests run: 0` 会被当成通过**（2026-12-05）：同时开着 Narrow320 + Pura 90 时，`ohos-test.ps1` 未指定设备会选中无目标设备的实例，产出 `status: failed · device id: (空) · tests run: 0 · failure: 0`——批次目录、summary、退出码一应俱全，**但一条测试都没跑**。这是第六种假绿，也是目前最接近“无数据”的一种。
   操作性要求：多设备环境跑 ohosTest 必须 `-DeviceId 127.0.0.1:5555`（其余设备停掉），且 `tests run: 0` **一律判未执行，不得当通过**。
+- **门禁不得再出「零输出 + exit 0」**（2026-12-05）：仓库里 16 个门禁脚本原先都用
+  `resolve(argv[1]) === resolve(fileURLToPath(import.meta.url))` 判定「是否直接运行」。这个比较只比字符串，
+  经 C: 目录联结 / `subst` 盘 / 大小写不同的路径调用时判 false → `main()` 不跑 →
+  **零字节输出 + exit 0**，CI 当成通过而实际一条检查都没跑。
+  现已改为 `tools/gate-cli.mjs` 的 `isDirectRun`：两侧都取 `realpathSync.native` 再比。
+  同时 `check-gates.mjs` 不再 fail-fast（每道门禁都跑完再汇总），并且对「本该有输出却零输出」的步骤
+  直接判红（`git diff --check` 这类成功后本就静默的步骤显式标 `quietOnSuccess`）。
+  变异证据：`tools/gate-cli.test.mjs` 用**目录联结**与 **subst 盘**真实复现「经联结调用」，
+  断言「不得零字节输出，且必须有可解析计数行或非零退出」。
+  **仍未完成**：可解析计数行（`[gate] <name> ok=N fail=M`）目前只有 `check-parity` 与 `check-gates`
+  自己提供；其余 9 道门禁仍按 exit 0 判定，`check-gates` 会把「未输出计数行」逐条打印出来，
+  以便后续逐个补齐——**不要把这行 marker 读成「已核对」。**
+- **`ohos-test.ps1` 的退出码必须与 summary 一致**（2026-12-05）：原先 `status: failed` 仍返回 0，
+  CI 只看退出码就把红当绿。现在 failed / blocked-* 一律 `exit 1`，passed / check-only `exit 0`；
+  判据仍是 summary 的 status 与计数，退出码只做放大器。
 - **判“跑的是新代码”看独有输出，不看 mtime / 退出码**（2026-12-05）：`-ForceBuild` 时 hvigor 可能报 `UP-TO-DATE`、HAP mtime 仍是上一次构建的时间，这**不能**当作“跑的是旧包”，也**不能**当作“跑的是新包”。可靠判据是**只有新代码才会产生的输出**——例如本次跑出了 `class=TelemetryService — 4xx 不重试`、`FirstWorkoutPlanService — D5 启用时点` 这两组只存在于新文件的用例，旧包不可能产生它们。
   反过来同样成立：要断言“跑的确实是旧包/旧 sha”，也须给这种结构性证据，而不是引用文件时间。**报告里写“已重跑”时，必须附一条“为什么能确定它跑的是新代码”。**
 - **派验证任务前先确认三件事**（2026-12-05）：① 验的是哪个 sha（`git log -1` / `git merge-base --is-ancestor`）；② 命令在当前树能否命中（`-ClassNames` 是否真的匹配到用例）；③ 预期输出长什么样（例：`tests run` 应约等于多少）。
