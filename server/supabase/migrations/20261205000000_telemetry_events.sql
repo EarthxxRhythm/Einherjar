@@ -17,18 +17,34 @@
 --   workout_started / workout_completed / review_viewed
 --
 -- ── 写入端点（客户端按这个接，改一次客户端就要改一次）────────────────────────
+-- 两条路径，同一套校验（都走下面的行级守卫，不存在「第二份规则」）：
+--
+-- ① 单条（简单，推荐先用这条）
 --   POST {SUPABASE_URL}/rest/v1/telemetry_events
 --   apikey: <publishable key>
 --   Authorization: Bearer <登录态 access_token>        -- 匿名不带 → 401
 --   Content-Type: application/json
 --   Prefer: return=minimal
---   体：单条对象（不要批量数组——一坏整批失败，还连累同批合法事件）
+--   体：单条对象
 --     {"event_name":"plan_enabled","occurred_at":"2026-12-05T09:12:33Z",
 --      "install_id":"8f3c1d2e9a7b4c60","platform":"harmony","app_version":"1.0.0",
 --      "props":{"source":"preset"}}
---   码：201 成功（开关关闭时也是 201，但不落库）／401 无 token 或匿名／
---       400 + {"code":"P0001","message":"telemetry_reject:<reason>"} 非法载荷／
+--   码：201 已收下（开关关闭时也是 201，但不落库，用 dropped 语义見下）/ 401 无 token 或匿名 /
+--       400 + {"code":"P0001","message":"telemetry_reject:<reason>"} 非法载荷 /
 --       400 + 23502/23514/22P02 结构兜底
+--   → 单条时 accepted/rejected 由状态码就能确定：201 = accepted 1 / rejected 0；
+--     400 = accepted 0 / rejected 1（reason 在 message 里）。客户端立即知道自己被拒了。
+--
+-- ② 批量（客户端要一次发多条的，走这个 RPC；单条也能用）
+--   POST {SUPABASE_URL}/rest/v1/rpc/telemetry_ingest
+--   同上的 apikey / Authorization / Content-Type
+--   体：{"p_events":[ {事件对象}, {事件对象} ]}     -- 上限 50 条，单条 > 4KB 拒绝
+--   码：200 + {"accepted":2,"rejected":3,"dropped":0,"reasons":{"props_key_not_allowed":2,...}}
+--       accepted = 真正落库条数，rejected = 校验拒绝条数，dropped = 开关关闭时未落库条数（不是错误）
+--       401 无 token / 匿名（函数先查 auth.uid()）
+--   为什么用 RPC 而不是直写数组：直写数组时一条非法就整批 400，合法事件一起丢；
+--   RPC 内部逐条 savepoint，坏行只算 rejected，好行照落，并在同一事务里把拒绝计数写进
+--   telemetry_rejections（可运维查询）。
 --
 -- ── 非法载荷 = 硬拒（不是静默丢）────────────────────────────────────────────
 -- 事件名不在清单、props 键不在白名单、值越界、类型不对、大小写变形（如 Plan_Enabled）
@@ -36,9 +52,16 @@
 --   event_name_not_allowed / platform_not_allowed / install_id_invalid /
 --   app_version_invalid / occurred_at_out_of_range / props_not_object /
 --   privacy_forbidden_key / props_key_not_allowed / props_value_not_allowed
--- 日志里带固定前缀 `telemetry_reject:`，观测命令见 server/deploy/README.md「埋点表运维」。
--- ⚠ 硬拒意味着同一事务内的计数会一起回滚：**库里没有拒绝账本**，拒绝量只能从
---   Postgres / PostgREST 日志数。要长期账本就得改成 Edge Function 自己记行（另案）。
+-- 批量路径由 RPC 逐条捕获这些拒绝并汇总成 accepted/rejected/reasons（见上）。
+-- ⚠ 单条直写被拒时，同一事务内的计数会一起回滚：这条路径的拒绝量只能从
+--   Postgres / PostgREST 日志数（前缀 `telemetry_reject:`，命令见 server/deploy/README.md）。
+--   批量 RPC 的拒绝计数会落 telemetry_rejections 表（那是独立事务，不会被回滚）。
+--
+-- ── detail 只放形状，不放进来的值 ─────────────────────────────────────────
+-- 拒绝详情的 detail 里只允许：键名、字段长度、jsonb 类型、时间戳。
+-- **永远不存客户端的文本值**——一个写错的客户端可能把手机号发进 `method` 或 `event_name`，
+-- 把它原样写进拒绝表就等于「在隐私校验分支里把隐私数据收了下来」。
+-- （tools/check-telemetry-sql.test.mjs 会用静态断言盯住这条）
 --
 -- ── 隐私红线（改动本文件前先读这一节，review checklist 逐条对照）───────────────
 -- props 白名单之外的一切键一律硬拒。以下载荷**永久禁止**：
@@ -226,16 +249,17 @@ begin
   -- ② 事件名白名单（严格区分大小写，不做归一化；也挡住了 launch）
   v_allowed := public.telemetry_event_props_allowlist(new.event_name);
   if v_allowed is null then
+    -- detail 只留长度：非法事件名可能是一个写错的客户端塞进来的手机号/邮箱
     perform public.telemetry_reject(
       'event_name_not_allowed',
-      jsonb_build_object('event_name', left(new.event_name, 64), 'platform', new.platform));
+      jsonb_build_object('event_name_length', length(new.event_name)));
     return null;
   end if;
 
   -- ③ 基础字段形状
   if new.platform is null or new.platform not in ('harmony', 'android') then
     perform public.telemetry_reject(
-      'platform_not_allowed', jsonb_build_object('platform', new.platform));
+      'platform_not_allowed', jsonb_build_object('platform_length', length(new.platform)));
     return null;
   end if;
 
@@ -247,7 +271,7 @@ begin
 
   if new.app_version is null or new.app_version !~ '^[A-Za-z0-9._+-]{1,32}$' then
     perform public.telemetry_reject(
-      'app_version_invalid', jsonb_build_object('app_version', left(new.app_version, 32)));
+      'app_version_invalid', jsonb_build_object('app_version_length', length(new.app_version)));
     return null;
   end if;
 
@@ -300,7 +324,8 @@ begin
       if jsonb_typeof(v_value) <> 'number' or v_raw !~ '^[0-9]{1,3}$' or v_raw::numeric > 500 then
         perform public.telemetry_reject(
           'props_value_not_allowed',
-          jsonb_build_object('key', v_key, 'type', jsonb_typeof(v_value)));
+          jsonb_build_object('key', v_key, 'type', jsonb_typeof(v_value),
+                             'value_length', length(v_raw)));
         return null;
       end if;
     else
@@ -310,7 +335,8 @@ begin
          or not ((v_value #>> '{}') = any (v_enum)) then
         perform public.telemetry_reject(
           'props_value_not_allowed',
-          jsonb_build_object('key', v_key, 'type', jsonb_typeof(v_value)));
+          jsonb_build_object('key', v_key, 'type', jsonb_typeof(v_value),
+                             'value_length', length(v_value #>> '{}')));
         return null;
       end if;
     end if;
@@ -326,7 +352,110 @@ create trigger trg_telemetry_guard_ingest
   for each row
   execute function public.telemetry_guard_ingest();
 
--- ── 6. 保留期清理（180 天；当前手动，见文件头） ─────────────────────────────
+-- ── 6. 拒绝计数（只给批量 RPC 用；只存 reason + 条数，不存任何客户端值）───────
+-- 为什么单条直写不记这里：单条被拒时整条 INSERT 报错，本事务内的 INSERT 也会一起回滚，
+-- 写进去只会是假数据。批量 RPC 把每条放进 savepoint，失败只回滚那一条，外层事务照常提交，
+-- 所以那里的计数是真的。
+create table if not exists public.telemetry_rejections (
+  id          bigserial primary key,
+  reason      text not null,
+  event_count integer not null check (event_count > 0),
+  reported_at timestamptz not null default now()
+);
+
+create index if not exists idx_telemetry_rejections_reason
+  on public.telemetry_rejections (reason, reported_at desc);
+
+alter table public.telemetry_rejections enable row level security;
+-- 不建任何策略：拒绝计数是运维面数据，只给 service_role / 后台看。
+
+-- ── 7. 批量入口（可选路径；与单条直写共用同一个行级守卫，不存在第二份校验规则）──
+-- 逐条 savepoint：一条非法只让它自己 failed，好行照落；返回 accepted / rejected / dropped / reasons。
+-- dropped = 开关关闭时被静默丢掉的条数（不是错误，客户端不该重试）。
+create or replace function public.telemetry_ingest(p_events jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_total    integer;
+  v_rows     integer;
+  v_event    jsonb;
+  v_reason   text;
+  v_accepted integer := 0;
+  v_dropped  integer := 0;
+  v_rejected integer := 0;
+  v_reasons  jsonb := '{}'::jsonb;
+begin
+  if auth.uid() is null then
+    raise exception using errcode = '42501', message = 'telemetry_reject:not_authenticated';
+  end if;
+
+  if p_events is null or jsonb_typeof(p_events) <> 'array' then
+    raise exception using errcode = 'P0001', message = 'telemetry_reject:events_not_array';
+  end if;
+
+  v_total := jsonb_array_length(p_events);
+  if v_total > 50 then
+    raise exception using errcode = 'P0001', message = 'telemetry_reject:batch_too_large';
+  end if;
+
+  for v_event in select * from jsonb_array_elements(p_events) loop
+    begin
+      -- 单条载荷上限：埋点都是小对象，4KB 以上的东西不是埋点
+      if v_event is null
+         or jsonb_typeof(v_event) <> 'object'
+         or octet_length(v_event::text) > 4096 then
+        raise exception using errcode = 'P0001', message = 'telemetry_reject:payload_too_large';
+      end if;
+
+      insert into public.telemetry_events (event_name, occurred_at, install_id, platform, app_version, props)
+      values (
+        v_event ->> 'event_name',
+        (v_event ->> 'occurred_at')::timestamptz,
+        v_event ->> 'install_id',
+        v_event ->> 'platform',
+        v_event ->> 'app_version',
+        case when v_event ? 'props' then v_event -> 'props' else null end
+      );
+
+      get diagnostics v_rows = row_count;
+      if v_rows = 0 then
+        v_dropped := v_dropped + 1;   -- 开关关闭，守卫静默丢行
+      else
+        v_accepted := v_accepted + 1;
+      end if;
+    exception when others then
+      -- 只认自己的拒绝前缀；其余（类型转换失败等）统一归 payload_invalid，绝不冒泡整批失败
+      v_reason := coalesce(substring(sqlerrm from '^telemetry_reject:([a-z_]+)'), 'payload_invalid');
+      v_rejected := v_rejected + 1;
+      v_reasons := jsonb_set(
+        v_reasons,
+        array[v_reason],
+        to_jsonb(coalesce((v_reasons ->> v_reason)::integer, 0) + 1),
+        true
+      );
+    end;
+  end loop;
+
+  -- 计数落库（reason + 条数；不存任何客户端值）
+  if v_rejected > 0 then
+    insert into public.telemetry_rejections (reason, event_count)
+    select key, (value #>> '{}')::integer
+    from jsonb_each(v_reasons);
+  end if;
+
+  return jsonb_build_object(
+    'accepted', v_accepted,
+    'rejected', v_rejected,
+    'dropped', v_dropped,
+    'reasons', v_reasons
+  );
+end;
+$$;
+
+-- ── 8. 保留期清理（180 天；当前手动，见文件头） ─────────────────────────────
 create or replace function public.telemetry_purge(p_keep_days integer default 180)
 returns bigint
 language plpgsql
@@ -340,16 +469,23 @@ begin
   delete from public.telemetry_events
   where received_at < now() - make_interval(days => v_keep);
   get diagnostics v_deleted = row_count;
+
+  delete from public.telemetry_rejections
+  where reported_at < now() - make_interval(days => v_keep);
+
   return v_deleted;
 end;
 $$;
 
--- ── 7. 权限收口 ─────────────────────────────────────────────────────────────
+-- ── 9. 权限收口 ─────────────────────────────────────────────────────────────
 alter table public.telemetry_events enable row level security;
 
 -- 先收回 PUBLIC 的默认权限（Postgres 对新建表默认给 PUBLIC 部分权限，Supabase 另有默认 grant）
 revoke all on public.telemetry_events from public;
 revoke all on public.telemetry_config from public;
+revoke all on public.telemetry_rejections from public;
+revoke all on sequence public.telemetry_rejections_id_seq from public;
+revoke all on function public.telemetry_ingest(jsonb) from public;
 
 -- 唯一的写入策略：登录态、只能 insert。
 drop policy if exists "telemetry_events_insert_authenticated" on public.telemetry_events;
@@ -367,11 +503,15 @@ begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
     execute 'revoke all on public.telemetry_events from anon';
     execute 'revoke all on public.telemetry_config from anon';
+    execute 'revoke all on public.telemetry_rejections from anon';
+    execute 'revoke all on function public.telemetry_ingest(jsonb) from anon';
   end if;
   if exists (select 1 from pg_roles where rolname = 'authenticated') then
     execute 'grant insert on public.telemetry_events to authenticated';
     execute 'revoke select, update, delete, truncate, references, trigger on public.telemetry_events from authenticated';
     execute 'revoke all on public.telemetry_config from authenticated';
+    execute 'revoke all on public.telemetry_rejections from authenticated';
+    execute 'grant execute on function public.telemetry_ingest(jsonb) to authenticated';
     execute 'revoke all on function public.telemetry_known_events() from authenticated';
     execute 'revoke all on function public.telemetry_event_props_allowlist(text) from authenticated';
     execute 'revoke all on function public.telemetry_event_prop_values(text, text) from authenticated';
@@ -382,6 +522,9 @@ begin
   if exists (select 1 from pg_roles where rolname = 'service_role') then
     execute 'grant select, insert, update, delete on public.telemetry_events to service_role';
     execute 'grant select, update on public.telemetry_config to service_role';
+    execute 'grant select on public.telemetry_rejections to service_role';
+    execute 'grant usage, select on sequence public.telemetry_rejections_id_seq to service_role';
+    execute 'grant execute on function public.telemetry_ingest(jsonb) to service_role';
     execute 'grant execute on function public.telemetry_purge(integer) to service_role';
   end if;
 end;
@@ -394,12 +537,17 @@ revoke all on function public.telemetry_event_prop_values(text, text) from publi
 revoke all on function public.telemetry_forbidden_props() from public;
 revoke all on function public.telemetry_reject(text, jsonb) from public;
 revoke all on function public.telemetry_purge(integer) from public;
+revoke all on function public.telemetry_ingest(jsonb) from public;
 
--- ── 8. 自检（执行后可在 SQL Editor 直接跑，确认口径） ────────────────────────
+-- ── 10. 自检（执行后可在 SQL Editor 直接跑，确认口径） ────────────────────────
 --   select enabled from public.telemetry_config;                                                  -- 必须是 false
 --   select polname, polcmd from pg_policy where polrelid = 'public.telemetry_events'::regclass;   -- 只应有 insert（polcmd = 'a'）
 --   select public.telemetry_known_events();                                                       -- 6 个事件名，无 launch
---   -- 硬拒自测（会报错，报错内容即为观测口径；执行这条前先确认开关已开）
+--   -- 批量入口回执（accepted / rejected / dropped / reasons）
+--   -- select public.telemetry_ingest('[{"event_name":"review_viewed","occurred_at":"2026-12-05T00:00:00Z","install_id":"probe-install-0001","platform":"harmony","app_version":"1.0.0"}]'::jsonb);
+--   -- 拒绝计数（只含批量路径；迁移全量值见 server/deploy/README.md）
+--   -- select reason, sum(event_count) from public.telemetry_rejections where reported_at > now() - interval '24 hours' group by 1 order by 2 desc;
+--   -- 单条硬拒自测（会报错，报错内容即为观测口径；执行前先确认开关已开）
 --   -- insert into public.telemetry_events (event_name, occurred_at, install_id, platform, app_version)
 --   --   values ('launch', now(), 'probe-install-0001', 'harmony', '1.0.0');
 --   --   期望：ERROR: telemetry_reject:event_name_not_allowed

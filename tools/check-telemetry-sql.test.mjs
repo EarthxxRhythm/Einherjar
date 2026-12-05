@@ -152,9 +152,19 @@ test('非法载荷是硬拒（RAISE P0001 + telemetry_reject: 前缀），不是
   for (const reason of REJECT_REASONS) {
     assert.equal(sql.includes(`'${reason}'`), true, `守卫缺拒绝原因「${reason}」`)
   }
-  // 拒绝不得落任何账本表：硬拒会回滚同事务计数，写「拒绝表」只会造出假数据
-  assert.equal(/create table[^;]*telemetry_rejections/.test(sql), false, '不得建拒绝账本表（硬拒时它写不进去）')
-  assert.equal(/insert into public\.telemetry_rejections/.test(sql), false)
+  // 单条直写的拒绝不落库：那条路径整条 INSERT 报错，本事务里的计数一定会被回滚
+  assert.equal(
+    /insert into public\.telemetry_rejections/.test(
+      sql.slice(0, sql.indexOf('create or replace function public.telemetry_ingest'))
+    ),
+    false,
+    '单条守卫里不得写拒绝表（会被回滚成假数据）'
+  )
+  // 拒绝表只由批量 RPC 在 savepoint 之外写
+  assert.match(
+    sql.slice(sql.indexOf('create or replace function public.telemetry_ingest')),
+    /insert into public\.telemetry_rejections \(reason, event_count\)/
+  )
 })
 
 test('静默丢行只允许出现在开关关闭分支，其余一律报警', function () {
@@ -166,4 +176,57 @@ test('静默丢行只允许出现在开关关闭分支，其余一律报警', fu
   const orphans = [...sql.matchAll(/return null;/g)].length - silentDrops.length
   const rejects = (sql.match(/perform public\.telemetry_reject\(/g) ?? []).length
   assert.equal(orphans, rejects, `有 ${orphans - rejects} 处 return null 没走硬拒（= 静默丢脏载荷）`)
+})
+
+test('拒绝详情不含客户端值（只允许键名/类型/长度/时间戳）', function () {
+  // 一个写错的客户端完全可能把手机号发进 method 或 event_name；
+  // 把它原样写进 detail 就等于「在隐私校验分支里把隐私数据收了下来」。
+  const SHAPE_KEYS = [
+    'event_name_length',
+    'platform_length',
+    'install_id_length',
+    'app_version_length',
+    'occurred_at',
+    'props_type',
+    'keys',
+    'key',
+    'type',
+    'value_length'
+  ]
+  const keys = [...sql.matchAll(/jsonb_build_object\(([\s\S]*?)\)\);/g)].flatMap((m) =>
+    [...m[1].matchAll(/'([a-z_]+)'\s*,/g)].map((k) => k[1])
+  )
+  assert.ok(keys.length > 0, '没解析到任何 detail 键，断言失灵了')
+  for (const key of keys) {
+    assert.equal(SHAPE_KEYS.includes(key), true, `detail 里的键「${key}」不在形状白名单（可能存了客户端值）`)
+  }
+  // 直接点名禁止的写法：把 new.props 的值或整段 event_name 拼进去
+  assert.equal(/new\.props\s*->>/.test(sql), false, 'detail 不得拼 props 的值（new.props ->> …）')
+  assert.equal(/left\(new\.event_name/.test(sql), false, 'detail 不得拼非法事件名本身（可能是隐私文本）')
+  assert.equal(/jsonb_build_object\('value'/.test(sql), false, 'detail 不得带 value 字段')
+})
+
+test('批量入口 telemetry_ingest：登录态、逐条 savepoint、回执带 accepted/rejected/dropped', function () {
+  const body = sql.slice(sql.indexOf('create or replace function public.telemetry_ingest'))
+  assert.match(body, /security definer/)
+  assert.match(body, /if auth\.uid\(\) is null then\s*\n\s*raise exception using errcode = '42501'/, '函数体必须自己查登录态（security definer 不能裸奔）')
+  assert.match(body, /exception when others then/, '逐条 savepoint 必须有 exception 分支，否则一条坏行会炸整批')
+  assert.match(body, /v_total > 50/, '批量上限 50 条')
+  assert.match(body, /octet_length\(v_event::text\) > 4096/, '单条载荷上限 4KB')
+  assert.match(body, /'accepted', v_accepted/)
+  assert.match(body, /'rejected', v_rejected/)
+  assert.match(body, /'dropped', v_dropped/)
+  // 拒绝原因只允许从固定前缀里取，且不得把 sqlerrm 原样返回给客户端
+  assert.match(body, /substring\(sqlerrm from '\^telemetry_reject:\(\[a-z_\]\+\)'\)/)
+  assert.match(sql, /grant execute on function public\.telemetry_ingest\(jsonb\) to authenticated/)
+  assert.match(sql, /revoke all on function public\.telemetry_ingest\(jsonb\) from anon/)
+})
+
+test('拒绝计数表只存 reason + 条数（运维可查，不含任何载荷）', function () {
+  const table = sql.match(/create table if not exists public\.telemetry_rejections \(([\s\S]*?)\);/)[1]
+  const columns = [...table.matchAll(/^\s*([a-z_]+)\s+(?:bigserial|text|integer|timestamptz)/gm)].map((m) => m[1])
+  assert.deepEqual(columns, ['id', 'reason', 'event_count', 'reported_at'])
+  assert.equal(/jsonb/.test(table), false, '拒绝表不得存 jsonb 载荷（那就是把客户端原文存下来了）')
+  assert.match(sql, /grant select on public\.telemetry_rejections to service_role/)
+  assert.match(sql, /revoke all on public\.telemetry_rejections from authenticated/)
 })
