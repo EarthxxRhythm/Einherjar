@@ -122,6 +122,9 @@ devecocli build --product default
 4. **交叉改动文件不得整文件提交**：当一个文件同时含两个会话的未提交改动时，必须逐 hunk 暂存（`git add -p`）或其他等价方式拆分，并在提交信息里写明本笔只含哪些改动。整文件 `git add` 会把另一个会话的半成品带进历史。验证方式：`git show <sha> -- <file>` 应只出现本任务的 hunk，他人改动仍在工作区。
 5. **工作区有他人未提交改动时，禁止 `git checkout` / `reset` / `restore` 作用于该文件**。需要看某个版本时，先 `git show <sha>:<path>` 输出到临时文件并人工比对，**不得直接覆写工作区**。
 6. **不得把「预存副本」当作安全网**：临时备份脚本事后无法审计（没人知道它当时存了什么、是否完整），安全网应当是“不做那个动作”。2026-12-05 已发生一次 `git checkout HEAD -- PencilAppShell.ets` 覆盖他人改动后靠预存副本恢复，表面上复原完整，但无法证明逐字节一致。
+11. **无 BOM 的 `.ps1` 里不得写非 ASCII 注释**（2026-12-06）：Windows PowerShell 5.1 对无 BOM 脚本按 ANSI 解码，UTF-8 中文注释会变成乱码并**炸成语法错误**。
+  这个坑的危险在于**报错指向语法而不是编码**——下一个人会去查括号、引号、`if` 结构，查一小时也想不到是编码。
+  两条可选解：① 注释保持 ASCII；② 存为带 BOM 的 UTF-8 并在文件头显式声明编码。改这类脚本前后各跑一次解析（`pwsh -NoProfile -Command "$null=[scriptblock]::Create((Get-Content -Raw <path>))"` 或直接 `-WhatIf` 跑一次）。
 10. **脚本读自带资源时的路径必须锚定脚本所在根，不得依赖 cwd**（2026-12-06）：HAP、模板、白名单、政策文本等，一律相对**脚本位置**解析。
   理由是同一个根因在一天内以两种面貌出现两次：`check-gates` 里的 `git diff --check` 跟随 cwd，把“全仓”静默缩成“子树”；`ohos-test.ps1` 的 `$DefaultHapPath` 也是相对路径，从仓根跑会让 summary 里的 `hap mtime/bytes` 变成假值或缺失——**刚加的新鲜度字段反被 cwd 污染**。
   同一根因反复出现，说明它不是 bug 而是一条缺失的约定。参照实现：入口 `process.chdir(appRoot)`，或显式传 `cwd: repoRoot`。
