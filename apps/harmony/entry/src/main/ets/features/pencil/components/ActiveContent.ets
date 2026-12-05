@@ -120,6 +120,14 @@ export struct ActiveContent {
   @State private livePulseLow: boolean = false
   /** 顶部动作切换条选中的动作下标（0 起）；初值 = 首个未录满动作。 */
   @State private selectedExerciseIndex: number = 0
+  /**
+   * 训练内容区（Scroll）实测高度（vp）。0 = 尚未量到。
+   *
+   * 用途：窄屏下把演示卡压到「卡底正好落在视口下沿」，让组记录整块留在折叠线以下，
+   * 而不是被视口切掉半行——320×533vp 实测卡高 280 + 组行会把「第 1 组 · 正式组」截成半行，
+   * 紧挨下方 dock 面板，读起来像叠在面板上（实为内容高于视口，非叠层）。
+   */
+  @State private scrollViewportH: number = 0
   /** 动作切换弹层开关（点顶栏动作名打开）。 */
   @State private showExercisePicker: boolean = false
   /** 名称滚动替换：0 → -28 旧名上滑淡出；28 → 0 新名升入。 */
@@ -732,6 +740,24 @@ export struct ActiveContent {
     return indexes
   }
 
+  /**
+   * 演示卡高度：默认 280（原型加高版），窄屏按视口压缩。
+   *
+   * 留 40 给上下 padding（16 + 24），保证卡底不越过折叠线；下限 180 保住图片可读性。
+   * 不压组记录的原因：组记录是训练时的操作对象，宁可让它整块在折叠线以下被滚出来，
+   * 也不要把一行字切一半。
+   */
+  private demoCardHeight(): number {
+    if (this.scrollViewportH <= 0) {
+      return 280
+    }
+    const available: number = this.scrollViewportH - 40
+    if (available >= 280) {
+      return 280
+    }
+    return Math.max(180, available)
+  }
+
   /** 该组是否已完成（实心态）。 */
   private isSetDone(index: number): boolean {
     const exercise: ActiveWorkoutExercise | undefined = this.selectedExercise()
@@ -1033,7 +1059,8 @@ export struct ActiveContent {
               usesPhotoStyle: this.exerciseUsesPhotoStyle,
               flipAngle: this.cardFlipAngle,
               recordGroups: this.recordGroups,
-              displayUnit: this.displayUnit
+              displayUnit: this.displayUnit,
+              demoHeight: this.demoCardHeight()
             })
           }
           .width('100%')
@@ -1042,6 +1069,12 @@ export struct ActiveContent {
         .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')
+        .onAreaChange((oldArea: Area, newArea: Area) => {
+          const height: number = Number(newArea.height)
+          if (Number.isFinite(height) && Math.abs(height - this.scrollViewportH) > 1) {
+            this.scrollViewportH = height
+          }
+        })
         this.dock()
       }
       .width('100%')

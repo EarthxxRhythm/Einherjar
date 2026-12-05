@@ -45,6 +45,16 @@ export struct ActiveExerciseCard {
   /** 展示单位（重量按它换算显示）。 */
   @Prop displayUnit: WeightUnit
 
+  /**
+   * 演示卡容器高度。
+   *
+   * 默认 280 = 原型 `demo-card` 的加高版。窄屏（320vp）由调用方按可用高度传更小的值：
+   * 卡高 280 + 组行在 320×533vp 上会超出滚动视口，把「第 1 组 · 正式组」截在视口下沿半行，
+   * 紧挨下方 dock 面板，读起来像叠在面板上——实际是内容比视口高，不是叠层。
+   * caption 贴在卡底上方 56，所以两者必须同源走 `demoHeight`。
+   */
+  @Prop demoHeight: number = DEMO_CARD_HEIGHT
+
   build() {
     Column({ space: 14 }) {
       this.demoCard()
@@ -111,10 +121,10 @@ export struct ActiveExerciseCard {
       .backgroundColor(PrototypeTokens.SCRIM_DARK)
       .borderRadius(16)
       .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-      .position({ x: 14, y: DEMO_CARD_HEIGHT - 56 })
+      .position({ x: 14, y: this.demoHeight - 56 })
     }
     .width('100%')
-    .height(DEMO_CARD_HEIGHT)
+    .height(this.demoHeight)
     .borderRadius(28)
     .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
     .clip(true)
