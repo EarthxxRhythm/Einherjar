@@ -95,7 +95,7 @@
 
 隐私红线（写进迁移注释与该表）：props 禁 `userId` / `phone` / `email` / `nickname` / `height` / `weight` / `bodyFat` / `measurements` / `planId` / `sessionId` / `weight_kg` / `reps` / `sets` / `duration` / 任何系统设备标识（OAID/AAID/UDID/deviceId）/ 任何自由文本。`planId`、`sessionId` 同样禁——它们能把事件与具体用户的训练内容关联。
 
-开关当前**默认关闭**（隐私政策未终审）；服务端 `telemetry_config.enabled = false` 时客户端写入不落库也不报错。放开开关属产品决策，不由客户端代码决定。
+开关当前**默认关闭**，依据是用户 2026-12-05 签认的 opt-in（不是「政策未定」——隐私政策已终审并入库，第七节写明默认关闭、需在设置页主动开启）。服务端 `telemetry_config.enabled = false` 时客户端写入不落库也不报错。放开开关属产品决策，不由客户端代码决定。
 
 **prop 值分两条通道**：枚举型走字符串，数值型走真数字（鸿蒙 `telemetryNumberProp` / 安卓 `report(..., numbers = ...)`）。契约里 `workout_completed.exercise_count` 是 `integer`，服务端按 `jsonb_typeof(v_value) <> 'number'` 校验，发成 `"5"` 会被硬拒；反过来把枚举键发成数字也按「其他 props 问题」在本地丢弃。本地只挡形状（整数、非负），**区间白名单（1..500）只在迁移 SQL 与契约里定义**，不在客户端复刻。
 
