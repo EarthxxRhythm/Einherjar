@@ -86,6 +86,7 @@
 | 服务端白名单 | `server\supabase\migrations\20261205000000_telemetry_events.sql` | 落库前的唯一闸口：非法事件名 / 未知键 / 越界值一律**硬拒**（400 + `telemetry_reject:reason`），整行不落库；拒绝量不进库、从日志数 |
 | 鸿蒙目录 | `apps\harmony\entry\src\main\ets\common\services\TelemetryEventCatalog.ets` | 客户端可上报的事件与键 |
 | 安卓目录 | `apps\android\app\src\main\java\com\fittracker\app\data\telemetry\TelemetryEventCatalog.kt` | 同上 |
+| 隐私政策（用户签认文本） | `apps\harmony\entry\src\main\resources\rawfile\legal\privacy-policy.txt`、`apps\android\app\src\main\assets\legal\privacy-policy.txt`、`apps\android\app\src\main\assets\legal\privacy-policy.en.txt`、`docs\legal\privacy-policy.md` | 第七节事件表必须与契约**同集**：实现了没披露 = 上线即违规；披露了没实现 = 对用户承诺了不存在的采集。`check-parity.mjs` 第 9 项校验 |
 | 导出物（生成） | `contracts\telemetry-events.json` | `node tools\export-telemetry-catalog.mjs` 从迁移白名单生成，给客户端做发送前自校验；手改或未重新生成即红（`check-telemetry-sql.test.mjs` 比 SQL ↔ 导出物，`check-parity.mjs` 第 8 项比导出物 ↔ 三方） |
 
 当前 6 个事件（已删 `launch`，不要加回去）：`login_success` / `home_empty_state_shown` / `plan_enabled` / `workout_started` / `workout_completed` / `review_viewed`。
@@ -105,6 +106,15 @@
 **投递状态必须与计数分开写**：本轮不实现 `HttpTelemetrySink`（依赖迁移上线、token、重试队列，单独成任务），两端 `sink` 恒未接线，`report()` 在第一行早返回。因此「零上报」**不构成投递证据**，只能证明本地早返回。两端 `TelemetryService` 提供 `deliveryState()`（`wired` / `not_wired`）与 `requireWiredSink()`（未接线时抛错）：任何依赖「真的发出去了 / 真的没发」的测试或断言必须先在调用点过这道守卫，未接线就显式红或显式 skip，不得静默通过；本地计数类断言不受此限。
 
 **客户端丢弃要按 reason 计数**（两端 `TelemetryService` 同口径）：四个本地校验类 `unknown_event` / `unknown_prop_key` / `enum_value_out_of_range` / `other_props`，两个通道回执类 `http_4xx` / `http_error`。计数只在内存里（不落盘、不上报），`dropSummary()` 给出一行可读摘要。为什么必须计数：丢弃本身是静默的，没有分类计数时「安卓少发一个事件」只能靠人肉比对漏斗。HTTP 侧的两条纪律：**4xx 不重试**（`isRetryableStatus` 对 4xx 返回 false，重发不会有不同结果）、**任何上报失败都不得冒泡**（不弹窗、不阻断、不影响登录与训练）。
+
+## 隐私政策与埋点的对应关系
+
+政策第七节「使用行为统计（可选）」列出的事件表就是用户签认的采集范围，**默认关闭、需用户在设置页主动开启**（opt-in 已定，不是待决项）。两道门禁把它钉住：
+
+- `check-parity.mjs` 第 9 项：四份政策文本里的事件表与 `contracts/telemetry-events.json` **同集**——多一个（实现没披露）或少一个（披露没实现）都判红；
+- 客户端闸口：`anonymous=false` 时一条也不发（见上节两条条件）。
+
+⚠ 工程侧不改政策文本：条款措辞属产品 + 法务，改了就是替产品做合规承诺。**若将来接入真实 sink 并把事件表扩大，必须先改政策再改代码**，否则第 9 项与合规同时出事。
 
 ## 首练计划的启用时点（双端同口径）
 

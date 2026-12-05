@@ -17,6 +17,9 @@
 //      的 exerciseId 列表逐项逐序一致，且每个 id 都在内容库种子里真实存在。
 //      为什么必须盯：两端各写一套 id 列表就是这个门禁立项的原因——名字可改、id 不改，
 //      任何一端少一个 / 拼错一个，首练卡会静默缩水（用户看到 3 个动作而不是 4 个）。
+//   9. 隐私政策与实际事件清单一致：政策里的「使用行为统计」事件表必须与契约**同集**
+//      （政策列了却没实现 = 对用户承诺了不存在的采集；实现了却没列 = 上线即违规）。
+//      为什么必须门禁：政策是用户签认的文本，埋点清单是代码，两边靠人盯必然漂。
 //   8. 埋点契约单一真源：contracts/telemetry-events.json ↔ 服务端白名单 ↔ 两端 catalog
 //      逐事件、逐 props 键、逐枚举值一致。第 6 项管「三方互相对齐」，本项管「都对得上那份
 //      生成物」——JSON 是客户端做发送前自校验的依据，它一旦滞后于 SQL，客户端就会按旧清单
@@ -68,6 +71,13 @@ const ANDROID_FIRST_WORKOUT = resolve(
 )
 /** 内容库种子（双端内容的唯一源：安卓资产由 tools/sync-content-to-android.mjs 从这里生成）。 */
 const CONTENT_SEED_EXERCISES = resolve(appRoot, 'content/exercises/exercises.zh-CN.jsonl')
+/** 隐私政策（用户签认的文本）：其中的行为统计事件表必须与契约同集。 */
+const POLICY_FILES = [
+  ['鸿蒙政策', resolve(appRoot, 'entry/src/main/resources/rawfile/legal/privacy-policy.txt')],
+  ['安卓政策（中文）', resolve(repoRoot, 'apps/android/app/src/main/assets/legal/privacy-policy.txt')],
+  ['安卓政策（英文）', resolve(repoRoot, 'apps/android/app/src/main/assets/legal/privacy-policy.en.txt')],
+  ['政策主真源', resolve(repoRoot, 'docs/legal/privacy-policy.md')]
+]
 /** 跨端埋点契约（生成物）：`node tools/export-telemetry-catalog.mjs` 从迁移白名单导出。 */
 const TELEMETRY_CONTRACT = resolve(repoRoot, 'contracts/telemetry-events.json')
 
@@ -438,6 +448,63 @@ export function checkTelemetryParity(server, harmony, android) {
     }
   }
 
+  return findings
+}
+
+/**
+ * 从隐私政策里取出「使用行为统计」事件表的**事件名集合**。
+ *
+ * 只认形如 `| login_success | 登录成功 |` 的表格行首列（全小写 + 下划线）。不按标题定位、
+ * 不按章节号切：政策文本随时会被法务改措辞，靠 `七、` 这种章节号去切会在改版时静默失效。
+ *
+ * @param {string} text 政策全文
+ * @returns {Set<string>} 事件名（解析不到即空集，由调用方当作红报）
+ */
+export function parsePolicyEventNames(text) {
+  const names = new Set()
+  for (const line of String(text).split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed.startsWith('|')) continue
+    const cells = trimmed.split('|').map((cell) => cell.trim())
+    // cells[0] 是行首竖线左侧的空串
+    // 主真源 md 里事件名包在反引号里（`| \`login_success\` | …|`），先剥掉再判。
+    const first = (cells.length > 2 ? cells[1] : '').replace(/[`*]/g, '').trim()
+    if (/^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(first)) names.add(first)
+  }
+  return names
+}
+
+/**
+ * 隐私政策 ↔ 埋点契约一致性（第 9 项校验）。
+ *
+ * 双向比对：政策列了却没实现 = 对用户承诺了不存在的采集；实现了却没列 = 上线即与签认文本冲突。
+ * 任何一个政策文件解析出 0 个事件名都判红——解析失效不能退化成「都对得上」。
+ *
+ * @param {Map<string, Map<string, string[]>>|null} contract
+ * @param {Array<{label: string, names: Set<string>}>} policies
+ * @returns {string[]} findings
+ */
+export function checkPolicyTelemetryParity(contract, policies) {
+  if (contract === null || contract.size === 0) {
+    return ['contracts/telemetry-events.json 解析出 0 个事件，无法与隐私政策比对']
+  }
+  const findings = []
+  for (const policy of policies) {
+    if (policy.names.size === 0) {
+      findings.push(`${policy.label} 解析出 0 个埋点事件名（政策里的事件表被改了写法？先修解析再谈一致）`)
+      continue
+    }
+    for (const name of sortedKeys(contract)) {
+      if (!policy.names.has(name)) {
+        findings.push(`埋点事件「${name}」在契约里，但${policy.label}未向用户披露（上线即违规）`)
+      }
+    }
+    for (const name of policy.names) {
+      if (!contract.has(name)) {
+        findings.push(`${policy.label} 向用户披露了埋点事件「${name}」，但契约与两端都没有这个事件`)
+      }
+    }
+  }
   return findings
 }
 
@@ -869,6 +936,15 @@ function main() {
     ...checkTelemetryContractParity(contractTelemetry, serverTelemetry, harmonyTelemetry, androidTelemetry)
   )
 
+  // 9. 隐私政策 ↔ 埋点契约：政策事件表必须与契约同集（列了没实现 / 实现了没列都判红）
+  const policyStates = []
+  for (const [label, policyPath] of POLICY_FILES) {
+    const policyText = readOrNull(policyPath)
+    if (policyText === null) fail(`隐私政策文件不存在：${policyPath}`)
+    policyStates.push({ label: label, names: parsePolicyEventNames(policyText) })
+  }
+  findings.push(...checkPolicyTelemetryParity(contractTelemetry, policyStates))
+
   if (findings.length > 0) {
     console.error(`[dual-platform] ${findings.length} 处不一致：`)
     for (const finding of findings) console.error(`  - ${finding}`)
@@ -881,7 +957,8 @@ function main() {
       `头像色 5 具名键 ${EXPECTED_TINT_VALUES} 字面值一致（默认翡翠键走 token，本轮不覆盖）、` +
       `埋点事件 ${serverTelemetry.size} 个 · props 键 ${[...serverTelemetry.values()].reduce((n, p) => n + p.size, 0)} 个三方一致、` +
       `埋点契约 ${contractTelemetry === null ? 0 : contractTelemetry.size} 个事件与 contracts/telemetry-events.json 逐事件逐枚举值一致、` +
-      `首练卡动作 id ${harmonyFirstWorkoutIds.length} 个两端同序且均在内容库种子里`
+      `首练卡动作 id ${harmonyFirstWorkoutIds.length} 个两端同序且均在内容库种子里、` +
+      `隐私政策 ${policyStates.length} 份事件表与契约同集`
   )
 }
 

@@ -22,7 +22,9 @@ import {
   parseContentSeedIds,
   checkFirstWorkoutIdsParity,
   parseContractTelemetry,
-  checkTelemetryContractParity
+  checkTelemetryContractParity,
+  parsePolicyEventNames,
+  checkPolicyTelemetryParity
 } from './check-parity.mjs'
 
 /** 造一份最小对等文档：parity 4 列、豁免 5 列。 */
@@ -470,4 +472,74 @@ test('checkTelemetryContractParity：某一侧解析失败 → 红，不静默�
   const findings = checkTelemetryContractParity(contractMap(), null, contractMap(), contractMap())
   assert.equal(findings.length, 1)
   assert.match(findings[0], /服务端 SQL解析失败/)
+})
+
+// ── 隐私政策 ↔ 埋点契约（第 9 项） ──────────────────────────────
+
+const POLICY_ZH = [
+  '| 事件 | 含义 |',
+  '|---|---|',
+  '| login_success | 登录成功 |',
+  '| home_empty_state_shown | 首页呈现「尚无今日计划」状态 |',
+  '| workout_completed | 完成一次训练（附完成动作数）|',
+  '| 训练数据同步 | 真实生效 |',
+  '| 匿名使用数据 | 真实生效：默认关闭 |'
+].join('\n')
+
+const POLICY_MD = [
+  '| 事件 | 含义 |',
+  '|---|---|',
+  '| `login_success` | 登录成功 |',
+  '| `workout_completed` | 完成一次训练 |'
+].join('\n')
+
+/** 与 POLICY_ZH 同集的一份契约。 */
+function policyContract() {
+  return new Map([
+    ['login_success', new Map([['method', ['phone']]])],
+    ['home_empty_state_shown', new Map()],
+    ['workout_completed', new Map([['exercise_count', []]])]
+  ])
+}
+
+test('parsePolicyEventNames：只取事件名那一列，表格外的中文行与表头不算', function () {
+  const names = parsePolicyEventNames(POLICY_ZH)
+  assert.deepEqual([...names].sort(), ['home_empty_state_shown', 'login_success', 'workout_completed'])
+  // 主真源 md 里事件名包在反引号里，也要取到
+  assert.deepEqual([...parsePolicyEventNames(POLICY_MD)].sort(), ['login_success', 'workout_completed'])
+  assert.equal(parsePolicyEventNames('').size, 0)
+  assert.equal(parsePolicyEventNames('没有表格').size, 0)
+})
+
+test('checkPolicyTelemetryParity：政策与契约同集 → 绿', function () {
+  const findings = checkPolicyTelemetryParity(policyContract(), [
+    { label: '鸿蒙政策', names: parsePolicyEventNames(POLICY_ZH) }
+  ])
+  assert.deepEqual(findings, [])
+})
+
+test('checkPolicyTelemetryParity：实现了但政策没披露 → 红（上线即违规）', function () {
+  const names = parsePolicyEventNames(POLICY_ZH)
+  names.delete('home_empty_state_shown')
+  const findings = checkPolicyTelemetryParity(policyContract(), [{ label: '鸿蒙政策', names: names }])
+  assert.deepEqual(findings, ['埋点事件「home_empty_state_shown」在契约里，但鸿蒙政策未向用户披露（上线即违规）'])
+})
+
+test('checkPolicyTelemetryParity：政策披露了但事件不存在 → 红（对用户承诺了不存在的采集）', function () {
+  const names = parsePolicyEventNames(POLICY_ZH)
+  names.add('review_viewed')
+  const findings = checkPolicyTelemetryParity(policyContract(), [{ label: '安卓政策（中文）', names: names }])
+  assert.deepEqual(findings, ['安卓政策（中文） 向用户披露了埋点事件「review_viewed」，但契约与两端都没有这个事件'])
+})
+
+test('checkPolicyTelemetryParity：政策解析出 0 个事件 → 红（不退化成通过）', function () {
+  const findings = checkPolicyTelemetryParity(policyContract(), [{ label: '政策主真源', names: new Set() }])
+  assert.equal(findings.length, 1)
+  assert.match(findings[0], /政策主真源 解析出 0 个埋点事件名/)
+})
+
+test('checkPolicyTelemetryParity：契约解析失败 → 红', function () {
+  const findings = checkPolicyTelemetryParity(null, [{ label: '鸿蒙政策', names: parsePolicyEventNames(POLICY_ZH) }])
+  assert.equal(findings.length, 1)
+  assert.match(findings[0], /无法与隐私政策比对/)
 })
