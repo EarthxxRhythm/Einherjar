@@ -234,25 +234,25 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST \
 
 **客户端端点（改一次客户端就要改一次，别随意调）**
 
-客户端只走一条路径：批量入口 RPC。它给逐行回执，也是唯一能告诉客户端「哪条被拒、为什么」的地方。
+按产品裁定：只用 PostgREST 直写，不加 Edge Function、不加 RPC 层。登录态 JWT + 表 RLS 就是全部鉴权边界。
 
 | 项 | 值 |
 |---|---|
-| 方法 / 路径 | `POST {SUPABASE_URL}/rest/v1/rpc/telemetry_ingest` |
-| 头 | `apikey: <publishable key>`、`Authorization: Bearer <登录态 access_token>`、`Content-Type: application/json` |
-| 体 | `{"p_events":[ {事件对象}, … ]}` — 上限 50 条，单条 ≤ 4KB |
-| 200 回执 | `{"accepted":2,"rejected":1,"dropped":0,"reasons":{"props_key_not_allowed":1},"results":[{"index":1,"status":"accepted"},{"index":2,"status":"rejected","reason":"props_key_not_allowed"},{"index":3,"status":"accepted"}]}` |
-| status 语义 | `accepted` 已落库 / `rejected` 该行丢弃并计入拒绝表 / `dropped` 开关关闭未落库（**不是错误，不要重试**） |
-| 401 | 无 token / 匿名（函数先查 `auth.uid()`） |
-| 400 | 只用于**信封错误**：`p_events` 不是数组、超过 50 条。某个事件非法不会让整批 400 |
+| 方法 / 路径 | `POST {SUPABASE_URL}/rest/v1/telemetry_events` |
+| 头 | `apikey: <publishable key>`、`Authorization: Bearer <登录态 access_token>`、`Content-Type: application/json`、`Prefer: return=minimal` |
+| 体 | **单条对象**（不要数组：一条非法会让整批 400，还连累合法事件） |
+| 201 | 已收下（开关关闭时也是 201，但不落库） |
+| 401 | 无 token / 匿名 / 无 insert 授权 |
+| 400 | 结构兜底：`23502` 缺字段 / `23514` 约束 / `22P02` 类型 |
 
-> 直写表 `POST /rest/v1/telemetry_events` 仍可用（RLS 只给 insert），但**它给不了逐行回执**：非法行会被
-> 行级丢弃（返回 201、0 行落库）并记账，客户端只知道「请求成功」。生产客户端不要用它。
-> 不要直写数组：一条非法就整批失败。要批量就走 RPC——逐条独立处理，坏行只算 `rejected`。
+> 非法事件在服务端是**行级丢弃 + 记账**：不报错、不落库、`telemetry_rejections` 记一条。
+> 「被拒了几条」由客户端自己知道——发送前用 `contracts/telemetry-events.json` 自校验，
+> 非法事件不上报、本地只计数与原因（不记内容）。这份 JSON 由
+> `node tools/export-telemetry-catalog.mjs` 从迁移白名单生成，**不要手写第二份**。
 
 **开关默认关闭（硬门禁）**：`docs/legal/privacy-policy.md` 目前明文承诺「不采集埋点与使用行为统计」，
 条款草稿在写、用户未签认。因此迁移把 `telemetry_config.enabled` 建成 `false`，关闭时守卫直接丢行——
-回执里是 `dropped`、不计拒绝、不落库。**放开开关必须先拿到用户对隐私政策改动的签认**，不由发版节奏决定。
+写入返回 201 但不落库、也不计拒绝。**放开开关必须先拿到用户对隐私政策改动的签认**，不由发版节奏决定。
 
 ```bash
 # ① 上传迁移（本机仓库根执行）
@@ -264,24 +264,24 @@ sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres" \
 
 # ③ 自检口径（三条都应满足）
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select enabled from public.telemetry_config;\""
-#   → false（开关默认关闭）
+#   → false（开关默认关闭；注意这是**实际值**，on conflict do nothing 不会把已改成 true 的复位）
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select polname, polcmd from pg_policy where polrelid = 'public.telemetry_events'::regclass;\""
 #   → 只有 1 行，polcmd = a（insert）；没有 s/u/d
-sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"\\df public.telemetry_ingest\""
-#   → 批量入口存在（参数 jsonb）
+sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select public.telemetry_known_events();\""
+#   → 恰好 6 个事件名，不含 launch
 ```
 
 权限实测（外网，姿势同内容库验证二）：匿名写应 401/403；登录态 select 应返回 `[]` 或被拒。
 
 ```bash
-# 匿名批量上报：期望 401/403
+# 匿名写：期望 401/403
 curl -s -o /dev/null -w '%{http_code}\n' -X POST \
   -H "apikey: <publishable-key>" -H "Content-Type: application/json" \
-  -d '{"p_events":[]}' \
-  "https://api.<域名>/rest/v1/rpc/telemetry_ingest"
+  -d '{"event_name":"login_success","occurred_at":"2026-12-05T00:00:00Z","install_id":"probe-install-0001","platform":"harmony","app_version":"1.0.0","props":{"method":"phone"}}' \
+  "https://api.<域名>/rest/v1/telemetry_events"
 ```
 
-**拒绝观测（可直接粘贴，两个面都要能用）**
+**拒绝观测（可直接粘贴）**
 
 ```bash
 # 过去 24h 按原因计数（主查询；拒绝表只有 reason + 条数，没有任何载荷）
@@ -289,23 +289,17 @@ sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"selec
 
 # 落地量对照
 sg docker -c "docker exec -i supabase-db psql -U postgres -d postgres -c \"select event_name, count(*) from public.telemetry_events where received_at > now() - interval '1 day' group by 1 order by 2 desc;\""
-
-# 客户端看到的逐行结果：直接调一次 RPC 看回执（开关关着时整批 dropped）
-curl -s -X POST -H "apikey: <publishable-key>" -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d '{"p_events":[{"event_name":"launch","occurred_at":"2026-12-05T00:00:00Z","install_id":"probe-install-0001","platform":"harmony","app_version":"1.0.0"}]}' \
-  "https://api.<域名>/rest/v1/rpc/telemetry_ingest"
-#   开关开着时 → {"accepted":0,"rejected":1,"dropped":0,"reasons":{"event_name_not_allowed":1},
-#                  "results":[{"index":1,"status":"rejected","reason":"event_name_not_allowed"}]}
 ```
 
 `reason` 取值：`event_name_not_allowed` / `platform_not_allowed` / `install_id_invalid` /
 `app_version_invalid` / `occurred_at_out_of_range` / `props_not_object` /
-`privacy_forbidden_key` / `props_key_not_allowed` / `props_value_not_allowed` /
-`payload_invalid`（结构或时间格式坏）/ `payload_too_large`（单条 > 4KB）。
+`privacy_forbidden_key` / `props_key_not_allowed` / `props_value_not_allowed`。
 
 > 拒绝表**只记 reason 与条数**，不记客户端值——否则「隐私校验分支把手机号收了下来」。
-> 硬拒不存在的路径：单条直写的非法行是行级丢弃（201、不落库、记账），批量则逐行回执。
+> 行级丢弃自测（开关开着时跑，不报错、不落行，拒绝表 +1）：
+> `insert into public.telemetry_events (event_name, occurred_at, install_id, platform, app_version, props)`
+> `  values ('workout_completed', now(), 'probe-install-0001', 'harmony', '1.0.0', '{"exercise_count":0}');`
+> `exercise_count` 的合法区间是 **[1, 500]**（0 表示“完成了一场 0 个动作的训练”，判非法）。
 
 **保留期 180 天（当前手动，不是自动）**：本迁移不注册 `pg_cron` 任务（自托管栈未确认可用）。
 建议在 `daily.sh` 备份后追加一行，或手工定期执行：
@@ -325,7 +319,7 @@ update public.telemetry_config set enabled = true, updated_at = now() where sing
 -- 关回去：update public.telemetry_config set enabled = false, updated_at = now() where singleton;
 ```
 
-> 关闭时回执是 `dropped`、不落库；判断「是否真在上采」只看
+> 关闭时写入返回 201 但不落库、不计拒绝；判断「是否真在上采」只看
 > `select count(*) from public.telemetry_events where received_at > now() - interval '1 day'`。
 
 ### 备份（每日 03:30，已装 cron）

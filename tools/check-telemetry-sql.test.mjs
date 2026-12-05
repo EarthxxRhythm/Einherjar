@@ -6,7 +6,8 @@
 //   1. 事件清单与 props 白名单 = 双端目录（鸿蒙 TelemetryEventCatalog.ets 是解析锚点）
 //   2. 非法载荷 = 行级丢弃 + 记账（RETURN NULL），不是 raise、也不是静默丢
 //   3. 拒绝表只存 reason + 条数，不含任何客户端载荷（隐私校验分支不许把隐私收下来）
-//   4. 批量入口的逐行回执（accepted/rejected/dropped/reasons/results）与登录态自检
+//   4. 客户端只走 PostgREST 直写（不加 RPC / Edge Function），且整数型 props 有闭区间
+//   5. contracts/telemetry-events.json 是由迁移白名单生成的，与 SQL 不一致即红
 //   5. 客户端权限口径：RLS 开启 + 只有一条 insert 策略 + 没有 select/update/delete 策略
 //   6. 开关默认关闭，且重复执行不会翻转既有开关
 //   7. 保留期函数默认 180 天；建表/策略/触发器幂等
@@ -23,6 +24,7 @@ import {
   parseServerTelemetry,
   parseHarmonyTelemetry
 } from '../apps/harmony/tools/check-parity.mjs'
+import { buildCatalog, serializeCatalog } from './export-telemetry-catalog.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const sql = readFileSync(
@@ -133,8 +135,7 @@ test('非法载荷 = 行级丢弃 + 记账，不是 raise、也不是静默丢',
   // 记账出口只收 reason：不许把任何载荷带进拒绝表
   assert.match(fnBody('telemetry_record_rejection'), /telemetry_record_rejection\(p_reason text\)/)
   assert.match(fnBody('telemetry_record_rejection'), /insert into public\.telemetry_rejections \(reason, event_count\) values \(p_reason, 1\)/)
-  // 逐行回执靠事务级标记，取不到就会把「被拒」误报成「开关关闭」
-  assert.match(fnBody('telemetry_record_rejection'), /set_config\('telemetry\.last_reject', p_reason, true\)/)
+  assert.equal(/set_config/.test(fnBody('telemetry_record_rejection')), false, '记账函数只做一件事：写计数')
 })
 
 test('开关关闭是唯一静默丢行分支（不计拒绝、不报错）', function () {
@@ -158,24 +159,40 @@ test('拒绝表只存 reason + 条数，没有任何载荷列', function () {
   assert.equal(/left\(new\.event_name/.test(sql), false, 'SQL 里不得摘取非法事件名本身')
 })
 
-test('批量入口 telemetry_ingest：登录态、逐行隔离、回执带 accepted/rejected/dropped/results', function () {
-  const body = fnBody('telemetry_ingest')
-  assert.match(body, /security definer/)
-  assert.match(body, /if auth\.uid\(\) is null then\s*\n\s*raise exception using errcode = '42501'/, '函数体必须自查登录态（security definer 不能裸奔）')
-  assert.match(body, /exception when others then/, '结构/类型错误必须逐行兜住，不能炸整批')
-  assert.match(body, /get diagnostics v_rows = row_count/, '丢弃与否靠 row_count 判定')
-  assert.match(body, /current_setting\('telemetry\.last_reject', true\)/, '被拒与否靠事务级标记判定')
-  assert.match(body, /v_total > 50/, '批量上限 50 条')
-  assert.match(body, /octet_length\(v_event::text\) > 4096/, '单条载荷上限 4KB')
-  for (const field of ['accepted', 'rejected', 'dropped', 'reasons', 'results']) {
-    assert.match(body, new RegExp(`'${field}', v_`), `回执缺字段 ${field}`)
-  }
-  assert.match(body, /'status', 'accepted'/)
-  assert.match(body, /'status', 'rejected', 'reason'/)
-  assert.match(body, /'status', 'dropped'/)
-  assert.match(sql, /grant execute on function public\.telemetry_ingest\(jsonb\) to authenticated/)
-  assert.match(sql, /revoke all on function public\.telemetry_ingest\(jsonb\) from anon/)
-  assert.match(sql, /revoke all on public\.telemetry_rejections from authenticated/)
+test('整数型 props 有闭区间，下限为 1（exercise_count = 0 必须非法）', function () {
+  const bounds = fnBody('telemetry_event_prop_bounds')
+  assert.match(
+    bounds,
+    /\('workout_completed',\s*'exercise_count',\s*array\[1,\s*500\]\)/,
+    'exercise_count 必须是 [1, 500]——0 与 NULL 一样无意义'
+  )
+  const guard = fnBody('telemetry_guard_ingest')
+  assert.match(guard, /v_bounds := public\.telemetry_event_prop_bounds\(/)
+  assert.match(guard, /v_raw::numeric < v_bounds\[1\]/, '守卫必须按区间下界判定，不能只判上界')
+  assert.match(guard, /v_raw::numeric > v_bounds\[2\]/)
+  assert.equal(/v_raw::numeric > 500/.test(guard), false, '不得在守卫里硬写上限（区间只在 bounds 函数里）')
+})
+
+test('客户端只走 PostgREST 直写：不加 RPC / Edge Function 层', function () {
+  assert.equal(/create (or replace )?function public\.telemetry_ingest/.test(sql), false, '按产品裁定不加 RPC 层')
+  assert.equal(/telemetry_ingest/.test(sql), false, '不得残留 RPC 引用')
+  assert.equal(/set_config\('telemetry\.last_reject'/.test(sql), false, '逐行回执的标记机制应随 RPC 一起移除')
+  assert.match(sql, /grant insert on public\.telemetry_events to authenticated/)
+})
+
+test('导出物 contracts/telemetry-events.json 与 SQL 白名单逐字段一致（不手改）', function () {
+  const committed = readFileSync(resolve(root, 'contracts/telemetry-events.json'), 'utf8')
+  assert.equal(
+    committed,
+    serializeCatalog(buildCatalog(sql)),
+    '契约导出物与迁移白名单不一致：跑 node tools/export-telemetry-catalog.mjs 重新生成'
+  )
+  const catalog = JSON.parse(committed)
+  assert.deepEqual(catalog.events.map((e) => e.name), EXPECTED_EVENTS, '导出物的事件集合/顺序必须与契约一致')
+  const exerciseCount = catalog.events
+    .find((e) => e.name === 'workout_completed')
+    .props.find((p) => p.key === 'exercise_count')
+  assert.deepEqual(exerciseCount, { key: 'exercise_count', type: 'integer', min: 1, max: 500 })
 })
 
 test('开关默认关闭，且迁移重复执行不会翻转既有开关', function () {

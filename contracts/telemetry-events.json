@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "source": "server/supabase/migrations/20261205000000_telemetry_events.sql",
+  "events": [
+    {
+      "name": "login_success",
+      "props": [
+        {
+          "key": "method",
+          "type": "enum",
+          "values": [
+            "phone",
+            "email",
+            "wechat",
+            "qq",
+            "huawei"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "home_empty_state_shown",
+      "props": []
+    },
+    {
+      "name": "plan_enabled",
+      "props": [
+        {
+          "key": "source",
+          "type": "enum",
+          "values": [
+            "preset",
+            "goal",
+            "first_workout"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workout_started",
+      "props": [
+        {
+          "key": "entry",
+          "type": "enum",
+          "values": [
+            "home",
+            "plan",
+            "continue",
+            "first_workout"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "workout_completed",
+      "props": [
+        {
+          "key": "exercise_count",
+          "type": "integer",
+          "min": 1,
+          "max": 500
+        }
+      ]
+    },
+    {
+      "name": "review_viewed",
+      "props": []
+    }
+  ]
+}

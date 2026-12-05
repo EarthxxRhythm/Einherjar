@@ -86,6 +86,7 @@
 | 服务端白名单 | `server\supabase\migrations\20261205000000_telemetry_events.sql` | 落库前的唯一闸口：非法事件名 / 未知键 / 越界值一律**行级丢弃 + 记账**（`telemetry_rejections`），批量入口在回执里逐行返回 `rejected + reason` |
 | 鸿蒙目录 | `apps\harmony\entry\src\main\ets\common\services\TelemetryEventCatalog.ets` | 客户端可上报的事件与键 |
 | 安卓目录 | `apps\android\app\src\main\java\com\fittracker\app\data\telemetry\TelemetryEventCatalog.kt` | 同上 |
+| 导出物（生成） | `contracts\telemetry-events.json` | `node tools\export-telemetry-catalog.mjs` 从迁移白名单生成，给客户端做发送前自校验；手改或未重新生成即红 |
 
 当前 6 个事件（已删 `launch`，不要加回去）：`login_success` / `home_empty_state_shown` / `plan_enabled` / `workout_started` / `workout_completed` / `review_viewed`。
 
