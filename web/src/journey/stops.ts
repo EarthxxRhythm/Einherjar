@@ -9,7 +9,13 @@
  * - 部署在子路径（github.io/FitTracker/）时解析成 `/FitTracker/05-plans.jpg`
  * 直接写 `/05-plans.jpg` 会在子路径部署下 404（图片全丢、布局塌陷）。
  */
-const BASE = import.meta.env.BASE_URL
+//
+// 读法要能在**纯 node** 下跑：`web/tools/journey-stops.test.mjs` 用 Node 原生 strip-types
+// 直接 import 本文件，那里没有 Vite 注入的 `import.meta.env`，直接取 `BASE_URL` 会抛
+// `Cannot read properties of undefined`（2026-12-05~06 根级单测一直红着的那条）。
+// 构建产物里该值由 Vite 注入，故运行时分支不变，只是缺省回落成 `/`（拼出绝对路径，与单元测试判据「指向 public 根」一致；产物里仍由 Vite 注入 `./`）。
+const BASE: string =
+  (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/'
 
 export type JourneyStop = {
   id: string
