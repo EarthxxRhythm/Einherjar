@@ -17,9 +17,18 @@ const groups = [
   {
     cwd: repoRoot,
     // 知识库：列契约、状态/时效枚举、孤儿判定、生成物确定性（只碰临时目录，不读真实仓库内容）。
-    // check-telemetry-sql：埋点契约的离线静态断言（事件清单 / props 白名单 / RLS 口径 /
-    // 隐私红名单 / 开关默认关闭 / 180 天保留期）。CI 无 postgres，行为验证靠它兜住「契约悄悄失效」。
-    files: ['tools/sync-content-to-android.test.mjs', 'tools/check-kb.test.mjs', 'tools/check-telemetry-sql.test.mjs'],
+    // check-nav-parity：底部导航 v2 的双端几何/弹簧对等（读两端源码字面量，不执行任何一端）。
+    files: [
+      'tools/sync-content-to-android.test.mjs',
+      'tools/check-kb.test.mjs',
+      // check-telemetry-sql：埋点契约的离线静态断言（事件清单 / props 白名单 / RLS 口径 /
+      // 隐私红名单 / 开关默认关闭 / 180 天保留期）。CI 无 postgres，行为验证靠它兜住「契约悄悄失效」。
+      'tools/check-telemetry-sql.test.mjs',
+      'tools/check-nav-parity.test.mjs',
+      // check-nav-wiring：只读组件实现的那两条（按滑块位置上色、Tab 表四项）。
+      // 与 parity 分开是因为它依赖的组件与常量常分两笔入库，混在一起就会「测试依赖自己提交之外的文件」。
+      'tools/check-nav-wiring.test.mjs',
+    ],
   },
   {
     cwd: path.join(repoRoot, 'apps', 'harmony'),

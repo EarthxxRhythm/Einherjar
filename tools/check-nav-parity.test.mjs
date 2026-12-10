@@ -12,7 +12,7 @@
  *   3. 320vp 窄屏校验：218+56+32+12 = 318 ≤ 320；
  *   4. 弹簧：鸿蒙的 `springMotion(T, ζ)` 与安卓的 `spring(ζ, k)` 满足 k = 4π²/T²（5% 容差）；
  *   5. 减少动画时长两端同值且 ≤ 150ms；
- *   6. Tab 表：两端都是 home/plan/review/profile 四项，且都不含 workout。
+ *   6. Tab 表与产物层上色：见 `check-nav-wiring.test.mjs`（读组件实现，与本文件分开列账）。
  *
  * 5% 容差的口径：鸿蒙侧写四舍五入后的 T（0.36 / 0.20），安卓侧直接沿用 FlClash 的
  * k（311 / 1024），两者相差 2–4%，属规格明示的舍入，不是漂移。
@@ -30,8 +30,6 @@ const ANDROID_GEOMETRY =
   'apps/android/app/src/main/java/com/fittracker/app/ui/components/FtNavGeometry.kt'
 const HARMONY_TOKENS = 'apps/harmony/entry/src/main/ets/common/styles/DesignTokens.ets'
 const ANDROID_MOTION = 'apps/android/app/src/main/java/com/fittracker/app/ui/theme/FtMotion.kt'
-const HARMONY_BAR = 'apps/harmony/entry/src/main/ets/components/BottomTabBar.ets'
-const ANDROID_ROUTES = 'apps/android/app/src/main/java/com/fittracker/app/nav/FtRoutes.kt'
 
 const read = (relPath) => readFileSync(path.join(repoRoot, relPath), 'utf8')
 
@@ -248,14 +246,7 @@ test('选中染色归属：两端都有「滑块位置 → 那一格」的纯函
   const androidBody = androidSource.slice(androidSource.indexOf('fun navLitTabIndex'))
   assert.match(harmonyBody, /Math\.round\(position\)/)
   assert.match(androidBody, /roundToInt\(\).coerceIn\(0, FtNavMetrics\.TAB_COUNT - 1\)/)
-  // 产物层：只允许按「位置」上色，不允许再按提交值上色（否则拖动中会有两枚绿）
-  for (const [label, file, pattern] of [
-    ['鸿蒙', HARMONY_BAR, /iconColor\(BOTTOM_TAB_ITEMS\.indexOf\(item\)\)/],
-    ['安卓', 'apps/android/app/src/main/java/com/fittracker/app/ui/components/FtBottomTabBar.kt',
-      /tint = if \(index == litIndex\) FtColor\.navActive else FtColor\.navInactive/],
-  ]) {
-    assert.match(read(file), pattern, `${label} 头像必须按滑块位置染色`)
-  }
+  // 产物层（组件是否按位置上色）在 `check-nav-wiring.test.mjs`，不在本文件。
 })
 
 test('减少动画时长两端同值且不超过 150ms', () => {
@@ -265,21 +256,4 @@ test('减少动画时长两端同值且不超过 150ms', () => {
   assert.ok(android, '安卓 FtMotion 缺少 DURATION_NAV_REDUCED')
   assert.equal(harmony[1], android[1])
   assert.ok(Number(harmony[1]) <= 150)
-})
-
-test('Tab 表：两端都是 home/plan/review/profile 四项，且都不含 workout', () => {
-  const harmonyBar = read(HARMONY_BAR)
-  const harmonyTabs = [...harmonyBar.matchAll(/createBottomTabItem\('([a-zA-Z]+)'/g)].map((m) => m[1])
-  assert.deepEqual(harmonyTabs, ['home', 'plan', 'review', 'profile'])
-
-  const androidRoutes = read(ANDROID_ROUTES)
-  // 按 `FtRoute(` 切块逐个看：条目跨行且参数顺序不固定，正则套多行不可靠。
-  const androidTabs = androidRoutes
-    .split('FtRoute(')
-    .slice(1)
-    .filter((block) => /\bisTab = true\b/.test(block))
-    .map((block) => /^"([a-zA-Z]+)"/.exec(block)?.[1])
-    .filter(Boolean)
-  assert.deepEqual(androidTabs, ['home', 'plan', 'review', 'profile'])
-  assert.ok(!androidTabs.includes('workout'), 'workout 不得回到 Tab 表')
 })
