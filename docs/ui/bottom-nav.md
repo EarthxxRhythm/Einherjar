@@ -316,14 +316,17 @@ ArkUI 的 `Stack` 默认把子元素在内容区居中，−2 是「把滑块钉
 
 | 项 | 判据 | 证据 |
 | --- | --- | --- |
-| 几何一致 | 两端常量同名同值 | `node --test tools/check-nav-parity.test.mjs` |
+| 几何一致 | 两端常量同名同值 | `node --test tools/check-nav-parity.test.mjs`（7 条：几何 / 自洽 / 按压态余量 / 弹簧 / 回落窗口 / 减少动画 / 染色归属的纯函数半） |
 | 参考屏 | 393dp：轨道 272×54、格 65.5、滑块 48、训练键 63、间距 9、两侧 24.5 | 同上 + `FtNavGeometryTest` |
 | 窄屏 | 320dp：格 51.5、轨道 216、两侧 16、组 288 恰好占满且不裁切 | 同上 |
 | 轻点 | 滑块 ≈220ms 到位、高亮随后回落 | 弹簧参数表 + `highlightHoldMs` 断言 |
 | 拖动 | 跟手、跨格触觉、越界橡皮筋 ≤24 | `navRubberBand` / `navProjectThrow` 单测 |
 | 减少动画 | 形变为 0、切换 ≤ 150ms | `isReduceMotion` 单测 |
 | 对比度 | 选中 ≥ 3:1（实算 7.9:1） | 第 3 节色值 |
+| Tab 表 | 两端都恰好 `home / plan / review / profile` 四项，且都不含 `workout`（训练键不进表） | **机器断言** `tools/check-nav-wiring.test.mjs`（鸿蒙 `BOTTOM_TAB_ITEMS` 与安卓 `FtRoutes` 中 `isTab = true` 的集合同序同集合） |
 | 染色归属 | 任一时刻只有滑块下那一枚是主色（不得「两个绿」） | **机器断言** `tools/check-nav-wiring.test.mjs`（两端都只按滑块位置染色，不按提交值）+ **真机 2026-12-05 实测**（PKB110，安卓 16 / 476dpi）：静止、拖动中、松手后三态各只一枚主色，其余全灰；拖动中绿色跟滑块走、原选中格转灰，`selected` 不随拖动跳变 |
+
+**两份测试都登记在 `tools/run-tests.mjs` 的根级组**（`cwd = repoRoot`）：写成文件不等于会被执行，只有登记过、`node tools/run-tests.mjs` 的输出里能看到条数，才算真的守着。
 
 ### 8.1 鸿蒙真机实测记录（2026-12-10）
 
