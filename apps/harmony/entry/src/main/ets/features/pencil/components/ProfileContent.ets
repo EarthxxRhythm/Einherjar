@@ -6,6 +6,7 @@ import { window } from '@kit.ArkUI'
 import { ProfileState, AchievementRow } from './states/ProfileState'
 import { avatarTintOf } from './AvatarTint'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
+import { DOCK_INSET } from '../../../common/utils/NavBarGeometry'
 
 @Component
 export struct ProfileContent {
@@ -72,7 +73,7 @@ export struct ProfileContent {
     }
     .width('100%')
     .height('100%')
-    .padding({ left: 16, right: 16, top: Math.max(53 - this.topInsetVp, 0), bottom: 30 })
+    .padding({ left: 16, right: 16, top: Math.max(53 - this.topInsetVp, 0), bottom: 30 + DOCK_INSET })
     .backgroundColor(PrototypeTokens.BG_INK)
     // Tab 常驻（`visibility` 切换，`aboutToAppear` 只跑一次）：壳切到本 Tab 时只调 `invalidate()`
     // 置脏；脏标记必须由本组件的可见性变化消费掉，否则数据永远停在首次装载。口径同 HomeContent。

@@ -1,5 +1,6 @@
 /** PencilAppShell —— 统一持有底部 Tab 与常驻内容视口。功能 #27 */
 import { BottomTabBar } from '../components/BottomTabBar'
+import { NavMetrics } from '../common/utils/NavBarGeometry'
 import { HomeContent } from '../features/pencil/components/HomeContent'
 import { PlanContent } from '../features/pencil/components/PlanContent'
 import { ReviewContent } from '../features/pencil/components/ReviewContent'
@@ -26,6 +27,29 @@ import SettingsService from '../common/services/SettingsService'
  * （DS-01：内联色值必须走 DesignTokens 或就近命名常量）。
  */
 const RESUME_BAR_SURFACE: string = '#FA0A0D12'
+
+/**
+ * Tab 顺序。只用于算转场方向（新页从左边还是右边滑进来），与 `BottomTabBar`
+ * 自带的那张同序表相互独立：导航组件排自己的槽位，壳层只关心“往右还是往左走”。
+ */
+const SHELL_TAB_ORDER: string[] = ['home', 'plan', 'review', 'profile']
+
+/**
+ * 内容区入场位移（vp）。
+ *
+ * 14 是“看得出方向、又不觉得在翻页”的区间：再大就会和系统侧滑返回手势抢语义，
+ * 再小则方向感消失、只剩淡入（用户要的是“切 Tab 有连续性”，不只是不硬切）。
+ */
+const TAB_CONTENT_SLIDE: number = 14
+/** 内容区入场起始缩放：极轻的收束，配合位移让新页“落定”而不是平移到位。 */
+const TAB_CONTENT_SCALE_FROM: number = 0.99
+/**
+ * 内容区入场起始透明度。
+ *
+ * **不从 0 开始**：切换瞬间旧页已经隐藏，若新页也从 0 起，会有一帧「整屏暗掉」再亮起来，
+ * 读成闪一下而不是淡入。0.5 起手既保留淡入感，又不会掉到黑。
+ */
+const TAB_CONTENT_FADE_FROM: number = 0.5
 
 enum PencilTabKey {
   HOME = 'home',
@@ -90,6 +114,23 @@ export struct PencilAppShell {
   private elapsedClockTimer: number = -1
   /** 本页是否在前台（onPageHide 置 false）：被训练页盖住时计时器要停。 */
   private pageVisible: boolean = false
+  /**
+   * 上一次已渲染的 Tab key。只用来算转场方向。
+   *
+   * 不用 `@Watch` 回调的第二参（oldValue）：它只存在于部分 API 版本，且类型随属性宽度变化；
+   * 自己记一个字符串在任何 API 上都不会错。
+   */
+  private renderedTab: string = PencilTabKey.HOME
+  /**
+   * 内容区入场位移 / 透明度 / 起始缩放。
+   *
+   * 切 Tab 时先**瞬时**置到起始值、再用 `animateTo` 回位：一次变化生成一次动画。
+   * 不用 `.animation()` 挂在这三个属性上——隐式动画会把子组件里的其它状态变化一起补间，
+   * 滚动位置、计时数字都会被拖出拖影。
+   */
+  @State private contentShiftX: number = 0
+  @State private contentAlpha: number = 1
+  @State private contentScale: number = 1
 
   async aboutToAppear(): Promise<void> {
     const hostContext: Context | undefined = this.getUIContext().getHostContext()
@@ -185,9 +226,14 @@ export struct PencilAppShell {
     return this.currentTab === key ? 1 : 0
   }
 
-  // Tab 切换不带内容区转场：按需求直接切换（「训练」按钮打开的预览弹层动效保留）。
+  // Tab 切换：内容区带“方向位移 + 淡入”，导航滑块本身由 BottomTabBar 负责。
+  // 旧注释（“不带内容区转场，按需求直接切换”）对应的是纯文字底栏时期——那时四个 Tab
+  // 都是整块页面平铺，任何转场都会看到两块内容叠一起；现在只有一个可视层（其余 Hidden），
+  // 叠影不存在，故可以给连续感。
   private handleTabChanged(): void {
     const context: Context | undefined = this.getUIContext().getHostContext()
+    const previousTab: string = this.renderedTab
+    this.renderedTab = this.currentTab
     // Tab 间切换一律复位底栏收起态（同安卓 `FtApp.kt:91-99`）。
     this.tabBarCollapsed = false
     if (this.currentTab === PencilTabKey.HOME) {
@@ -213,6 +259,53 @@ export struct PencilAppShell {
         this.profileState.refresh(context)
       }
     }
+    this.playContentEnter(previousTab, this.currentTab)
+  }
+
+  // 名字不能叫 `tabIndex`：那是 ArkUI 自定义组件内置属性（`tabIndex(number)`），
+  // 同名方法会被判成「基类属性类型不匹配」直接编译失败（实测 ERROR 10505001）。
+  private tabPosition(key: string): number {
+    for (let i = 0; i < SHELL_TAB_ORDER.length; i++) {
+      if (SHELL_TAB_ORDER[i] === key) {
+        return i
+      }
+    }
+    return -1
+  }
+
+  /** 转场方向：往序号大的 Tab 走 = 新页自右侧滑入（+1），反向为 -1，不可判定为 0。 */
+  private tabDirection(fromKey: string, toKey: string): number {
+    const from: number = this.tabPosition(fromKey)
+    const to: number = this.tabPosition(toKey)
+    if (from < 0 || to < 0 || from === to) {
+      return 0
+    }
+    return to > from ? 1 : -1
+  }
+
+  /**
+   * 内容区入场：先瞬时置到起点（不在 animateTo 内 → 立即生效），再按 ease-out 回位。
+   *
+   * 曲线用 `EASE_OUT_DUO`（起手干脆、收尾缓）而不是物理弹簧：位移只有 14vp，
+   * 弹簧的回弹在这么短的距离上反而读成“拖了一下”。导航滑块的弹簧负责“连续”，
+   * 内容区的 ease-out 负责“落定”，两者分工不重叠。
+   */
+  private playContentEnter(fromKey: string, toKey: string): void {
+    const direction: number = this.tabDirection(fromKey, toKey)
+    if (direction === 0) {
+      return
+    }
+    this.contentShiftX = direction * TAB_CONTENT_SLIDE
+    this.contentAlpha = TAB_CONTENT_FADE_FROM
+    this.contentScale = TAB_CONTENT_SCALE_FROM
+    this.getUIContext().animateTo({
+      duration: MotionTokens.DURATION_BASE,
+      curve: MotionTokens.EASE_OUT_DUO
+    }, () => {
+      this.contentShiftX = 0
+      this.contentAlpha = 1
+      this.contentScale = 1
+    })
   }
 
   private selectTab(key: string): void {
@@ -258,12 +351,17 @@ export struct PencilAppShell {
     this.getUIContext().getRouter().pushUrl({ url: AppRoutes.ACTIVE_WORKOUT, params: { preview: preview } })
   }
 
-  /** 底栏当前占位高度（收起 / 体重 gate 时为 0，与 build() 里的高度表达式同源）。 */
+  /**
+   * 底栏当前占位高度（收起 / 体重 gate 时为 0，与 build() 里的高度表达式同源）。
+   *
+   * v3 起底栏内容高由训练键决定（63 > 轨道 54），不再是 `TAB_BAR_HEIGHT_HOME`(56)：
+   * 占位少了 7vp，内容底部会被压住。故直接取 `NavMetrics`。
+   */
   private tabBarHeight(): number {
     if (this.tabBarCollapsed || this.showWeightGate) {
       return 0
     }
-    return TouchTokens.TAB_BAR_HEIGHT_HOME + SpacingTokens.SM * 2
+    return NavMetrics.WORKOUT_SIZE + SpacingTokens.SM * 2
   }
 
   /**
@@ -629,39 +727,39 @@ export struct PencilAppShell {
     }
     .width('100%')
     .height('100%')
+    // Tab 换页的入场：位移 + 淡入 + 极轻收束，三者同一段 animateTo（见 playContentEnter）。
+    // 只作用在视口这一层，底栏与悬浮条不跟着动——导航是“常驻的”，不该跟着内容飞。
+    .translate({ x: this.contentShiftX })
+    .opacity(this.contentAlpha)
+    .scale({ x: this.contentScale, y: this.contentScale })
   }
 
   build() {
-    Stack() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      // v5：内容铺满整屏，**穿到胶囊下方**（与安卓 `FtApp` 同构）。
+      // 旧写法把底栏当同列兄弟 + contentViewport 用 layoutWeight(1)，内容区被提前缩短，
+      // 胶囊上方会留一条永远到不了的死区。底部留白改由各内容组件按 `DOCK_INSET` 自补。
       Column() {
-        Column() {
-          this.contentViewport()
-        }
-        .layoutWeight(1)
-        .width('100%')
-        .clip(true)
-
-        // 底栏收起：高度归零 + 裁剪，内容区是 layoutWeight(1) 会自动长高——
-        // 等价于安卓 Scaffold 收缩 `inner`。**不要改用 translate**：平移只改绘制位置，
-        // 内容区不会长高，底部会留一条空白死区。
-        // 高度由 token 组合，不写死 72（BottomTabBar 内部：8 + 56 + 8）。
-        Column() {
-          BottomTabBar({
-            currentKey: $currentTab,
-            workoutAction: () => {
-              // 中央训练键与首页「开始训练」同一入口语义：先记体重再进预览。
-              this.showWeightGate = true
-            }
-          })
-        }
-        .width('100%')
-        // 体重 gate 打开时收起主导航栏：面板贴底，底栏必须让位
-        .height((this.tabBarCollapsed || this.showWeightGate) ? 0 : TouchTokens.TAB_BAR_HEIGHT_HOME + SpacingTokens.SM * 2)
-        .clip(true)
-        .animation({ duration: MotionTokens.DURATION_OVERLAY, curve: MotionTokens.EASE_PANEL })
+        this.contentViewport()
       }
       .width('100%')
       .height('100%')
+
+      // 底栏：浮层贴底，收起时高度归零 + 裁剪（等价于旧版「整列缩掉」的观感）。
+      Column() {
+        BottomTabBar({
+          currentKey: $currentTab,
+          workoutAction: () => {
+            // 中央训练键与首页「开始训练」同一入口语义：先记体重再进预览。
+            this.showWeightGate = true
+          }
+        })
+      }
+      .width('100%')
+      // 体重 gate 打开时收起主导航栏：面板贴底，底栏必须让位
+      .height((this.tabBarCollapsed || this.showWeightGate) ? 0 : NavMetrics.WORKOUT_SIZE + SpacingTokens.SM * 2)
+      .clip(true)
+      .animation({ duration: MotionTokens.DURATION_OVERLAY, curve: MotionTokens.EASE_PANEL })
 
       // 训练进行中的悬浮入口：贴在底栏上方，跨 Tab 常驻。
       // 与首页卡片内的「继续训练」CTA 不冲突：那个随内容滚动会移出视口，

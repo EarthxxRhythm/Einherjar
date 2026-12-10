@@ -1,5 +1,6 @@
 /** PlanContent - 计划 Tab 界面体（供 PencilAppShell 与独立注册页复用）。 */
 
+import { DOCK_INSET } from '../../../common/utils/NavBarGeometry'
 import { AppRoutes } from '../../../app/AppRoutes'
 import { MotionTokens } from '../../../common/styles/DesignTokens'
 import { window } from '@kit.ArkUI'
@@ -149,7 +150,8 @@ export struct PlanContent {
         left: 16,
         right: 16,
         top: Math.max(53 - this.topInsetVp, 0),
-        bottom: 24
+        // 固定布局：dock 高度进底内边距，卡片始终在胶囊之上。
+        bottom: 24 + DOCK_INSET
       })
     }
     .width('100%')

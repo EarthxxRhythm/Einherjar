@@ -34,6 +34,7 @@ import {
 } from './review/ReviewWeightGoalCard'
 import { ReviewEffortCard } from './review/ReviewEffortCard'
 import { ReviewOneRepMaxCard, OneRmRowItem } from './review/ReviewOneRepMaxCard'
+import { DOCK_INSET } from '../../../common/utils/NavBarGeometry'
 
 /**
  * 回顾页三个分段控件的项表。
@@ -848,7 +849,7 @@ export struct ReviewContent {
             }
             .width('100%')
             // 让开胶囊；随内容滚走，不占死区。底部 36.3 与安卓一致。
-            .padding({ left: 16.3, right: 16.3, top: REVIEW_HEADER_HEIGHT, bottom: 36.3 })
+            .padding({ left: 16.3, right: 16.3, top: REVIEW_HEADER_HEIGHT, bottom: 36.3 + DOCK_INSET })
           }
           .width('100%')
           .height('100%')

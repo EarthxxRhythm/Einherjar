@@ -1,6 +1,7 @@
 ﻿/** HomeContent - 首页 Tab 界面体（供 PencilAppShell 与独立注册页复用）。 */
 import { MotionTokens, RingTokens } from '../../../common/styles/DesignTokens'
 import { DuTokens } from '../../../common/styles/DuTokens'
+import { DOCK_INSET } from '../../../common/utils/NavBarGeometry'
 import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 import { HomeState, HomeWeekDayItem } from './states/HomeState'
@@ -322,7 +323,8 @@ export struct HomeContent {
             left: 16,
             right: 16,
             top: Math.max(53 - this.topInsetVp, 0),
-            bottom: 36
+            // 底栏是浮层（v5）：内容可掠过底栏，末尾卡片要能滚到胶囊上方。
+            bottom: 36 + DOCK_INSET
           })
         }
         .layoutWeight(1)
