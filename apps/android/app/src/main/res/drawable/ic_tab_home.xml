@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  底部 Tab「首页」图标。fill-based（fillColor 才能被 tint 换色），24 视框。
+
+  pathData 与鸿蒙 `entry/src/main/resources/rawfile/pencil-tab-home.svg` 逐字同源
+  （Material Icons filled/home，Apache-2.0）——两端底栏图标必须是同一枚图形，
+  否则双端对等比不出结论。填充色恒为白：实际颜色由 Icon(tint=…) 施加。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

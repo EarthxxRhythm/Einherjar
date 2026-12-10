@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- 底部 Tab「回顾」图标（柱状图：回顾页主体是周/月训练量统计）。
+       来源：Material Icons（Google, Apache-2.0）filled/bar_chart.svg，24 视框、fill-based，
+       故可被 ArkUI 的 Image.fillColor 随选中态改色（fillColor 对 stroke 无效）。 -->
+    <!-- 光学尺寸对齐：本图实际描画范围只有 134/200（0.67 视框），而同排的 home/plan 是 0.83，故在 24 视框内放 1.24 倍；
+       TAB_ICON_SIZE 保持 20 不动，其余四枚不动。 -->
+  <g transform="translate(12 12) scale(1.24) translate(-12 -12)">
+    <path d="M4 9h4v11H4zm12 4h4v7h-4zm-6-9h4v16h-4z"/>
+  </g>
+</svg>

@@ -4,11 +4,14 @@
        把图标染成深色置于品牌绿药丸上，而 ArkUI 的 fillColor 只替换 fill、对 stroke 无效。
        比例：配重片占视框高度 9.2/24（38%），哑铃在 24px 渲染下才够醒目；
        初版只占 27%，实渲染偏瘦、远看像一条细杠（.rivet/scratch/tab-preview.html 对比可见）。
+       线重（2026-12-05）：图标从 26 缩到 20 后哑铃明显比四枚实心 Tab 图标轻，故把外片宽
+       2.2 → 2.6、横杠厚 2.4 → 2.8（**只加粗、路径中心与整体尺寸不动**）。上限 2.8：
+       再粗横杠会和配重片糊成一团。改这里必须同步 ic_tab_workout.xml。
        几何左右对称于 x=12、上下对称于 y=12：1+23 / 3.6+20.4 / 7.4+16.6 均等于 24；
        9.6+4.8 / 7.4+9.2 / 10.8+2.4 均以 12 为中心。 -->
-  <rect x="1" y="9.6" width="2.2" height="4.8" rx="1.1" fill="#50ECA7"/>
+  <rect x="0.8" y="9.6" width="2.6" height="4.8" rx="1.3" fill="#50ECA7"/>
   <rect x="3.6" y="7.4" width="3.6" height="9.2" rx="1.8" fill="#50ECA7"/>
   <rect x="16.8" y="7.4" width="3.6" height="9.2" rx="1.8" fill="#50ECA7"/>
-  <rect x="20.8" y="9.6" width="2.2" height="4.8" rx="1.1" fill="#50ECA7"/>
-  <rect x="7.4" y="10.8" width="9.2" height="2.4" rx="1.2" fill="#50ECA7"/>
+  <rect x="20.6" y="9.6" width="2.6" height="4.8" rx="1.3" fill="#50ECA7"/>
+  <rect x="7.4" y="10.6" width="9.2" height="2.8" rx="1.4" fill="#50ECA7"/>
 </svg>

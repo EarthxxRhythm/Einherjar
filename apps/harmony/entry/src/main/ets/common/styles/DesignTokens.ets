@@ -80,6 +80,37 @@ export class ColorTokens {
   static readonly SURFACE_CARD_SUBTLE: string = '#111918'
   static readonly SURFACE_CARD_MUTED: string = '#0F1716'
   static readonly SURFACE_NAV: string = 'rgba(8,12,15,0.97)'
+  /**
+   * 底栏悬浮胶囊的轨道底色。
+   *
+   * 与原 `SURFACE_NAV` 的区别：那是铺满整宽的贴边栏、可以接近不透明；胶囊是**浮在内容之上**的
+   * 独立图层，左右留白处会露出正在滚动的内容，故取略亮于页面底（`BG_PRIMARY` #09100F）的中性色，
+   * 并保留 6% 透光，让滚到胶囊下方的卡片边缘微微透出来——既不糊成一团，也不像是「挖了个洞」。
+   */
+  /**
+   * 底部胶囊底色：中性、**不透明**、比卡片面**再暗一档**。
+   *
+   * v5 第一版取 #171717（= 卡片面），真机实测胶囊内部与上方卡片都是 (23,23,23)，
+   * 胶囊浮在卡片上时**本体完全消失**，只剩图标和 hairline。故压暗到 #121317：
+   * 卡片 23 / 胶囊 18 / 页面 15，三者形成层次，仍是中性色（不是绿板、不是玻璃）。
+   * 与安卓 `FtColor.navCapsuleFill` 同值；改一端必须改另一端。
+   */
+  static readonly NAV_CAPSULE_FILL: string = '#121317'
+  /**
+   * 选中项滑块（胶囊内的药丸指示器）：品牌色低透明度叠在轨道上，不引入新色相。
+   *
+   * 0.20 是从真机截帧回调的口径：0.16 时滑块滑过相邻格，透过来的图标+文字会把滑块
+   * 读成「一团脏雾」；**同时不要给它加描边**——滑到两格之间时描边会和相邻图标形成
+   * 两个重叠的环，那是这套动效里唯一明显的破绽（见 test_run/tabbar-device/）。
+   */
+  static readonly NAV_INDICATOR_FILL: string = 'rgba(69,201,161,0.30)'
+  /**
+   * 按下态的滑块填充（0.20 → 0.28，同一色相只加深一档）。
+   *
+   * 按下态唯一的视觉表达就是这条加深，**不加描边、不加外发光**——底栏一屏里只有一枚滑块，
+   * 再叠信号会和「滑块位移」抢注意力。与 Android `FtColor.navIndicatorFillPressed` 同值。
+   */
+  static readonly NAV_INDICATOR_FILL_PRESSED: string = 'rgba(69,201,161,0.38)'
   static readonly SURFACE_BUTTON_SECONDARY: string = '#1A2825'
   static readonly SURFACE_BUTTON_SECONDARY_PRESSED: string = '#20332E'
   static readonly CTA_SECONDARY_BG: string = 'rgba(255,255,255,0.08)'
@@ -116,7 +147,18 @@ export class ColorTokens {
   static readonly OVERLAY_SUCCESS: string = 'rgba(84,200,156,0.12)'
   static readonly OVERLAY_ACCENT: string = 'rgba(181,152,105,0.14)'
   static readonly NAV_ACTIVE: string = '#45C9A1'
-  static readonly NAV_INACTIVE: string = 'rgba(243,251,247,0.56)'
+  static readonly NAV_INACTIVE: string = 'rgba(206,232,224,0.58)'
+
+  /** 胶囊的 1vp hairline：胶囊改成纯色后，靠它与页面底分界（软阴影之外的第二条信号）。 */
+  /**
+   * 胶囊的 1vp hairline。v5 第二版由 .10 提到 **.16**：胶囊与卡片同色阶后，
+   * .10 合成出的边线在两者上都只有 ~1.3:1，等于没有；.16 合成后 ≈ 58 灰，
+   * 对胶囊与卡片都约 2:1 —— 它的职责是「这条边存在」，不是分界门槛。
+   */
+  static readonly NAV_CAPSULE_BORDER: string = 'rgba(243,251,247,0.16)'
+
+  /** 训练键内描边（1vp）：让品牌绿圆块有明确边界，而不是靠底色色差。 */
+  static readonly NAV_WORKOUT_RIM: string = 'rgba(9,16,15,0.20)'
   static readonly NAV_TEXT_ACTIVE: string = '#F3FBF7'
   static readonly NAV_TEXT_INACTIVE: string = 'rgba(243,251,247,0.56)'
   static readonly STATE_SUCCESS_BORDER: string = 'rgba(69,201,161,0.22)'
@@ -460,6 +502,42 @@ export class MotionTokens {
   /** 居中模态弹窗进场起始缩放。比全模态的 MODAL_POP_SCALE(0.92) 更收，突出「弹出来」。 */
   static readonly MODAL_GATE_SCALE: number = 0.86
 
+  // ── 底部导航 v2 弹簧语汇（FlClash 的 8 弹簧状态机取 6 枚）───────────────
+  //
+  // 参数口径：`springMotion(T, ζ)`，T 是**自然周期**（秒），ζ 是阻尼比。
+  // FlClash 源码给的是 `k`(stiffness) 与 `dampingRatio`，两者换算（质量归一）：
+  //     ω = √k，T = 2π/ω ⇒ k = 4π²/T²；ζ 直接沿用 dampingRatio（FlClash 里 ζ = 1 − bounce）。
+  // 下面每条的注释都写出它对应的 FlClash k/ζ，便于回源头核对：
+  //     travel 246.7/0.85 · follow 1024/0.9 · press 311/0.593 · lift 631.7/1.0
+  //     jelly 100/0.4 · track 2741.6/1.0
+  //
+  // Android 侧 `FtMotion.NAV_SPRING_*` 用 Compose 的 `spring(ζ, k)`，**数值就是这里的 k/ζ**，
+  // 两端改一侧必须改另一侧（`tools/check-nav-parity.test.mjs` 会比对）。
+  //
+  // 注意：`springMotion` 的 duration 不生效（见上方 SPRING_PRESS 注释），
+  // 这些曲线**只能**配合 `animateTo`/`.animation({curve})` 使用，不要塞进需要精确时序的编舞。
+
+  /** 滑块跨格移动：T=0.40s, ζ=0.85（k=246.7）。主运动，收尾轻弹。 */
+  static readonly NAV_SPRING_TRAVEL: ICurve = curves.springMotion(0.40, 0.85)
+  /** 拖动跟手：T=0.20s, ζ=0.90（k≈987）。极硬——跟手不飘靠这一条。 */
+  static readonly NAV_SPRING_FOLLOW: ICurve = curves.springMotion(0.20, 0.90)
+  /** 轨道按下鼓起 / 松手回落：T=0.36s, ζ=0.60（k≈311）。 */
+  static readonly NAV_SPRING_PRESS: ICurve = curves.springMotion(0.36, 0.60)
+  /** 滑块按下放大 / 到位后回落：T=0.25s, ζ=1.0（k≈632）。临界阻尼，干脆不过冲。 */
+  static readonly NAV_SPRING_LIFT: ICurve = curves.springMotion(0.25, 1.0)
+  /** 滑块形变（jelly）：T=0.63s, ζ=0.40（k=100）。ζ 明显 < 1 → 液体感的余振。 */
+  static readonly NAV_SPRING_JELLY: ICurve = curves.springMotion(0.63, 0.40)
+  /** 越界橡皮筋跟随：T=0.12s, ζ=1.0（k≈2742）。最快的一条，橡皮筋才有「即时」手感。 */
+  static readonly NAV_SPRING_TRACK: ICurve = curves.springMotion(0.12, 1.0)
+
+  /**
+   * 减少动画降级下的固定时长（毫秒）。
+   *
+   * 规格要求 ≤150ms；取 120（与 `DURATION_PRESS` 同值）——降级不是「变慢的动画」，
+   * 而是「几乎 instantaneous 的切换」，仍在可感知范围内。
+   */
+  static readonly DURATION_NAV_REDUCED: number = 120
+
   // ── 入场语汇（与 Android `FtMotion.DURATION_ENTER / DURATION_STAGGER / EASE_ENTER` 同值）──
   // 卡片按块错峰上浮淡入。此前 Harmony 缺这组 token，首页/个人页是硬切，而 Android 有节奏。
   static readonly DURATION_ENTER: number = 320
@@ -481,12 +559,10 @@ export class MotionTokens {
   // 故单独取值，不动共享 token，避免连带改到动作库/身体数据的 sheet。
   static readonly DURATION_MODAL_POP: number = 200
   static readonly DURATION_MODAL_SCRIM: number = 160
-
   // Duolingo 硬边厚底（按钮形态语汇）：底部实心厚度与按下下沉量（vp）。
-  // 用 border 分边宽实现——ArkUI 的 shadow 无法表达零模糊硬边（radius 最小 12）。
-  // 厚底颜色取按压深阶 ColorTokens.PRIMARY_PRESSED / PrototypeTokens.ACCENT_DEEP。
   static readonly PRESS_DEPTH: number = 4
   static readonly PRESS_SHIFT: number = 2
+
 
   // Press scale factors
   static readonly PRESS_PRIMARY: number = 0.985

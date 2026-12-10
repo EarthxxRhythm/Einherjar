@@ -120,7 +120,10 @@ object FtCanvasSpec {
  *   `ROUTES[key].label` 与 tabbar 标记内的 `<span>` 文案存在差异（如 review：路由 label 为
  *   「训练回顾」，而 `fittracker-welcome-home.html:940` 的 Tab 文案是「回顾」）。
  *   为 null 时退回 [label]。
- * @param isTabCenter 是否为 Tab 栏中央的胶囊入口（原型 `fittracker-welcome-home.html:934` 的 `.tab-center`）
+ *
+ * 2026-12-03 v2 底栏定稿后**不再有「中央胶囊 Tab」字段**：训练键（workout）从 Tab 表里
+ * 拿掉，改为轨道右侧一枚独立动作键（鸿蒙 `BottomTabBar` 已是这个形态）。它仍是可导航路由
+ * （push 进训练预览），只是不再参与「四个目的地」的选中语义。
  */
 data class FtRoute(
     val id: String,
@@ -132,7 +135,6 @@ data class FtRoute(
     val designH: Float = FtCanvasSpec.DIRECT_H,
     val isTab: Boolean = false,
     val tabLabel: String? = null,
-    val isTabCenter: Boolean = false,
 )
 
 /**
@@ -168,7 +170,7 @@ object FtRoutes {
         FtRoute("home", "首页", WELCOME_HOME, "screen-home", FtCanvasKind.Direct, isTab = true),
         FtRoute("plan", "计划", "fittracker-plan.html", "screen-plan", FtCanvasKind.Direct, isTab = true),
         FtRoute("workout", "训练", "fittracker-training-preview.html", "screen-training-preview",
-            FtCanvasKind.Direct, isTab = true, isTabCenter = true),
+            FtCanvasKind.Direct),
         FtRoute("plans", "计划组", "fittracker-plan-detail.html", "screen-plan-detail", FtCanvasKind.Direct),
         FtRoute("planGroup", "计划组详细", "fittracker-plan-group-detail.html", "screen-plan-group-detail",
             FtCanvasKind.Direct),
@@ -184,7 +186,12 @@ object FtRoutes {
         FtRoute("settings", "设置", "fittracker-settings.html", "screen-settings", FtCanvasKind.Direct),
     )
 
-    /** 底部 Tab 一级入口，顺序即 Tab 栏从左到右。 */
+    /**
+     * 底部 Tab 一级入口，顺序即 Tab 栏从左到右：home / plan / review / profile。
+     *
+     * 四项而不是五项：训练键（workout）不进表——它是动作入口，没有「选中」语义，
+     * 由 `FtBottomTabBar` 单独画在轨道右侧。与鸿蒙 `BOTTOM_TAB_ITEMS` 同序同集合。
+     */
     val tabs: List<FtRoute> = all.filter { it.isTab }
 
     /**

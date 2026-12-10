@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  底部 Tab「回顾」图标（柱状图：回顾页主体是周/月训练量统计）。fill-based，24 视框。
+
+  pathData 与鸿蒙 `pencil-tab-review.svg` 逐字同源（Material Icons filled/bar_chart）。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+        <!-- 光学尺寸对齐：本图实际描画范围只有 134/200（0.67 视框），而同排 home/plan 是 0.83，
+         故在 24 视框内放 1.24 倍；TAB_ICON_SIZE 保持 20 不动。 -->
+    <group android:scaleX="1.24" android:scaleY="1.24" android:pivotX="12" android:pivotY="12">
+    <path
+            android:pathData="M4,9h4v11H4zM16,13h4v7h-4zM10,4h4v16h-4z"
+            android:fillColor="#FFFFFFFF" />
+    </group>
+</vector>

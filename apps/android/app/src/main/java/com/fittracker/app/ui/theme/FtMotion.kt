@@ -135,4 +135,49 @@ object FtMotion {
 
     /** 按压收起比例（鸿蒙 `MotionTokens.PRESS_CLOSE` 同值）。比 `PRESS_SCALE_ICON_BTN`(0.94) 更收。 */
     const val PRESS_CLOSE_SCALE = 0.86f
+
+    // ── 底部导航 v2 弹簧（与鸿蒙 `MotionTokens.NAV_SPRING_*` 同值，两侧改一边必须改另一边）──
+    //
+    // 口径：Compose `spring(dampingRatio, stiffness)`；鸿蒙是 `springMotion(T, ζ)`，T 为自然周期。
+    // 换算（质量归一）：k = 4π²/T²。下表两列就是同一枚弹簧的两种写法：
+    //
+    // | 用途 | 鸿蒙 springMotion(T, ζ) | Android spring(ζ, k) | FlClash 原始值 |
+    // | --- | --- | --- | --- |
+    // | 滑块跨格 | (0.40, 0.85) | (0.85, 246.7) | k=246.7 ζ=0.85 |
+    // | 拖动跟手 | (0.20, 0.90) | (0.90, 1024) | k=1024 ζ=0.9 |
+    // | 轨道鼓起 | (0.36, 0.60) | (0.60, 311) | k=311 ζ=0.593 |
+    // | 抬起/回落 | (0.25, 1.0) | (1.0, 631.7) | k=631.7 ζ=1.0 |
+    // | jelly 形变 | (0.63, 0.40) | (0.40, 100) | k=100 ζ=0.4 |
+    // | 橡皮筋跟手 | (0.12, 1.0) | (1.0, 2741.6) | k=2741.6 ζ=1.0 |
+    //
+    // 两列的 2–4% 差额不是笔误：鸿蒙侧写的是四舍五入后的 T（0.36 / 0.20），
+    // 安卓侧直接沿用 FlClash 的 k（311 / 1024）。方向一致、量级一致，观感无差；
+    // `tools/check-nav-parity.test.mjs` 按 5% 容差比对这两列。
+
+    /** 滑块跨格移动：主运动，收尾轻弹。 */
+    const val NAV_SPRING_TRAVEL_DAMPING = 0.85f
+    const val NAV_SPRING_TRAVEL_STIFFNESS = 246.7f
+
+    /** 拖动跟手：极硬，跟手不飘靠这一条。 */
+    const val NAV_SPRING_FOLLOW_DAMPING = 0.90f
+    const val NAV_SPRING_FOLLOW_STIFFNESS = 1024f
+
+    /** 轨道按下鼓起 / 松手回落。 */
+    const val NAV_SPRING_PRESS_DAMPING = 0.60f
+    const val NAV_SPRING_PRESS_STIFFNESS = 311f
+
+    /** 滑块按下放大 / 到位后回落：临界阻尼，干脆不过冲。 */
+    const val NAV_SPRING_LIFT_DAMPING = 1.0f
+    const val NAV_SPRING_LIFT_STIFFNESS = 631.7f
+
+    /** jelly 形变：ζ 明显 < 1 → 液体感的余振。 */
+    const val NAV_SPRING_JELLY_DAMPING = 0.40f
+    const val NAV_SPRING_JELLY_STIFFNESS = 100f
+
+    /** 越界橡皮筋跟随：最快的一条，橡皮筋才有「即时」手感。 */
+    const val NAV_SPRING_TRACK_DAMPING = 1.0f
+    const val NAV_SPRING_TRACK_STIFFNESS = 2741.6f
+
+    /** 减少动画降级时长（与鸿蒙 `MotionTokens.DURATION_NAV_REDUCED` 同值，规格要求 ≤150ms）。 */
+    const val DURATION_NAV_REDUCED = 120
 }
