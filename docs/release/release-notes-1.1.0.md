@@ -18,7 +18,7 @@
 ### 安装包
 
 - Android：`app-release.apk`
-- HarmonyOS：`harmony-default-signed.app`
+- HarmonyOS：`harmony-default-signed.app.zip`（解压得 `harmony-default-signed.app`）
 
 ### 已知限制
 
