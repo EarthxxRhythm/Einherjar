@@ -1,76 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  回顾域（review 屏）文案。中文值**逐字**取自原型
-  `design/06_prototype_redraw/src/fittracker-review.html` 与既有硬编码（原型对齐纪律）：
-  改动此处的中文即偏离原型，须同步原型。
+  回顾域（review 屏）文案。一期改造后结构：周/月透镜 → B 周期结论 →
+  D 计划执行 → A 进步叙事 → C 肌群状态 → Effort → Weight。
+  透镜管辖 B/D 两张周期卡；卡面不加窗口/meta 解释小字
+  （2026-12-27 用户要求），只留数据标签与行动引导。
+  结论句由真实数据分句拼装（完成率/容量环比/欠练肌群），无写死 headline；
+  空态一律真实空态，不展示样例数据。
 
   命名：`review_<元素>`。带参文案用位置参数（`%1$s` / `%1$d`），由 UI 层
   `stringResource(id, args)` 或 `context.getString(...)` 解析。
-
-  注：动作名 / 体重数值 / 日期等**真实路径**来自数据层（`WorkoutRepository` /
-  `BodyRecordService` / `PersonalRecordService`），与 UI 文案不同源；此处资源化的仅为
-  **空库时的屏内降级样例**（原型静态基线），键名以 `_sample` 后缀标注。
-
-  跨域遗留：周/月**日期文本**（`本周 · 6月 7–13日` 的日期段）由 `data/service/WeekWindow`
-  产出（`weekRangeText`），其资源化归 WeekWindow 域，本域已改为直接取该服务的输出。
+  动作名 / 计划名 / 日期等真实路径来自数据层，不在此资源化。
 -->
 <resources>
 
-    <!-- 时间尺度工具条（`.seg`，L249-282） -->
     <string name="review_scale_week">周</string>
     <string name="review_scale_month">月</string>
-
-    <!-- 概览卡抬头：`本周 · <周范围>` / `本月 · <M>月`（真实路径，模板由 UI 层插值） -->
-    <string name="review_head_week">本周 · %1$s</string>
-
-    <!-- 概览卡的计划归属（会话按 planId 聚合）；`%1$s` 计划名 -->
-    <string name="review_plan_affiliation">当前计划：%1$s</string>
-    <!-- `%1$s` 计划名 · `%2$d` 该计划下训练次数 -->
-    <string name="review_plan_affiliation_count">当前计划：%1$s · 已练 %2$d 次</string>
-    <string name="review_head_month">本月 · %1$d月</string>
-    <!-- 原型静止态样例（空库 / 未接线时的首帧初值） -->
-    <string name="review_head_week_sample">本周 · 6月 7–13日</string>
-    <string name="review_head_month_sample">本月 · 6月</string>
-
-    <!-- 统计卡标签与单位（`.stat`，L476-503）；`review_unit_times` 是「训练次数」的量词 -->
-    <string name="review_stat_workouts">训练</string>
-    <string name="review_stat_duration">时长</string>
-    <string name="review_stat_weight_change">体重变化</string>
-    <string name="review_unit_times">次</string>
-    <string name="review_unit_minutes">分钟</string>
     <string name="review_unit_kg">kg</string>
-    <!-- 空态提示（无已评价训练时；不再展示原型样例柱） -->
-    <string name="review_empty_hint">完成训练并评价强度后，这里会显示数据。</string>
-
-    <!-- 概览卡文案（原型 WEEK / MONTH，L1541-1563） -->
-    <string name="review_week_headline">状态不错，继续保持。</string>
-    <string name="review_week_desc">你比上周多完成了 1 次训练，平均训练时长也提升了 12 分钟。</string>
-    <string name="review_week_sub">过去 7 天</string>
-    <string name="review_month_headline">本月节奏更稳定。</string>
-    <string name="review_month_desc">本月已完成 17 次训练，平均每周 4 次，累计训练 720 分钟。</string>
-    <string name="review_month_sub">每天 · 越深量越大</string>
-
-    <!-- 肌肉地图卡（L958-1020） -->
-    <string name="review_muscle_title">肌肉地图</string>
-    <!-- `.seg` 的 `aria-label`（原型 L1287） -->
-    <string name="review_muscle_a11y_mode">肌肉地图模式</string>
-    <!-- `.hm-legend` 两端（原型 `.hm-legend` 里的「低」「高」） -->
-    <string name="review_muscle_legend_low">低</string>
-    <string name="review_muscle_legend_high">高</string>
-    <!-- 三种模式的分段标签（原型 `data-mode`） -->
-    <string name="review_muscle_mode_balance">平衡</string>
-    <string name="review_muscle_mode_fatigue">疲劳</string>
-    <string name="review_muscle_mode_strength">力量</string>
-    <!-- 卡标题右侧 meta（`MM_META`）。balance 的计算窗口 = 最近 8 次训练（同 `ReviewViewModel` 实参） -->
-    <string name="review_muscle_meta_balance">近 8 次训练 · 训练量</string>
-    <string name="review_muscle_meta_fatigue">当前恢复状态</string>
-    <string name="review_muscle_meta_strength">力量与最佳成绩</string>
-    <!-- 卡底结论：由真实训练量最高/最低部位拼装（`FtReviewModel.muscleSummary` + 本组资源） -->
-    <string name="review_muscle_summary_empty">完成训练后，这里会显示肌群训练分布。</string>
-    <string name="review_muscle_summary_max">%1$s训练量最高。</string>
-    <string name="review_muscle_summary_max_min">%1$s训练量最高，%2$s最少。</string>
-
-    <!-- 肌肉中文名（原型 `LABELS`，L1612-1627，18 组） -->
+    <string name="review_empty_hint">完成训练并评价强度后显示。</string>
     <string name="review_muscle_trapezius">斜方肌</string>
     <string name="review_muscle_deltoids">肩</string>
     <string name="review_muscle_chest">胸</string>
@@ -89,73 +35,69 @@
     <string name="review_muscle_hip_flexors">髋屈肌</string>
     <string name="review_muscle_calves">小腿</string>
     <string name="review_muscle_tibialis">胫骨</string>
-
-    <!-- 肌群排行（肌肉地图卡内的收起态入口 + 屏幕底部抽屉） -->
+    <string name="review_muscle_group_back">背</string>
+    <string name="review_muscle_group_arms">手臂</string>
+    <string name="review_muscle_group_legs">腿</string>
+    <string name="review_muscle_group_core">核心</string>
     <string name="review_muscle_ranking_title">肌群排行</string>
-    <!-- `%1$d` 部位总数 -->
     <string name="review_muscle_ranking_open">查看全部 %1$d 个部位 ›</string>
-    <!-- `%1$d` 部位总数 -->
-    <string name="review_muscle_ranking_note">完整 %1$d 个部位 · 按当前模式的数值从高到低</string>
-
-    <!-- 点选肌肉后的详情行取值（原型 `selectMuscle`，L1680-1704） -->
-    <!-- `%1$d` 组数（平衡模式：该部位真实组数，来自最近 8 次训练） -->
-    <string name="review_muscle_detail_sets">%1$d 组</string>
-    <!-- 疲劳模式按等级取下标（`已恢复` / `恢复中` / `略疲劳` / `疲劳`） -->
-    <string name="review_muscle_recovery_0">已恢复</string>
-    <string name="review_muscle_recovery_1">恢复中</string>
-    <string name="review_muscle_recovery_2">略疲劳</string>
-    <string name="review_muscle_recovery_3">疲劳</string>
-    <!-- 力量模式按等级取下标（`弱` / `一般` / `中` / `强`） -->
-    <string name="review_muscle_strength_0">弱</string>
-    <string name="review_muscle_strength_1">一般</string>
-    <string name="review_muscle_strength_2">中</string>
-    <string name="review_muscle_strength_3">强</string>
-    <!-- 越界回落（原型 `[...][lvl] || '—'`） -->
-    <string name="review_muscle_detail_none">—</string>
-
-    <!-- 体重与目标卡（L1305-1341） -->
     <string name="review_weight_title">体重与目标</string>
-    <!-- `.wg-foot` 左侧小标（原型 `当前`） -->
     <string name="review_weight_foot_current">当前</string>
-    <!-- 空库降级样例（原型静态「较上月」脚注） -->
-    <string name="review_weight_delta_sample">较上月 -0.8 kg</string>
-    <!-- 真实路径脚注：`%1$s` 差值（`-0.8` / `1.6`，见 `weightDeltaValue`）；单位由调用方按「体重单位」拼装 -->
     <string name="review_weight_delta_month">较上月 %1$s</string>
-    <!-- 目标按钮文案：`%1$s` 目标值（整数不带小数，见 `goalValueText`） -->
     <string name="review_weight_goal_label">目标 %1$s kg</string>
-    <!-- 未设置目标时的按钮文案（原实现恒显示原型样例 68 kg） -->
     <string name="review_weight_goal_empty_label">设置目标</string>
-    <!-- `.goal-btn` 的 `aria-haspopup="dialog"` 语义 -->
     <string name="review_weight_goal_a11y_open">设置体重目标</string>
-
-    <!-- 目标弹窗（`.goal-modal`，L1120-1190） -->
     <string name="review_goal_modal_title">设置体重目标</string>
-    <string name="review_goal_modal_desc">输入你的目标体重，更新曲线上的目标线。</string>
     <string name="review_goal_modal_a11y_input">目标体重</string>
-    <string name="review_goal_modal_unit">kg</string>
     <string name="review_goal_modal_cancel">取消</string>
     <string name="review_goal_modal_save">保存</string>
-
-    <!-- 估算 1RM 卡（L1352-1375） -->
-    <string name="review_1rm_title">估算 1RM</string>
-    <string name="review_1rm_meta">来自最佳有效组</string>
-    <!-- 空库降级样例（原型静态四行；真实路径由 `PersonalRecordService` 填充） -->
-    <string name="review_1rm_sample_bench_press">杠铃卧推</string>
-    <string name="review_1rm_sample_squat">杠铃深蹲</string>
-    <string name="review_1rm_sample_deadlift">杠铃硬拉</string>
-    <string name="review_1rm_sample_row">杠铃划船</string>
-    <string name="review_1rm_sample_bench_press_src">6月10日 · 第3组</string>
-    <string name="review_1rm_sample_squat_src">6月8日 · 第2组</string>
-    <string name="review_1rm_sample_deadlift_src">6月5日 · 第1组</string>
-    <string name="review_1rm_sample_row_src">6月3日 · 第2组</string>
-
-    <!-- 努力程度卡（L1195-1210） -->
     <string name="review_effort_title">努力程度</string>
-    <string name="review_effort_meta">Effort · RIR / RPE</string>
-    <!-- `.seg` 的 `aria-label`（原型 L1340） -->
     <string name="review_effort_a11y_scale">努力程度刻度</string>
-    <string name="review_effort_note">RIR 记的是你还剩几次；RPE 用 0–10 表示主观用力，RPE ≈ 10 − RIR。</string>
-    <!-- `%1$s` 记法名（`RIR` / `RPE`） -->
-    <string name="review_effort_unit">%1$s · 近 8 次平均</string>
+    <string name="review_effort_unit">%1$s 平均</string>
+    <string name="review_conclusion_empty">完成第一次训练后生成周期结论。</string>
+    <string name="review_clause_completion">完成率 %1$d%%</string>
+    <string name="review_clause_volume_week">容量比上周 %1$s%%</string>
+    <string name="review_clause_volume_month">容量比上月 %1$s%%</string>
+    <string name="review_clause_volume_flat_week">容量与上周持平</string>
+    <string name="review_clause_volume_flat_month">容量与上月持平</string>
+    <string name="review_clause_neglected">%1$s已 %2$d 天没练</string>
+    <string name="review_clause_separator">，</string>
+    <string name="review_clause_suffix">。</string>
+    <string name="review_metric_sessions">次数</string>
+    <string name="review_metric_duration">总时长</string>
+    <string name="review_metric_volume">总容量</string>
+    <string name="review_metric_completion">完成率</string>
+    <string name="review_value_sessions">%1$d 次</string>
+    <string name="review_value_minutes">%1$d 分钟</string>
+    <string name="review_value_tons">%1$s 吨</string>
+    <string name="review_plan_title">计划执行</string>
+    <string name="review_plan_no_plan">启用计划后核对执行。</string>
+    <string name="review_plan_no_schedule">当前计划未设置训练日。</string>
+    <string name="review_plan_no_elapsed">计划日还没到。</string>
+    <string name="review_plan_day_done">%1$s，计划日，已按计划完成</string>
+    <string name="review_plan_day_off_plan">%1$s，计划日，有训练但非本计划</string>
+    <string name="review_plan_day_missed">%1$s，计划日，未练</string>
+    <string name="review_plan_day_future">%1$s，计划日，未到期</string>
+    <string name="review_plan_day_extra">%1$s，非计划日，有训练</string>
+    <string name="review_plan_day_rest">%1$s，非计划日，无训练</string>
+    <string name="review_progress_title">进步叙事</string>
+    <string name="review_pr_e1rm">e1RM 突破</string>
+    <string name="review_pr_max_weight">最大重量突破</string>
+    <string name="review_pr_both_detail">e1RM %1$s（原 %2$s）· 最大重量 %3$s（原 %4$s）</string>
+    <string name="review_pr_empty">还没有新的个人纪录。</string>
+    <string name="review_milestone">累计 %1$s 吨 · %2$d 次训练 · 总次数 %3$d 次</string>
+    <string name="review_date_md">%1$d月%2$d日</string>
+    <string name="review_muscle_title">肌群状态</string>
+    <string name="review_muscle_legend_fresh">≤2天</string>
+    <string name="review_muscle_legend_3_6">3–6天</string>
+    <string name="review_muscle_legend_7_13">7–13天</string>
+    <string name="review_muscle_legend_14">14天+</string>
+    <string name="review_muscle_never">未练过</string>
+    <string name="review_muscle_days_ago">%1$d 天没练</string>
+    <string name="review_muscle_today">今天练过</string>
+    <string name="review_muscle_yesterday">昨天练过</string>
+    <string name="review_muscle_weighted_sets">%1$s 组</string>
+    <string name="review_muscle_neglected_title">欠练 Top 3</string>
+    <string name="review_muscle_empty">完成训练后显示肌群状态。</string>
 
 </resources>

@@ -1,7 +1,6 @@
 ﻿/** HomeContent - 首页 Tab 界面体（供 PencilAppShell 与独立注册页复用）。 */
-import { MotionTokens, RingTokens } from '../../../common/styles/DesignTokens'
-import { DuTokens } from '../../../common/styles/DuTokens'
 import { DOCK_INSET } from '../../../common/utils/NavBarGeometry'
+import { ColorTokens, MotionTokens, RingTokens } from '../../../common/styles/DesignTokens'
 import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
 import { HomeState, HomeWeekDayItem } from './states/HomeState'
@@ -15,6 +14,7 @@ import {
   FIRST_WORKOUT_TITLE,
   FirstWorkoutItem
 } from '../../../shared/services/FirstWorkoutPlanService'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
 
 /**
  * 首练卡切「紧凑态」的卡片宽度阈值（vp）。
@@ -51,6 +51,10 @@ export struct HomeContent {
    */
   private static readonly CTA_TEXT_ON_ACCENT: string = '#08110D'
   @State private primaryPressed: boolean = false
+  // 次操作（查看预览）按下态：6% 白面，不缩放（docs/ui/buttons.md §2）。
+  @State private previewPressed: boolean = false
+  @State private primaryFocused: boolean = false
+  @State private previewFocused: boolean = false
   /** 首练卡实测宽度（vp，含卡片左右 padding）；0 = 尚未量到，按宽屏渲染。 */
   @State private firstWorkoutWidth: number = 0
   @State private topInsetVp: number = 0
@@ -323,7 +327,8 @@ export struct HomeContent {
             left: 16,
             right: 16,
             top: Math.max(53 - this.topInsetVp, 0),
-            // 底栏是浮层（v5）：内容可掠过底栏，末尾卡片要能滚到胶囊上方。
+            // 底栏是浮层（v5）：留白随内容滚动，最后一张卡片要能滚到胶囊上方。
+            // 36 是人给的视觉留白，DOCK_INSET 让内容能掠过浮层（底栏实高 + 安全余量）。
             bottom: 36 + DOCK_INSET
           })
         }
@@ -493,7 +498,7 @@ export struct HomeContent {
       Row()
         .height(16)
       // 接续态：收起训练后回到首页，主 CTA 换成「继续训练」+ 一行进度说明。
-      // 用的是同一颗按钮（同样的 accent 底与硬边厚底），不新增第二个视觉语汇。
+      // 用的是同一颗按钮（同样的 accent 底与平面按压），不新增第二个视觉语汇。
       if (this.state.activeDraftCompletedSets > 0) {
         // 只报组数：时长由底栏上方的悬浮胶囊承载（那里用训练页同款 mm:ss），
         // CTA 在一张卡片里，重复一份时长只会挤掉组数。
@@ -513,7 +518,7 @@ export struct HomeContent {
         .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
         .fontWeight(FontWeight.Bold)
         .fontColor(HomeContent.CTA_TEXT_ON_ACCENT)
-        .backgroundColor(PrototypeTokens.ACCENT)
+        .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.primaryPressed))
         .borderRadius(20)
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) {
@@ -522,13 +527,20 @@ export struct HomeContent {
             this.primaryPressed = false
           }
         })
-        // Duolingo 硬边厚底：按下时厚边收平 + 整体下沉，替代缩放按压
-        .border({
-          width: { bottom: this.primaryPressed ? 0 : DuTokens.PRESS_DEPTH },
-          color: { bottom: PrototypeTokens.ACCENT_DEEP }
+        // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+        .scale({
+          x: ButtonPress.swellScaleX(ButtonVariant.Primary, this.primaryPressed, true, 40),
+          y: ButtonPress.swellScaleY(ButtonVariant.Primary, this.primaryPressed, true, 40)
         })
-        .translate({ y: this.primaryPressed ? DuTokens.PRESS_SHIFT : 0 })
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+        // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+        .outline({ width: this.primaryFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 22 })
+        .onFocus(() => {
+          this.primaryFocused = true
+        })
+        .onBlur(() => {
+          this.primaryFocused = false
+        })
         .padding(0)
         .onClick(() => {
           if (this.state.activeDraftCompletedSets > 0) {
@@ -545,20 +557,34 @@ export struct HomeContent {
         .fontSize(13.6)
         .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
         .fontWeight(FontWeight.Medium)
-        .fontColor(PrototypeTokens.TEXT_HI)
-        .backgroundColor(PrototypeTokens.WHITE_A03)
+        .fontColor(ButtonPress.label(ButtonVariant.Secondary, false))
+        .backgroundColor(ButtonPress.face(ButtonVariant.Secondary, this.previewPressed))
         .borderRadius(20)
         .padding(0)
-        .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) {
+            this.previewPressed = true
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.previewPressed = false
+          }
+        })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+        // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+        .outline({ width: this.previewFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 22 })
+        .onFocus(() => {
+          this.previewFocused = true
+        })
+        .onBlur(() => {
+          this.previewFocused = false
+        })
         .onClick(() => {
           this.openPreview()
         })
     }
     .width('100%')
     .padding({ left: 18, right: 18, top: 19, bottom: 18 })
-    .backgroundColor(PrototypeTokens.WHITE_A03)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(26)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .shadow({ radius: 44, color: 'rgba(0,0,0,0.24)', offsetX: 0, offsetY: 22 })
   }
 
@@ -691,7 +717,7 @@ export struct HomeContent {
         .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
         .fontWeight(FontWeight.Bold)
         .fontColor(HomeContent.CTA_TEXT_ON_ACCENT)
-        .backgroundColor(PrototypeTokens.ACCENT)
+        .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.primaryPressed))
         .borderRadius(20)
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) {
@@ -700,12 +726,20 @@ export struct HomeContent {
             this.primaryPressed = false
           }
         })
-        .border({
-          width: { bottom: this.primaryPressed ? 0 : DuTokens.PRESS_DEPTH },
-          color: { bottom: PrototypeTokens.ACCENT_DEEP }
+        // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+        .scale({
+          x: ButtonPress.swellScaleX(ButtonVariant.Primary, this.primaryPressed, true, 40),
+          y: ButtonPress.swellScaleY(ButtonVariant.Primary, this.primaryPressed, true, 40)
         })
-        .translate({ y: this.primaryPressed ? DuTokens.PRESS_SHIFT : 0 })
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+        // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+        .outline({ width: this.primaryFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 22 })
+        .onFocus(() => {
+          this.primaryFocused = true
+        })
+        .onBlur(() => {
+          this.primaryFocused = false
+        })
         .padding(0)
         .onClick(() => {
           this.startFirstWorkout()
@@ -718,20 +752,34 @@ export struct HomeContent {
         .fontSize(13.6)
         .fontFamily(HomeContent.CHINESE_FONT_FAMILY)
         .fontWeight(FontWeight.Medium)
-        .fontColor(PrototypeTokens.TEXT_HI)
-        .backgroundColor(PrototypeTokens.WHITE_A03)
+        .fontColor(ButtonPress.label(ButtonVariant.Secondary, false))
+        .backgroundColor(ButtonPress.face(ButtonVariant.Secondary, this.previewPressed))
         .borderRadius(20)
         .padding(0)
-        .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+        .onTouch((event: TouchEvent) => {
+          if (event.type === TouchType.Down) {
+            this.previewPressed = true
+          } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+            this.previewPressed = false
+          }
+        })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+        // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+        .outline({ width: this.previewFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 22 })
+        .onFocus(() => {
+          this.previewFocused = true
+        })
+        .onBlur(() => {
+          this.previewFocused = false
+        })
         .onClick(() => {
           this.openPreview()
         })
     }
     .width('100%')
     .padding({ left: 18, right: 18, top: 19, bottom: 18 })
-    .backgroundColor(PrototypeTokens.WHITE_A03)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(26)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .shadow({ radius: 44, color: 'rgba(0,0,0,0.24)', offsetX: 0, offsetY: 22 })
     // 量宽度算紧凑态：阈值见 FIRST_WORKOUT_COMPACT_WIDTH 的注释。
     .onAreaChange((oldArea: Area, newArea: Area) => {
@@ -823,9 +871,8 @@ export struct HomeContent {
     .width('100%')
     .height(168)
     .padding(16)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .borderRadius(27.2)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(28)
     .shadow({ radius: 36, color: '#24000000', offsetX: 0, offsetY: 18 })
   }
 

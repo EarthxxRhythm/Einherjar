@@ -6,12 +6,14 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,6 +51,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -56,7 +59,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -91,7 +96,8 @@ import kotlin.math.roundToInt
  * 4 条 0.06 白网格、面积基线 y=120）：同一份数据不该因容器不同而变形。
  *
  * 大数字区域是**空输入条**（不预填历史值、不参与动画）。
- * 关闭出口只有两个——点遮罩空白处、点「取消」；**没有 × 按钮**。
+ * 关闭出口：点遮罩空白处、点「取消」、抓手下拉关闭（设计系统 v2 Sheet 试点，
+ * 档位/关闭判定走 [FtSheetGeometry] 单档模式）；**没有 × 按钮**。
  */
 @Composable
 fun WeightGateDialog(
@@ -177,6 +183,49 @@ fun WeightGateDialog(
         scrim.animateTo(0.4f, tween(FtMotion.DURATION_PANEL_RAISE, easing = FtMotion.EASE_MOTION))
     }
 
+    // Sheet 拖动（v2 试点）：抓手下拉跟手，松手按 FtSheetGeometry 单档判定
+    // 回位（弹簧）或关闭（滑出后 onCancel）。上拉橡皮筋，遮罩随拖动变透。
+    val density = LocalDensity.current
+    val dragOffsetPx = remember { Animatable(0f) }
+    var panelHeightPx by remember { mutableStateOf(0f) }
+    val velocityTracker = remember { VelocityTracker() }
+    fun sheetDetents(): List<Float> {
+        val viewPx = with(density) { 800.dp.toPx() }
+        val contentPx = if (panelHeightPx > 0f) panelHeightPx else with(density) { 420.dp.toPx() }
+        return FtSheetGeometry.detents(viewPx, contentPx)
+    }
+    fun onSheetDrag(amountPx: Float) {
+        val detents = sheetDetents()
+        val contentPx = detents.firstOrNull() ?: return
+        // 显示高 = 内容高 − 下拉量；夹取后反推下拉量（上拉橡皮筋在这里生效）。
+        val shownHeight = FtSheetGeometry.clampHeight(contentPx - (dragOffsetPx.value + amountPx), detents)
+        scope.launch { dragOffsetPx.snapTo(contentPx - shownHeight) }
+    }
+    fun onSheetRelease() {
+        val detents = sheetDetents()
+        val contentPx = detents.firstOrNull() ?: return
+        val velocityDp = with(density) { velocityTracker.calculateVelocity().y.toDp().value }
+        val target = FtSheetGeometry.resolveDetent(
+            currentHeight = with(density) { (contentPx - dragOffsetPx.value).toDp().value },
+            velocityY = velocityDp,
+            detents = detents.map { with(density) { it.toDp().value } },
+        )
+        scope.launch {
+            if (target < 0) {
+                dragOffsetPx.animateTo(
+                    with(density) { 900.dp.toPx() },
+                    spring(FtMotion.SHEET_SPRING_DAMPING, FtMotion.SHEET_SPRING_STIFFNESS),
+                )
+                onCancel()
+            } else {
+                dragOffsetPx.animateTo(
+                    0f,
+                    spring(FtMotion.SHEET_SPRING_DAMPING, FtMotion.SHEET_SPRING_STIFFNESS),
+                )
+            }
+        }
+    }
+
     fun commit() {
         // 连点保护：addRecord 是异步落盘，没有这道闸时双击会写入两条同日记录
         if (saving) return
@@ -209,7 +258,14 @@ fun WeightGateDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = scrim.value))
+                .background(
+                    Color.Black.copy(
+                        alpha = scrim.value * FtSheetGeometry.scrimFraction(
+                            (sheetDetents().firstOrNull() ?: 1f) - dragOffsetPx.value,
+                            sheetDetents(),
+                        ),
+                    ),
+                )
                 .clickableNoRipple(onClick = onCancel),
         )
 
@@ -223,6 +279,8 @@ fun WeightGateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { panelHeightPx = it.size.height.toFloat() }
+                    .graphicsLayer { translationY = dragOffsetPx.value }
                     .padding(horizontal = 20.dp)
                     // 键盘弹起时手势条已被键盘覆盖，36dp 会变成面板与键盘之间一段空档
                     .padding(bottom = if (imeVisible) 12.dp else 36.dp),
@@ -237,7 +295,14 @@ fun WeightGateDialog(
                         .pointerInput(Unit) { detectTapGestures { } }
                         .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 16.dp),
                 ) {
-                GateGrabber()
+                GateGrabber(
+                    onDrag = { change, amount ->
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        onSheetDrag(amount)
+                    },
+                    onRelease = { onSheetRelease() },
+                    onDragStart = { velocityTracker.resetTracking() },
+                )
 
                 GateHeader(latestKg = latestKg, hasRecords = hasRecords, goalKg = goalKg, unit = unit)
 
@@ -438,12 +503,29 @@ fun WeightGateDialog(
 
 /** 顶部抓手：底部面板的惯例 affordance，说明这块是可升起的表层而不是浮在页面中间的卡片。 */
 @Composable
-private fun GateGrabber() {
+private fun GateGrabber(
+    onDrag: (androidx.compose.ui.input.pointer.PointerInputChange, Float) -> Unit,
+    onRelease: () -> Unit,
+    onDragStart: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // 抓手触控区加高到 28dp：4dp 的条本身拖不准（视觉不变）。
+            .height(28.dp)
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { onDragStart() },
+                    onDragEnd = { onRelease() },
+                    onDragCancel = { onRelease() },
+                ) { change, dragAmount ->
+                    change.consume()
+                    onDrag(change, dragAmount)
+                }
+            }
             .padding(bottom = 14.dp),
         horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier

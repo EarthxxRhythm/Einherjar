@@ -1,9 +1,10 @@
 /** PencilWelcomePage —— Pencil MCP FitTracker Welcome reproduction. 功能 #27 */
 
 import { AppRoutes } from '../../../app/AppRoutes'
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import { currentCanvasScale } from '../../../common/utils/CanvasScale'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
 
 /**
  * 还原说明（2026-09-12 重构 · 第二轮）
@@ -33,6 +34,7 @@ import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 struct PencilWelcomePage {
 
   @State private ctaPressed: boolean = false
+  @State private ctaFocused: boolean = false
 
   @Builder
   private buildBrandLockup() {
@@ -175,7 +177,7 @@ struct PencilWelcomePage {
     }
     .width(382)
     .height(52)
-    .backgroundColor(PrototypeTokens.ACCENT)
+    .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.ctaPressed))
     .borderRadius(18)
     .shadow({
       radius: 24,
@@ -190,13 +192,20 @@ struct PencilWelcomePage {
         this.ctaPressed = false
       }
     })
-    // Duolingo 硬边厚底：按下收平 + 下沉，替代缩放按压
-    .border({
-      width: { bottom: this.ctaPressed ? 0 : MotionTokens.PRESS_DEPTH },
-      color: { bottom: PrototypeTokens.ACCENT_DEEP }
+    // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+    .scale({
+      x: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed),
+      y: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed)
     })
-    .translate({ y: this.ctaPressed ? MotionTokens.PRESS_SHIFT : 0 })
-    .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+    .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+    // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+    .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 20 })
+    .onFocus(() => {
+      this.ctaFocused = true
+    })
+    .onBlur(() => {
+      this.ctaFocused = false
+    })
     .onClick(() => {
       this.getUIContext().getRouter().pushUrl({ url: AppRoutes.LOGIN })
     })

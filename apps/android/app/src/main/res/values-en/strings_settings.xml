@@ -7,7 +7,6 @@
 
     <!-- Top bar / footer -->
     <string name="settings_title">Settings</string>
-    <string name="settings_a11y_back">Back to profile</string>
     <string name="settings_foot_note">Workout and body data stay on this device; sync runs automatically after sign-in.</string>
 
     <!-- Section headers -->

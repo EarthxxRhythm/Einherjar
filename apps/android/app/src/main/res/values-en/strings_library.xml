@@ -12,7 +12,6 @@
 
     <!-- Top bar -->
     <string name="library_title">Exercise Library</string>
-    <string name="library_a11y_back">Back to profile</string>
     <string name="library_a11y_fav_filter">Favorites only</string>
 
     <!-- Search bar -->
@@ -46,6 +45,8 @@
     <string name="library_a11y_sheet">Exercise details</string>
     <string name="library_sheet_media_tag">Demo</string>
     <string name="library_a11y_close">Close</string>
+    <!-- Sheet empty state when an exerciseId from plan detail cannot be resolved -->
+    <string name="library_sheet_not_found">Exercise not found</string>
     <string name="library_sheet_row_muscles">Target muscles</string>
     <string name="library_sheet_row_equipment">Equipment</string>
     <string name="library_sheet_row_level">Level</string>

@@ -20,6 +20,7 @@ import TelemetryService, { telemetryProp } from '../common/telemetry/TelemetrySe
 import { FontTokens, MotionTokens, SpacingTokens, TouchTokens } from '../common/styles/DesignTokens'
 import { PrototypeTokens } from '../common/styles/PrototypeTokens'
 import SettingsService from '../common/services/SettingsService'
+import { NavMotionGuard } from '../common/utils/NavMotionGuard'
 
 /**
  * 「训练进行中」悬浮条底色：沿用训练页 dock 的 rgba(10,13,18,.98)（原型 `.wo-dock`，
@@ -29,27 +30,11 @@ import SettingsService from '../common/services/SettingsService'
 const RESUME_BAR_SURFACE: string = '#FA0A0D12'
 
 /**
- * Tab 顺序。只用于算转场方向（新页从左边还是右边滑进来），与 `BottomTabBar`
- * 自带的那张同序表相互独立：导航组件排自己的槽位，壳层只关心“往右还是往左走”。
+ * 壳层持有的全部 Tab key。只用于交叉淡入时重建「正在淡出」集合，
+ * 与 `BottomTabBar` 自带的那张同序表相互独立：导航组件排自己的槽位，
+ * 壳层只关心哪几页还留在可视层里淡出。
  */
-const SHELL_TAB_ORDER: string[] = ['home', 'plan', 'review', 'profile']
-
-/**
- * 内容区入场位移（vp）。
- *
- * 14 是“看得出方向、又不觉得在翻页”的区间：再大就会和系统侧滑返回手势抢语义，
- * 再小则方向感消失、只剩淡入（用户要的是“切 Tab 有连续性”，不只是不硬切）。
- */
-const TAB_CONTENT_SLIDE: number = 14
-/** 内容区入场起始缩放：极轻的收束，配合位移让新页“落定”而不是平移到位。 */
-const TAB_CONTENT_SCALE_FROM: number = 0.99
-/**
- * 内容区入场起始透明度。
- *
- * **不从 0 开始**：切换瞬间旧页已经隐藏，若新页也从 0 起，会有一帧「整屏暗掉」再亮起来，
- * 读成闪一下而不是淡入。0.5 起手既保留淡入感，又不会掉到黑。
- */
-const TAB_CONTENT_FADE_FROM: number = 0.5
+const SHELL_TAB_KEYS: string[] = ['home', 'plan', 'review', 'profile']
 
 enum PencilTabKey {
   HOME = 'home',
@@ -115,22 +100,43 @@ export struct PencilAppShell {
   /** 本页是否在前台（onPageHide 置 false）：被训练页盖住时计时器要停。 */
   private pageVisible: boolean = false
   /**
-   * 上一次已渲染的 Tab key。只用来算转场方向。
+   * 上一次已渲染的 Tab key。交叉淡入时它就是正在淡出的那一页。
    *
    * 不用 `@Watch` 回调的第二参（oldValue）：它只存在于部分 API 版本，且类型随属性宽度变化；
    * 自己记一个字符串在任何 API 上都不会错。
    */
   private renderedTab: string = PencilTabKey.HOME
   /**
-   * 内容区入场位移 / 透明度 / 起始缩放。
+   * 每页各自的透明度目标值（FlClash 口径的纯交叉淡入：220ms easeInOut，
+   * 无位移、无缩放，见 `MotionTokens.DURATION_TAB_CROSSFADE`）。
    *
-   * 切 Tab 时先**瞬时**置到起始值、再用 `animateTo` 回位：一次变化生成一次动画。
-   * 不用 `.animation()` 挂在这三个属性上——隐式动画会把子组件里的其它状态变化一起补间，
+   * 四页常驻在树上、只切 `visibility`，页面状态与滚动位置不因切换重建。
+   * 透明度按页拆开而不是挂在视口一层：新旧页要**同时**一淡入一淡出，
+   * 且快速连点 / 中途反向时，`animateTo` 以当前呈现值为起点重新定向，
+   * 不需要先瞬时跳回起始值（旧实现的位移入场正是靠瞬时置位，必然跳变）。
+   * 不用 `.animation()` 隐式动画——它会把子组件里的其它状态变化一起补间，
    * 滚动位置、计时数字都会被拖出拖影。
    */
-  @State private contentShiftX: number = 0
-  @State private contentAlpha: number = 1
-  @State private contentScale: number = 1
+  @State private tabAlphaHome: number = 1
+  @State private tabAlphaPlan: number = 0
+  @State private tabAlphaReview: number = 0
+  @State private tabAlphaProfile: number = 0
+  /**
+   * 正在淡出的 Tab key 集合（逗号分隔，如 `'home,plan'`，空串 = 无）。
+   *
+   * 淡出中的页必须留在可视层（`Visibility.Visible`）直到淡完，否则旧页
+   * 瞬间消失、只剩新页单向淡入，不是交叉淡入。快速连点时可能同时有两页
+   * 在淡出（A→B→C 时 A、B 都还没淡完），故用集合而不是单个 outgoing key；
+   * 它们不参与交互（`HitTestMode.None`），新页恒在最上层。
+   * 注意不能用透明度值本身判可见性：`animateTo` 一启动，状态值就已是
+   * 目标值（0），呈现值还在半路——可见性只能由这个集合决定。
+   */
+  @State private fadingTabs: string = ''
+  /**
+   * 交叉淡入的代次。每次切换 +1，`onFinish` 只认最新一代：
+   * 被打断的那段动画即使回调了，也不许把新一段的淡出集合提前清空。
+   */
+  private tabTransitionSeq: number = 0
 
   async aboutToAppear(): Promise<void> {
     const hostContext: Context | undefined = this.getUIContext().getHostContext()
@@ -218,18 +224,79 @@ export struct PencilAppShell {
     return false
   }
 
+  private isFading(key: string): boolean {
+    return (',' + this.fadingTabs + ',').indexOf(',' + key + ',') >= 0
+  }
+
+  /** 当前页与淡出中的页都可见；其余页 Hidden（常驻不销毁，状态/滚动保留）。 */
   private isVisible(key: string): Visibility {
-    return this.currentTab === key ? Visibility.Visible : Visibility.Hidden
+    return this.currentTab === key || this.isFading(key) ? Visibility.Visible : Visibility.Hidden
   }
 
+  /** 新页恒在最上层（2），淡出页在其下（1），隐藏页垫底（0）。 */
   private layer(key: string): number {
-    return this.currentTab === key ? 1 : 0
+    if (this.currentTab === key) {
+      return 2
+    }
+    return this.isFading(key) ? 1 : 0
   }
 
-  // Tab 切换：内容区带“方向位移 + 淡入”，导航滑块本身由 BottomTabBar 负责。
-  // 旧注释（“不带内容区转场，按需求直接切换”）对应的是纯文字底栏时期——那时四个 Tab
-  // 都是整块页面平铺，任何转场都会看到两块内容叠一起；现在只有一个可视层（其余 Hidden），
-  // 叠影不存在，故可以给连续感。
+  /** 只有当前页可交互：淡出页在淡完前留在树上，但不许吃触摸。 */
+  private tabHitTest(key: string): HitTestMode {
+    return this.currentTab === key ? HitTestMode.Default : HitTestMode.None
+  }
+
+  private tabAlpha(key: string): number {
+    if (key === PencilTabKey.PLAN) {
+      return this.tabAlphaPlan
+    }
+    if (key === PencilTabKey.REVIEW) {
+      return this.tabAlphaReview
+    }
+    if (key === PencilTabKey.PROFILE) {
+      return this.tabAlphaProfile
+    }
+    return this.tabAlphaHome
+  }
+
+  private setTabAlpha(key: string, alpha: number): void {
+    if (key === PencilTabKey.PLAN) {
+      this.tabAlphaPlan = alpha
+      return
+    }
+    if (key === PencilTabKey.REVIEW) {
+      this.tabAlphaReview = alpha
+      return
+    }
+    if (key === PencilTabKey.PROFILE) {
+      this.tabAlphaProfile = alpha
+      return
+    }
+    this.tabAlphaHome = alpha
+  }
+
+  private addFading(key: string): void {
+    if (this.isFading(key)) {
+      return
+    }
+    this.fadingTabs = this.fadingTabs.length > 0 ? this.fadingTabs + ',' + key : key
+  }
+
+  private removeFading(key: string): void {
+    if (!this.isFading(key)) {
+      return
+    }
+    let next: string = ''
+    for (let i = 0; i < SHELL_TAB_KEYS.length; i++) {
+      const candidate: string = SHELL_TAB_KEYS[i]
+      if (candidate !== key && this.isFading(candidate)) {
+        next = next.length > 0 ? next + ',' + candidate : candidate
+      }
+    }
+    this.fadingTabs = next
+  }
+
+  // Tab 切换：内容区纯交叉淡入（FlClash 口径），导航滑块本身由 BottomTabBar 负责。
   private handleTabChanged(): void {
     const context: Context | undefined = this.getUIContext().getHostContext()
     const previousTab: string = this.renderedTab
@@ -259,52 +326,54 @@ export struct PencilAppShell {
         this.profileState.refresh(context)
       }
     }
-    this.playContentEnter(previousTab, this.currentTab)
-  }
-
-  // 名字不能叫 `tabIndex`：那是 ArkUI 自定义组件内置属性（`tabIndex(number)`），
-  // 同名方法会被判成「基类属性类型不匹配」直接编译失败（实测 ERROR 10505001）。
-  private tabPosition(key: string): number {
-    for (let i = 0; i < SHELL_TAB_ORDER.length; i++) {
-      if (SHELL_TAB_ORDER[i] === key) {
-        return i
-      }
-    }
-    return -1
-  }
-
-  /** 转场方向：往序号大的 Tab 走 = 新页自右侧滑入（+1），反向为 -1，不可判定为 0。 */
-  private tabDirection(fromKey: string, toKey: string): number {
-    const from: number = this.tabPosition(fromKey)
-    const to: number = this.tabPosition(toKey)
-    if (from < 0 || to < 0 || from === to) {
-      return 0
-    }
-    return to > from ? 1 : -1
+    this.playTabCrossFade(previousTab, this.currentTab)
   }
 
   /**
-   * 内容区入场：先瞬时置到起点（不在 animateTo 内 → 立即生效），再按 ease-out 回位。
+   * Tab 内容交叉淡入（FlClash 口径）：新页 0→1、旧页 1→0 同时进行，
+   * 220ms easeInOut，无位移、无缩放（token 见 `MotionTokens`）。
    *
-   * 曲线用 `EASE_OUT_DUO`（起手干脆、收尾缓）而不是物理弹簧：位移只有 14vp，
-   * 弹簧的回弹在这么短的距离上反而读成“拖了一下”。导航滑块的弹簧负责“连续”，
-   * 内容区的 ease-out 负责“落定”，两者分工不重叠。
+   * 可打断不跳变靠两点：
+   * 1. 不瞬时置位——透明度目标值直接交给 `animateTo`，中途反向
+   *    （A→B 未淡完又点回 A）时新动画以当前呈现值为起点重新定向；
+   * 2. 只重定向本次的旧页与新页。更早开始淡出的页（如 A→B→C 里的 A）
+   *    不被这次 `animateTo` 触碰，沿原时间线淡完，不会因连点被反复
+   *    拉长或闪回；它留在 `fadingTabs` 里直到最新一代动画结束才隐藏
+   *    （此时它早已全透明，隐藏无视觉跳变）。
+   *
+   * 减动效（`NavMotionGuard.reduceMotion`，与底栏同一开关）下直接落位：
+   * 透明度瞬时到位、淡出集合清空，不留半透明中间态。
    */
-  private playContentEnter(fromKey: string, toKey: string): void {
-    const direction: number = this.tabDirection(fromKey, toKey)
-    if (direction === 0) {
+  private playTabCrossFade(fromKey: string, toKey: string): void {
+    if (fromKey === toKey) {
       return
     }
-    this.contentShiftX = direction * TAB_CONTENT_SLIDE
-    this.contentAlpha = TAB_CONTENT_FADE_FROM
-    this.contentScale = TAB_CONTENT_SCALE_FROM
+    this.tabTransitionSeq += 1
+    if (NavMotionGuard.reduceMotion) {
+      for (let i = 0; i < SHELL_TAB_KEYS.length; i++) {
+        const key: string = SHELL_TAB_KEYS[i]
+        this.setTabAlpha(key, key === toKey ? 1 : 0)
+      }
+      this.fadingTabs = ''
+      return
+    }
+    // 新页若正在淡出（中途反向点回），先把它移出淡出集合：
+    // 它马上是当前页，可见性与层级都按当前页走，不再按淡出页走。
+    this.removeFading(toKey)
+    this.addFading(fromKey)
+    const seq: number = this.tabTransitionSeq
     this.getUIContext().animateTo({
-      duration: MotionTokens.DURATION_BASE,
-      curve: MotionTokens.EASE_OUT_DUO
+      duration: MotionTokens.DURATION_TAB_CROSSFADE,
+      curve: MotionTokens.EASE_TAB_CROSSFADE,
+      onFinish: () => {
+        // 只认最新一代：被打断的旧动画回调时，淡出集合属于新一段，不许清。
+        if (seq === this.tabTransitionSeq) {
+          this.fadingTabs = ''
+        }
+      }
     }, () => {
-      this.contentShiftX = 0
-      this.contentAlpha = 1
-      this.contentScale = 1
+      this.setTabAlpha(toKey, 1)
+      this.setTabAlpha(fromKey, 0)
     })
   }
 
@@ -695,6 +764,8 @@ export struct PencilAppShell {
       .height('100%')
       .visibility(this.isVisible(PencilTabKey.HOME))
       .zIndex(this.layer(PencilTabKey.HOME))
+      .opacity(this.tabAlpha(PencilTabKey.HOME))
+      .hitTestBehavior(this.tabHitTest(PencilTabKey.HOME))
 
       Column() {
         PlanContent({ state: this.planState })
@@ -703,6 +774,8 @@ export struct PencilAppShell {
       .height('100%')
       .visibility(this.isVisible(PencilTabKey.PLAN))
       .zIndex(this.layer(PencilTabKey.PLAN))
+      .opacity(this.tabAlpha(PencilTabKey.PLAN))
+      .hitTestBehavior(this.tabHitTest(PencilTabKey.PLAN))
 
       Column() {
         ReviewContent({
@@ -716,6 +789,8 @@ export struct PencilAppShell {
       .height('100%')
       .visibility(this.isVisible(PencilTabKey.REVIEW))
       .zIndex(this.layer(PencilTabKey.REVIEW))
+      .opacity(this.tabAlpha(PencilTabKey.REVIEW))
+      .hitTestBehavior(this.tabHitTest(PencilTabKey.REVIEW))
 
       Column() {
         ProfileContent({ state: this.profileState })
@@ -724,14 +799,14 @@ export struct PencilAppShell {
       .height('100%')
       .visibility(this.isVisible(PencilTabKey.PROFILE))
       .zIndex(this.layer(PencilTabKey.PROFILE))
+      .opacity(this.tabAlpha(PencilTabKey.PROFILE))
+      .hitTestBehavior(this.tabHitTest(PencilTabKey.PROFILE))
     }
     .width('100%')
     .height('100%')
-    // Tab 换页的入场：位移 + 淡入 + 极轻收束，三者同一段 animateTo（见 playContentEnter）。
-    // 只作用在视口这一层，底栏与悬浮条不跟着动——导航是“常驻的”，不该跟着内容飞。
-    .translate({ x: this.contentShiftX })
-    .opacity(this.contentAlpha)
-    .scale({ x: this.contentScale, y: this.contentScale })
+    // Tab 换页的交叉淡入只作用在各页自己的 opacity 上（见 playTabCrossFade），
+    // 视口这一层不做位移/缩放/透明度变换；底栏与悬浮条不跟着动——
+    // 导航是“常驻的”，不该跟着内容一起淡。
   }
 
   build() {
@@ -745,6 +820,23 @@ export struct PencilAppShell {
       .width('100%')
       .height('100%')
 
+      // 底栏 scrim（2026-12-27 可见性反馈，与安卓 FtApp 同几何同色阶）：
+      // 内容滚入底栏区先被页面底色渐变压暗（高 132、透明 → 页色 45% → 页色 88%），
+      // 胶囊（不透明度已提 0.82）再浮在其上。纯装饰不拦截触摸，与底栏同收起。
+      Column()
+        .width('100%')
+        .height((this.tabBarCollapsed || this.showWeightGate) ? 0 : 132)
+        .linearGradient({
+          direction: GradientDirection.Bottom,
+          colors: [
+            ['rgba(15,15,15,0)', 0],
+            ['rgba(15,15,15,0.45)', 0.55],
+            ['rgba(15,15,15,0.88)', 1]
+          ]
+        })
+        .hitTestBehavior(HitTestMode.Transparent)
+        .animation({ duration: MotionTokens.DURATION_OVERLAY, curve: MotionTokens.EASE_PANEL })
+
       // 底栏：浮层贴底，收起时高度归零 + 裁剪（等价于旧版「整列缩掉」的观感）。
       Column() {
         BottomTabBar({
@@ -757,7 +849,7 @@ export struct PencilAppShell {
       }
       .width('100%')
       // 体重 gate 打开时收起主导航栏：面板贴底，底栏必须让位
-      .height((this.tabBarCollapsed || this.showWeightGate) ? 0 : NavMetrics.WORKOUT_SIZE + SpacingTokens.SM * 2)
+      .height((this.tabBarCollapsed || this.showWeightGate) ? 0 : NavMetrics.WORKOUT_SIZE + NavMetrics.BOTTOM_INSET + SpacingTokens.SM)
       .clip(true)
       .animation({ duration: MotionTokens.DURATION_OVERLAY, curve: MotionTokens.EASE_PANEL })
 

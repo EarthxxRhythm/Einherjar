@@ -27,7 +27,6 @@ class FtBodyStringsTest {
     @Test
     fun `body 域文案中文逐字对齐原型`() {
         val expectations = listOf(
-            R.string.body_a11y_back to "返回个人页",
             R.string.body_title to "身体数据",
             R.string.body_weight_label to "当前体重",
             R.string.body_updated to "更新于 %1\$s",

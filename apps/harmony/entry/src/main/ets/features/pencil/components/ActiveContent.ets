@@ -2,8 +2,7 @@
 import { AppRoutes } from '../../../app/AppRoutes'
 import { Context } from '@kit.AbilityKit'
 import { display, window } from '@kit.ArkUI'
-import { FontTokens, MotionTokens } from '../../../common/styles/DesignTokens'
-import { DuTokens } from '../../../common/styles/DuTokens'
+import { ColorTokens, FontTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import { WorkoutSession } from '../../../shared/models/TrainingModels'
 import WorkoutRepository from '../../../shared/services/WorkoutRepository'
 import ExerciseGifCatalog from '../../../shared/services/ExerciseGifCatalog'
@@ -36,6 +35,7 @@ import {
 import { ActiveTimerBar } from './active/ActiveTimerBar'
 import { ActiveExerciseCard } from './active/ActiveExerciseCard'
 import { ActiveSetRecorder } from './active/ActiveSetRecorder'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
 
 interface ActiveWorkoutRouteParams {
   preview: WorkoutPreviewSummary
@@ -117,6 +117,7 @@ export struct ActiveContent {
   @State private celebrating: boolean = false
   @State private elapsedSeconds: number = 0
   @State private submitPressed: boolean = false
+  @State private ctaFocused: boolean = false
   @State private livePulseLow: boolean = false
   /** 顶部动作切换条选中的动作下标（0 起）；初值 = 首个未录满动作。 */
   @State private selectedExerciseIndex: number = 0
@@ -1179,7 +1180,7 @@ export struct ActiveContent {
         .fontSize(15)
         .fontWeight(FontWeight.Bold)
         .fontColor(this.selectedIsFull() ? PrototypeTokens.WHITE_A40 : PrototypeTokens.TEXT_ON_ACCENT)
-        .backgroundColor(this.selectedIsFull() ? PrototypeTokens.WHITE_A06 : PrototypeTokens.ACCENT)
+        .backgroundColor(this.selectedIsFull() ? PrototypeTokens.WHITE_A06 : ButtonPress.face(ButtonVariant.Primary, this.submitPressed))
         .borderRadius(16)
         .shadow({ radius: this.selectedIsFull() ? 0 : 22, color: this.selectedIsFull() ? PrototypeTokens.TRANSPARENT : PrototypeTokens.BLACK_A24, offsetX: 0, offsetY: this.selectedIsFull() ? 0 : 10 })
         .enabled(!this.selectedIsFull())
@@ -1201,13 +1202,20 @@ export struct ActiveContent {
             }
           }
         })
-        // 硬边厚底：按下收平 + 整体下沉，替代缩放按压
-        .border({
-          width: { bottom: this.submitPressed ? 0 : DuTokens.PRESS_DEPTH },
-          color: { bottom: PrototypeTokens.ACCENT_DEEP }
+        // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+        .scale({
+          x: ButtonPress.scale(ButtonVariant.Primary, this.submitPressed),
+          y: ButtonPress.scale(ButtonVariant.Primary, this.submitPressed)
         })
-        .translate({ y: this.submitPressed ? DuTokens.PRESS_SHIFT : 0 })
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+        // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+        .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 18 })
+        .onFocus(() => {
+          this.ctaFocused = true
+        })
+        .onBlur(() => {
+          this.ctaFocused = false
+        })
         // 不再用 .onClick：长按完成后松开会同时触发 click，导致结束动作后又弹窗
     }
     .width('100%')

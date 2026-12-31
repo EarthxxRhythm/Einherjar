@@ -2,7 +2,7 @@
  * ProfileEditContent —— 「编辑资料」界面体（供 PencilProfileEditPage 薄壳承载）。
  *
  * 视觉全量沿用 Pencil 主线：页底 PrototypeTokens.BG_INK、组卡片 WHITE_A03 + 圆角 22 + WHITE_A10 描边、
- * 组内行 WHITE_A06 分隔线、强调色 ACCENT；底部「保存」为厚底按压按钮（MotionTokens）。
+ * 组内行 WHITE_A06 分隔线、强调色 ACCENT；底部「保存」为平面按压主按钮（ButtonPress）。
  * 交互骨架参考微信资料页：分组行 → 底部编辑面板（文本 / 单选 / 头像 / 二维码 / 说明），点行即改。
  *
  * 数据边界（勿混）：
@@ -15,8 +15,9 @@
  * 本文件只保留 @State 持有、加载与保存（保存时组装整包）、面板与校验、页面壳与滚动容器。
  */
 import { Context } from '@kit.AbilityKit'
+import { BackButton } from '../../../components/BackButton'
 import { window } from '@kit.ArkUI'
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import UserProfileService, {
   UserProfile,
@@ -32,6 +33,7 @@ import { Field, ProfileBasicSection } from './profiledit/ProfileBasicSection'
 import { ProfileBodySection } from './profiledit/ProfileBodySection'
 import { ProfilePrefSection } from './profiledit/ProfilePrefSection'
 import { ProfileAvatarPicker } from './profiledit/ProfileAvatarSection'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
 
 /** 昵称最大长度（与安卓 ProfileEditViewModel.NICKNAME_MAX 一致）。 */
 const NAME_MAX: number = 20
@@ -75,8 +77,8 @@ export struct ProfileEditContent {
   // ── 页面态 ──────────────────────────────────────────────────────
   @State private topInsetVp: number = 0
   @State private pressedField: string = ''
-  @State private backPressed: boolean = false
   @State private savePressed: boolean = false
+  @State private ctaFocused: boolean = false
   @State private dirty: boolean = false
   @State private saving: boolean = false
   @State private toastMessage: string = ''
@@ -639,31 +641,7 @@ export struct ProfileEditContent {
   @Builder
   private buildHeader() {
     Row({ space: 12 }) {
-      Row() {
-        Image($rawfile('pencil-plan-nav-chevron-left.svg'))
-          .width(22)
-          .height(22)
-          .opacity(0.7)
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(14)
-      .justifyContent(FlexAlign.Center)
-      .scale({
-        x: this.backPressed ? MotionTokens.PRESS_BACK : 1,
-        y: this.backPressed ? MotionTokens.PRESS_BACK : 1
-      })
-      .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-      .onTouch((event: TouchEvent) => {
-        if (event.type === TouchType.Down) {
-          this.backPressed = true
-        } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-          this.backPressed = false
-        }
-      })
-      .onClick(() => {
-        this.leavePage()
-      })
+      BackButton({ onBack: () => { this.leavePage() } })
 
       Text('编辑资料')
         .fontFamily('Noto Sans SC')
@@ -691,17 +669,24 @@ export struct ProfileEditContent {
       .fontSize(15)
       .fontWeight(FontWeight.Bold)
       .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-      .backgroundColor(PrototypeTokens.ACCENT)
+      .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.savePressed && !this.saving))
       .borderRadius(16)
       .enabled(!this.saving)
       .opacity(this.saving ? 0.6 : 1)
-      // Duolingo 硬边厚底：按下收平 + 下沉，替代缩放按压
-      .border({
-        width: { bottom: this.savePressed ? 0 : MotionTokens.PRESS_DEPTH },
-        color: { bottom: PrototypeTokens.ACCENT_DEEP }
+      // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+      .scale({
+        x: ButtonPress.scale(ButtonVariant.Primary, this.savePressed),
+        y: ButtonPress.scale(ButtonVariant.Primary, this.savePressed)
       })
-      .translate({ y: this.savePressed ? MotionTokens.PRESS_SHIFT : 0 })
-      .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+      .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+      // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+      .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 18 })
+      .onFocus(() => {
+        this.ctaFocused = true
+      })
+      .onBlur(() => {
+        this.ctaFocused = false
+      })
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down) {
           this.savePressed = true
@@ -735,7 +720,6 @@ export struct ProfileEditContent {
       .width('100%')
       .backgroundColor(PrototypeTokens.STAT_BG)
       .borderRadius({ topLeft: 22, topRight: 22 })
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
       .padding({ bottom: 28 })
       .transition(TransitionEffect.move(TransitionEdge.BOTTOM)
         .combine(TransitionEffect.OPACITY)
@@ -800,7 +784,6 @@ export struct ProfileEditContent {
             .fontColor(PrototypeTokens.TEXT_HI)
             .placeholderColor(PrototypeTokens.WHITE_A32)
             .backgroundColor(PrototypeTokens.WHITE_A06)
-            .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
             .borderRadius(14)
             .height(104)
             .padding(12)
@@ -816,7 +799,6 @@ export struct ProfileEditContent {
             .fontColor(PrototypeTokens.TEXT_HI)
             .caretColor(PrototypeTokens.ACCENT)
             .backgroundColor(PrototypeTokens.WHITE_A06)
-            .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
             .borderRadius(14)
             .height(48)
             .padding({ left: 12, right: 12 })
@@ -921,7 +903,6 @@ export struct ProfileEditContent {
       .padding({ left: 18, right: 18, top: 11, bottom: 11 })
       .backgroundColor('#E61A201E')
       .borderRadius(14)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
       .margin({ bottom: 90 })
   }
 }

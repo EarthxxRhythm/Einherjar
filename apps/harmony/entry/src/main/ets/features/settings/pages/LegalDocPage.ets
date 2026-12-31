@@ -4,9 +4,9 @@
  *  （由 docs/legal/*.md 逐字转换，转换脚本与对账见 docs/legal/README.md）。
  *  入口：登录页 / 注册页协议勾选行、设置页「隐私说明」行（AppRoutes.LEGAL_DOC）。 */
 import { Context } from '@kit.AbilityKit'
+import { BackButton } from '../../../components/BackButton'
 import { buffer } from '@kit.ArkTS'
 import { window } from '@kit.ArkUI'
-import { MotionTokens } from '../../../common/styles/DesignTokens'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 
 interface LegalDocParams {
@@ -19,7 +19,6 @@ struct LegalDocPage {
   @State private docTitle: string = '隐私政策'
   @State private docText: string = ''
   @State private loadFailed: boolean = false
-  @State private backPressed: boolean = false
   // 系统状态栏高度（vp）。顶栏顶距 = 52vp 设计值 - 状态栏高度，避免双计。
   @State private topInsetVp: number = 0
 
@@ -110,28 +109,7 @@ struct LegalDocPage {
   @Builder
   private topBar() {
     Row({ space: 8 }) {
-      Row() {
-        Image($rawfile('pencil-plan-nav-chevron-left.svg'))
-          .width(22)
-          .height(22)
-          .opacity(0.7)
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(14)
-      .justifyContent(FlexAlign.Center)
-      .scale({ x: this.backPressed ? MotionTokens.PRESS_BACK : 1, y: this.backPressed ? MotionTokens.PRESS_BACK : 1 })
-      .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-      .onTouch((event: TouchEvent) => {
-        if (event.type === TouchType.Down) {
-          this.backPressed = true
-        } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-          this.backPressed = false
-        }
-      })
-      .onClick(() => {
-        this.handleBack()
-      })
+      BackButton({ onBack: () => { this.handleBack() } })
 
       Text(this.docTitle)
         .fontFamily('Noto Sans SC')

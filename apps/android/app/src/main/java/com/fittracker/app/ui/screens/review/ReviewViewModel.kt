@@ -8,37 +8,31 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fittracker.app.R
-import com.fittracker.app.data.model.WorkoutSession
 import com.fittracker.app.data.persist.JsonStore
 import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.BodyRecordService
 import com.fittracker.app.data.service.ContentRepository
-import com.fittracker.app.data.service.PlanProgressService
 import com.fittracker.app.data.service.SettingsService
 import com.fittracker.app.data.service.TrainingPlanRepository
 import com.fittracker.app.data.service.UserProfileService
-import com.fittracker.app.data.service.WeekStart
-import com.fittracker.app.data.service.WeekWindow
-import com.fittracker.app.data.service.WeeklyStats
 import com.fittracker.app.data.service.WeightUnit
 import com.fittracker.app.data.service.WeightUtils
 import com.fittracker.app.data.service.WorkoutRepository
-import com.fittracker.app.data.telemetry.TelemetryService
-import com.fittracker.app.data.service.WorkoutSessionService
 import com.fittracker.app.data.service.currentLanguageTag
-import com.fittracker.app.data.service.stats.PersonalRecordService
+import com.fittracker.app.data.telemetry.TelemetryService
 import kotlinx.coroutines.launch
 
 /**
  * 回顾页（「回顾」Tab）的状态持有者。
  *
- * 数据态与装载从 [ReviewScreen] 迁入——`viewModel()` 取 NavBackStackEntry 作用域实例，
- * tab 切换（`saveState=true`）取回同一实例，首帧即真数据、装载只跑一次。
+ * 一期改造后的卡片顺序：周/月透镜 → B 周期结论 → D 计划执行 → A 进步叙事
+ * → C 肌群状态 → Effort → Weight。透镜管辖 B/D
+ * 两张周期卡（周/月两份数据都备好，屏内按 scale 切换）；A/C/Effort/Weight
+ * 为状态型，恒定窗口（卡上标注），聚合口径见 [FtReviewInsights]。
  *
- * **迁移边界**：
- * - 迁入：全部数据态（~25 个）与 `LaunchedEffect(Unit)` 装载（周/月尺度派生、1RM、体重记录）。
- * - 留屏内：`scale`/`muscleMode`/`selectedMuscle`/`effortMetric`/`goalModalOpen`
- *   等纯 UI 交互态；`data`/`goalLineY` 等渲染期派生值也留屏内（它们随 UI 态变化）。
+ * 数据态与装载在此，`viewModel()` 取 NavBackStackEntry 作用域实例，
+ * tab 切换（`saveState=true`）取回同一实例，装载只跑一次。
+ * 纯 UI 交互态（scale/selectedMuscle/effortMetric/goalModalOpen/抽屉开合）留屏内。
  *
  * `load()` 公开 `suspend`（同其他屏：runBlocking 可驱动，规避 Robolectric Main dispatcher 死锁）。
  */
@@ -46,27 +40,53 @@ class ReviewViewModel(application: Application) : AndroidViewModel(application) 
 
     private val store: JsonStore = JsonStore(application.appDataStore)
 
-    // ── 数据态（原 ReviewScreen.kt:124-197 的 remember 状态） ────────────────
-    //
-    // 首帧语义保持 0bef901/61fe4f7 的收口口径：纯日期计算的字段首帧即真值，
-    // 依赖数据的字段首帧空态，装载后替换。迁移后 VM 只装载一次。
+    // ── 数据态 ────────────────────────────────────────────────────
+    // 首帧语义：纯日期计算的字段首帧即真值，依赖数据的字段首帧空态，装载后替换。
 
     /** 体重目标（kg）；`0` = 从未设置（目标线与按钮走空态）。 */
     var goal by mutableDoubleStateOf(0.0)
         private set
 
-    var oneRmRows by mutableStateOf<List<OneRmRow>>(emptyList())
+    /** B 本周结论（透镜=周时显示）。 */
+    var weekConclusion by mutableStateOf<PeriodConclusion?>(null)
         private set
-    var weekStats by mutableStateOf<WeeklyStats?>(null)
+
+    /** B 本月结论（透镜=月时显示）。 */
+    var monthConclusion by mutableStateOf<PeriodConclusion?>(null)
         private set
-    var weekHeadText by mutableStateOf("")
+
+    /** D 本周计划执行（周一至周日 7 格）；首帧为无计划空态，装载后替换。 */
+    var planWeek by mutableStateOf<PlanWeekSummary?>(
+        FtReviewInsights.planWeek(emptyList(), null, System.currentTimeMillis()),
+    )
         private set
-    var monthHeadText by mutableStateOf("")
+
+    /** D 本月计划执行（本月全部日期格）；首帧为无计划空态，装载后替换。 */
+    var planMonth by mutableStateOf<PlanWeekSummary?>(
+        FtReviewInsights.planMonth(emptyList(), null, System.currentTimeMillis()),
+    )
         private set
-    var badgeText by mutableStateOf(FtReviewModel.BADGE_IDLE)
+
+    /** A 近 90 天 PR 突破事件（最多 5 条）。 */
+    var prEvents by mutableStateOf<List<PrEvent>>(emptyList())
         private set
-    var monthStats by mutableStateOf<WeeklyStats?>(null)
+
+    /** A 累计里程碑；无会话时为 null（不显示假零）。 */
+    var milestones by mutableStateOf<ReviewMilestones?>(null)
         private set
+
+    /** C 18 部位状态（与 FtReviewModel.MUSCLE_IDS 同序）；首帧全未练过灰图。 */
+    var muscleStates by mutableStateOf<List<MuscleState>>(
+        FtReviewInsights.muscleStates(emptyList(), System.currentTimeMillis()) { null },
+    )
+        private set
+
+    /** C 6 粗肌群状态（胸/背/肩/手臂/腿/核心，欠练 Top3）；首帧全未练过。 */
+    var muscleGroupStates by mutableStateOf<List<MuscleGroupState>>(
+        FtReviewInsights.muscleGroupStates(emptyList(), System.currentTimeMillis()) { null },
+    )
+        private set
+
     var chartLoKg by mutableDoubleStateOf(0.0)
         private set
     var chartHiKg by mutableDoubleStateOf(0.0)
@@ -81,35 +101,14 @@ class ReviewViewModel(application: Application) : AndroidViewModel(application) 
         private set
     var hasWeightRecords by mutableStateOf(false)
         private set
-    var weightDeltaValue by mutableStateOf("")
-        private set
     var effortLevels by mutableStateOf<List<Int>>(emptyList())
         private set
-    var muscleVolume by mutableStateOf<List<Int>>(emptyList())
-        private set
-    var reviewSessions by mutableStateOf<List<WorkoutSession>>(emptyList())
-        private set
-    var reviewWeekStart by mutableStateOf(WeekStart.MONDAY)
-        private set
-    var reviewNow by mutableStateOf(0L)
-        private set
 
-    /** 当前启用的计划名；null = 尚未启用计划。回顾此前完全不感知计划归属。 */
-    var currentPlanName by mutableStateOf<String?>(null)
-        private set
-
-    /** 当前计划下的训练次数（按 `session.planId` 聚合）；无计划时为 0。 */
-    var currentPlanSessionCount by mutableStateOf(0)
-        private set
-
-    /**
-     * 装载回顾数据。逐行等价迁移自原 `ReviewScreen.kt:198-292` 的 `LaunchedEffect(Unit)`。
-     */
+    /** 装载回顾数据。 */
     suspend fun load() {
         // `review_viewed`：load() 由屏侧 `LaunchedEffect(Unit)` 触发，等价于「看了一次回顾」。
-        // 用 reportOnce（一次进程内最多一条）而不是 report：来回切 tab 会刷量，口径与
-        // `home_empty_state_shown` 一致。本事件无 props，**不传 props**（传空数组会让服务端
-        // 按 props_not_object 拒整行）。
+        // 用 reportOnce（一次进程内最多一条）而不是 report：来回切 tab 会刷量。
+        // 本事件无 props，不传 props。
         TelemetryService.reportOnce("review_viewed")
         val res = getApplication<Application>().resources
         val now = System.currentTimeMillis()
@@ -118,57 +117,50 @@ class ReviewViewModel(application: Application) : AndroidViewModel(application) 
         // 体重目标：`0` = 从未设置（目标线与按钮走空态）。
         goal = settings.weightGoalKg
         weightUnit = UserProfileService.loadProfile(store).weightUnit
-        // 周/月尺度抬头：纯日期计算（与数据有无无关）
-        weekHeadText = res.getString(R.string.review_head_week, WeekWindow.weekRangeText(now, weekStart, currentLanguageTag()))
-        val monthCal = java.util.Calendar.getInstance().apply { timeInMillis = now }
-        monthHeadText = res.getString(R.string.review_head_month, monthCal.get(java.util.Calendar.MONTH) + 1)
         val sessions = WorkoutRepository.getSessions(store)
-        reviewSessions = sessions
-        reviewWeekStart = weekStart
-        reviewNow = now
-        // 计划归属：会话里的 planId 一直存在但此前无人读取，回顾因此看不到「练的是哪个计划」。
-        // 与计划组详情共用 PlanProgressService 的聚合口径。
-        val currentPlan = TrainingPlanRepository.getCurrentPlan(store)
-        if (currentPlan == null) {
-            currentPlanName = null
-            currentPlanSessionCount = 0
-        } else {
-            currentPlanName = currentPlan.name
-            // 会话里落的是 `UserPlan.id`（`user_plan_<时间戳>`）；预置 id 一并纳入匹配，
-            // 否则按预置 id 聚合会全部落空。
-            val presetId = TrainingPlanRepository.getPresetIdForPlan(currentPlan)
-            val ids = mutableListOf(currentPlan.id)
-            if (presetId.isNotEmpty()) ids.add(presetId)
-            currentPlanSessionCount = PlanProgressService
-                .createSummaryForIds(sessions, presetId, ids)
-                .totalSessions
-        }
-        // 概览徽标与月度汇总：无会话即空态（徽标「待积累」、月度统计 null → `--`）。
-        badgeText = FtReviewModel.badgeText(sessions, now, weekStart)
-        monthStats = FtReviewModel.monthlyStats(sessions, now)
-        if (sessions.isNotEmpty()) {
-            weekStats = WorkoutSessionService.weeklyStats(sessions, now, weekStart)
-            // 努力程度（近 8 次训练的整体 RPE）与肌群训练量：真实派生，供图表着色。
-            effortLevels = FtReviewModel.effortLevels(sessions, 8)
-            muscleVolume = FtReviewModel.muscleVolume(
-                sessions,
-                { exerciseId -> ContentRepository.getExercise(exerciseId)?.primaryMuscleIds.orEmpty() },
-                8,
-            )
-            val details = PersonalRecordService.createRecordDetails(sessions)
-            if (details.isNotEmpty()) {
-                oneRmRows = details.take(4).map { detail ->
-                    OneRmRow(
-                        name = detail.exerciseName,
-                        src = detail.bestDateText,
-                        value = FtReviewModel.oneRmValueText(detail.bestOneRepMax.toDouble(), weightUnit),
-                        unit = WeightUtils.unitLabel(weightUnit),
-                    )
-                }
+
+        // C 肌群状态先算：B 的欠练分句依赖粗肌群状态。
+        val muscleStatus = FtReviewInsights.muscleStatus(sessions, now) { exerciseId ->
+            ContentRepository.getExercise(exerciseId)?.let { exercise ->
+                ExerciseMuscles(exercise.primaryMuscleIds, exercise.secondaryMuscleIds)
             }
         }
-        // W3-1 体重记录服务：有记录用真实值；无记录时主数值/脚注为 `--` 空态（不回落原型样例）。
-        // 「较上月」脚注口径：近 30 天首尾之差（对齐原型 fittracker-review.html:1321 与鸿蒙侧）。
+        muscleStates = muscleStatus.parts
+        muscleGroupStates = muscleStatus.groups
+
+        // B 周期结论：透镜管辖 B/D，两张卡周/月两份数据都备好。
+        weekConclusion = FtReviewInsights.periodConclusion(sessions, now, weekStart, isMonth = false, muscleStatus.groups)
+        monthConclusion = FtReviewInsights.periodConclusion(sessions, now, weekStart, isMonth = true, muscleStatus.groups)
+
+        // D 计划执行：当前启用计划（无计划时 planWeek 给空态引导数据）。
+        // 打勾只认本计划会话：等价集 = UserPlan.id + 来源预置 id（旧会话
+        // 可能按预置 id 落盘），与鸿蒙 loadPlanWeek 同口径。
+        val currentPlan = TrainingPlanRepository.getCurrentPlan(store)
+        val planIds = buildSet {
+            currentPlan?.let { add(it.id) }
+            val presetId = TrainingPlanRepository.getPresetIdForPlan(currentPlan)
+            if (presetId.isNotEmpty()) add(presetId)
+        }
+        planWeek = FtReviewInsights.planWeek(sessions, currentPlan, now, planIds)
+        planMonth = FtReviewInsights.planMonth(sessions, currentPlan, now, planIds)
+
+        // A 进步叙事：近 90 天 PR 事件 + 累计里程碑。
+        val languageTag = currentLanguageTag()
+        prEvents = FtReviewInsights.prEvents(sessions, now, nameOf = { exerciseId ->
+            val exercise = ContentRepository.getExercise(exerciseId)
+            when {
+                exercise == null -> exerciseId
+                languageTag.startsWith("zh") -> exercise.nameZh
+                else -> exercise.nameEn.ifBlank { exercise.nameZh }
+            }
+        })
+        milestones = if (sessions.isEmpty()) null else FtReviewInsights.milestones(sessions)
+
+        // 努力程度（近 8 次训练的整体 RPE）。
+        effortLevels = FtReviewModel.effortLevels(sessions, 8)
+
+        // 体重记录：有记录用真实值；无记录时主数值/脚注为 `--` 空态（不回落样例）。
+        // 「较上月」脚注口径：近 30 天首尾之差。
         val records = BodyRecordService.loadRecords(store)
         if (records.isNotEmpty()) {
             val monthTrend = BodyRecordService.monthTrend(records, now)
@@ -178,7 +170,6 @@ class ReviewViewModel(application: Application) : AndroidViewModel(application) 
                 R.string.review_weight_delta_month,
                 FtReviewModel.weightDeltaValue(deltaKg, weightUnit) + " " + WeightUtils.unitLabel(weightUnit),
             )
-            weightDeltaValue = FtReviewModel.weightDeltaValue(deltaKg, weightUnit)
             hasWeightRecords = true
             val trend = BodyRecordService.weekTrend(records, now, weekStart, currentLanguageTag())
             if (trend != null) {
@@ -192,7 +183,6 @@ class ReviewViewModel(application: Application) : AndroidViewModel(application) 
             hasWeightRecords = false
             weightCurrent = null
             weightDelta = res.getString(R.string.review_weight_delta_month, FtReviewModel.EMPTY_VALUE)
-            weightDeltaValue = ""
             weightPoints = emptyList()
             chartLoKg = 0.0
             chartHiKg = 0.0

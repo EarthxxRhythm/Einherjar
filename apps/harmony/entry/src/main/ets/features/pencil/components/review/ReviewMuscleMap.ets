@@ -2,16 +2,18 @@
  * ReviewMuscleMap —— 回顾页「肌肉地图」的肌肉枚举表 + 双视图人体图（正/背）画布。
  *
  * 拆自 ReviewContent.ets（:81-881 的肌肉枚举与人体图数据、:2088 的肌肉地图卡画布区）。
- * 责任边界：本组件只负责「按等级着色 + 命中测试 + 点击上抛」，等级与配色的派生
- * （muscleVolume → levels、模式 → fills/legend）仍由 ReviewContent 计算后经 props 传入，
- * 计算口径一处不改。
+ * 责任边界：本组件只负责「按等级着色 + 命中测试 + 点击上抛」。等级口径一期改造后
+ * 只有一个：距上次训练天数（ReviewV2Service.recencyLevel，0=未练过、1=≥14天、
+ * 2=7–13天、3=3–6天、4=≤2天），
+ * 由 ReviewContent 经 props 传入；旧平衡/疲劳/力量三模式已删除。
  *
  * 画布不走 @State 差量更新：首帧由 onReady 画，之后由父组件 bump `revision`（@Watch）
  * 触发重绘——与拆分前 `redrawBodymaps()` 的调用点一一对应。
  */
 import { LengthMetricsUnit } from '@kit.ArkUI'
-import { PrototypeTokens } from '../../../../common/styles/PrototypeTokens'
-import { SILHOUETTE_FILL, BODY_PATH_STROKE, SELECTED_MUSCLE_STROKE, MUSCLE_BASE_FILL } from './ReviewChartPalette'
+import {
+  SILHOUETTE_FILL, BODY_PATH_STROKE, SELECTED_MUSCLE_STROKE, MUSCLE_BASE_FILL, REVIEW_LABEL3
+} from './ReviewChartPalette'
 
 interface HitPoint {
   x: number
@@ -783,25 +785,25 @@ export const MM_MUSCLE_LABELS: string[] = [
   '腹', '腹斜肌', '下背', '臀', '股四头', '腘绳肌', '内收肌', '髋屈肌',
   '小腿', '胫骨'
 ]
-export const MM_FATIGUE_WORDS: string[] = ['已恢复', '恢复中', '略疲劳', '疲劳']
-export const MM_STRENGTH_WORDS: string[] = ['弱', '一般', '中', '强']
 
 /**
  * 肌肉地图画布区：正/背两块 Canvas + 等级图例。
  *
- * 卡片的标题、模式切换、选中详情与排行仍由 ReviewContent 组合（它们要共享升降序口径）。
+ * 卡片的标题、欠练 Top3 与选中详情仍由 ReviewContent 组合。
  */
 @Component
 export struct ReviewMuscleMap {
-  /** 18 部位等级（与 [MM_MUSCLE_KEYS] 同序）；空数组 = 无训练数据（全身按基础色画）。 */
+  /** 18 部位距上次天数等级（与 [MM_MUSCLE_KEYS] 同序）；空数组 = 无数据（全身基础色）。 */
   @Prop levels: number[] = []
-  /** 当前模式下的四档实心色（平衡 / 疲劳 / 力量）。 */
+  /** 五档实心色（下标即等级 0..4：未练过 / ≥14天 / 7–13天 / 3–6天 / ≤2天）。 */
   @Prop fills: string[] = []
-  /** 当前模式下的四档图例色。 */
+  /** 五档图例色（与 fills 同源，展示序近 → 远：等级 4..0）。 */
   @Prop legend: string[] = []
+  /** 五档图例标注（与 legend 同序，如 ≤2天 / 3–6天 / 7–13天 / 14天+ / 未练过）。 */
+  @Prop legendLabels: string[] = []
   /** 当前选中的部位 key；空串 = 未选中。 */
   @Prop selectedKey: string = ''
-  /** 重绘信号：父在每次数据装载 / 模式切换后 +1（Canvas 内容不随 @State 自动重画）。 */
+  /** 重绘信号：父在每次数据装载后 +1（Canvas 内容不随 @State 自动重画）。 */
   @Prop @Watch('onRevisionChanged') revision: number = 0
 
   /** 点中某个部位（空串不回调）。选中态由父持有。 */
@@ -839,13 +841,16 @@ export struct ReviewMuscleMap {
 
   private muscleFill(level: number): string {
     const fills: string[] = this.fills
-    if (level <= 0) {
+    if (fills.length === 0) {
       return MUSCLE_BASE_FILL
     }
-    if (level > fills.length) {
+    if (level <= 0) {
+      return fills[0]
+    }
+    if (level >= fills.length) {
       return fills[fills.length - 1]
     }
-    return fills[level - 1]
+    return fills[level]
   }
 
   private drawBodymapFront(): void {
@@ -959,25 +964,26 @@ export struct ReviewMuscleMap {
       .width('100%')
       .margin({ top: 14 })
 
-      Row({ space: 4 }) {
-        Text('低')
-          .fontFamily('Noto Sans SC')
-          .fontSize(11)
-          .fontColor(PrototypeTokens.WHITE_A48)
-        ForEach(this.legend, (color: string) => {
-          Row()
-            .width(10)
-            .height(10)
-            .borderRadius(3)
-            .backgroundColor(color)
+      // 五档图例与安卓 MuscleRecencyLegend 同排版：无前缀（卡头已标注
+      // 「距上次训练」）、左对齐、间距 10、色块 10×10 圆角 3、标注 10.9 label3。
+      Row({ space: 10 }) {
+        ForEach(this.legend, (color: string, index: number) => {
+          Row({ space: 4 }) {
+            Row()
+              .width(10)
+              .height(10)
+              .borderRadius(3)
+              .backgroundColor(color)
+            Text(index < this.legendLabels.length ? this.legendLabels[index] : '')
+              .fontFamily('Noto Sans SC')
+              .fontSize(10.9)
+              .fontColor(REVIEW_LABEL3)
+              .maxLines(1)
+          }
+          .alignItems(VerticalAlign.Center)
         }, (color: string) => color)
-        Text('高')
-          .fontFamily('Noto Sans SC')
-          .fontSize(11)
-          .fontColor(PrototypeTokens.WHITE_A48)
       }
       .width('100%')
-      .justifyContent(FlexAlign.End)
       .margin({ top: 12 })
     }
     .width('100%')

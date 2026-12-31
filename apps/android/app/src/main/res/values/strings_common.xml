@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 统一顶栏返回按钮（FtBackButton）读屏名 -->
+    <string name="common_a11y_back">返回</string>
+</resources>

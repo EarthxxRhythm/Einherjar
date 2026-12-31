@@ -14,12 +14,11 @@
  * 曲线右上方的「体重数据」标签按需求删除，不留替代文案。
  *
  * 由 `PencilAppShell` 条件渲染（与训练预览覆盖层同构，不用 `bindContentCover`）。
- * 关闭出口：点遮罩空白处、点「取消」——**没有 × 按钮**。
+ * 关闭出口：点遮罩空白处、点「取消」、抓手下拉关闭（设计系统 v2 Sheet 试点，判定走 SheetGeometry 单档模式）——**没有 × 按钮**。
  */
 import { Context } from '@kit.AbilityKit'
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
-import { DuTokens } from '../../../common/styles/DuTokens'
 import UserProfileService, { WeightUnit } from '../../../common/services/UserProfileService'
 import SettingsService from '../../../common/services/SettingsService'
 import { kgToDisplay, displayToKg, weightUnitLabel, formatWeight } from '../../../common/utils/WeightUtils'
@@ -28,6 +27,13 @@ import { cubicBezier } from '../../../common/utils/Easing'
 import { NormPoint, QuadSegment, toSmoothSegments, truncateSegments, tipOf } from '../../../common/utils/SmoothPath'
 import BodyRecordService from '../../../shared/services/BodyRecordService'
 import { WeightRecord } from '../../../shared/models/BodyModels'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
+import {
+  clampSheetHeight,
+  resolveSheetDetent,
+  sheetDetents,
+  sheetScrimFraction
+} from '../../../common/utils/SheetGeometry'
 
 @Component
 export struct WeightRecordDialog {
@@ -75,10 +81,21 @@ export struct WeightRecordDialog {
   @State private shakeOffset: number = 0
   @State private cancelPressed: boolean = false
   @State private confirmPressed: boolean = false
+  @State private cancelFocused: boolean = false
+  @State private confirmFocused: boolean = false
   /** 输入框聚焦：驱动下划线由 76 展开到 96 并提亮（移动端没有 hover，聚焦即「在场」。 */
   @State private inputFocused: boolean = false
   /** 面板入场开关：首帧 false（屏外）→ 置 true 触发位移动画。 */
   @State private panelIn: boolean = false
+  /** Sheet 拖动下拉量（vp，向下为正；上拉为负的橡皮筋量）。 */
+  @State private dragOffsetY: number = 0
+  /** 拖动中：关掉位移动画 1:1 跟手，松手恢复弹簧。 */
+  @State private sheetDragging: boolean = false
+  private dragStartY: number = 0
+  private dragStartOffset: number = 0
+  private lastDragY: number = 0
+  private lastDragTimestamp: number = 0
+  private dragVelocityY: number = 0
 
   private segments: QuadSegment[] = []
   private chartLo: number = 0
@@ -403,7 +420,49 @@ export struct WeightRecordDialog {
     }
   }
 
-  /** 顶部抓手：底部面板的惯例 affordance，说明这块是可升起的表层而不是卡片。 */
+  /** 单档高度（vp）：内容高近似值，与安卓同口径（面板实测前兜底）。 */
+  private sheetContentHeight(): number {
+    return 420
+  }
+
+  private handleGrabberTouch(event: TouchEvent): void {
+    const detents: number[] = sheetDetents(800, this.sheetContentHeight())
+    if (detents.length === 0) {
+      return
+    }
+    if (event.type === TouchType.Down && event.touches.length > 0) {
+      this.sheetDragging = true
+      this.dragStartY = event.touches[0].screenY
+      this.dragStartOffset = this.dragOffsetY
+      this.lastDragY = event.touches[0].screenY
+      this.lastDragTimestamp = event.timestamp
+      this.dragVelocityY = 0
+    } else if (event.type === TouchType.Move && event.touches.length > 0 && this.sheetDragging) {
+      const y: number = event.touches[0].screenY
+      const seconds: number = Math.max((event.timestamp - this.lastDragTimestamp) / 1e9, 1 / 240)
+      const instant: number = (y - this.lastDragY) / seconds
+      this.dragVelocityY = instant * 0.6 + this.dragVelocityY * 0.4
+      this.lastDragY = y
+      this.lastDragTimestamp = event.timestamp
+      const rawOffset: number = this.dragStartOffset + (y - this.dragStartY)
+      const shownHeight: number = clampSheetHeight(detents[0] - rawOffset, detents)
+      this.dragOffsetY = detents[0] - shownHeight
+    } else if ((event.type === TouchType.Up || event.type === TouchType.Cancel) && this.sheetDragging) {
+      this.sheetDragging = false
+      const target: number = resolveSheetDetent(
+        detents[0] - this.dragOffsetY, this.dragVelocityY, detents)
+      if (target < 0) {
+        this.dragOffsetY = WeightRecordDialog.PANEL_OFFSET
+        setTimeout(() => {
+          this.cancel()
+        }, 300)
+      } else {
+        this.dragOffsetY = 0
+      }
+    }
+  }
+
+  /** 顶部抓手：可下拉关闭的 affordance（v2 Sheet 试点），触控区加高到 28vp。 */
   @Builder
   private grabber() {
     Row() {
@@ -414,8 +473,13 @@ export struct WeightRecordDialog {
         .backgroundColor(PrototypeTokens.WHITE_A10)
     }
     .width('100%')
+    .height(28)
     .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
     .margin({ bottom: 14 })
+    .onTouch((event: TouchEvent) => {
+      this.handleGrabberTouch(event)
+    })
   }
 
   /** 上下文行：标签弱（12 / 0.40）、数值强（13 / 0.87 或强调色）。 */
@@ -496,7 +560,7 @@ export struct WeightRecordDialog {
         .backgroundColor(PrototypeTokens.ACCENT)
         .opacity(this.inputFocused ? 1 : 0.5)
         .borderRadius(1)
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)
@@ -528,10 +592,19 @@ export struct WeightRecordDialog {
         .fontFamily('Noto Sans SC')
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
-        .fontColor(PrototypeTokens.TEXT_HI)
-        .backgroundColor(PrototypeTokens.WHITE_A06)
-        .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+        // 次操作统一样式（docs/ui/buttons.md §2，2026-12-05 二次校准）：
+        // 6% 白面 / 1px 22% 白描边，按下 10% 白面；获焦描边换 accent 60% + 外圈 2vp accent 30%。
+        .fontColor(ButtonPress.label(ButtonVariant.Secondary, false, !this.saving))
+        .backgroundColor(ButtonPress.face(ButtonVariant.Secondary, this.cancelPressed, !this.saving))
+        .border({ width: 1, color: ButtonPress.border(ButtonVariant.Secondary, this.cancelFocused, !this.saving) })
         .borderRadius(16)
+        .outline({ width: this.cancelFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 18 })
+        .onFocus(() => {
+          this.cancelFocused = true
+        })
+        .onBlur(() => {
+          this.cancelFocused = false
+        })
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) {
             this.cancelPressed = true
@@ -539,8 +612,8 @@ export struct WeightRecordDialog {
             this.cancelPressed = false
           }
         })
-        .opacity(this.saving ? 0.4 : (this.cancelPressed ? 0.6 : 1))
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .opacity(this.saving ? 0.4 : 1)
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
         .onClick(() => {
           this.cancel()
         })
@@ -553,7 +626,7 @@ export struct WeightRecordDialog {
         .fontSize(15)
         .fontWeight(FontWeight.Bold)
         .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-        .backgroundColor(PrototypeTokens.ACCENT)
+        .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.confirmPressed || this.saving))
         .borderRadius(16)
         .onTouch((event: TouchEvent) => {
           if (event.type === TouchType.Down) {
@@ -562,15 +635,24 @@ export struct WeightRecordDialog {
             this.confirmPressed = false
           }
         })
-        // Duolingo 硬边厚底：与首页主 CTA、训练页「完成本组」同一套按压语汇。
+        // 平面按压（docs/ui/buttons.md）：与首页主 CTA、训练页「完成本组」同一套按压语汇。
         // 落盘中（saving）与按下态一致地「压进去」，让等待有物理反馈而不是静止的亮按钮。
-        .border({
-          width: { bottom: this.confirmPressed || this.saving ? 0 : DuTokens.PRESS_DEPTH },
-          color: { bottom: PrototypeTokens.ACCENT_DEEP }
+        // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+        .scale({
+          x: ButtonPress.scale(ButtonVariant.Primary, this.confirmPressed || this.saving, !this.saving),
+          y: ButtonPress.scale(ButtonVariant.Primary, this.confirmPressed || this.saving, !this.saving)
         })
-        .translate({ y: this.confirmPressed || this.saving ? DuTokens.PRESS_SHIFT : 0 })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+        // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+        .outline({ width: this.confirmFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 18 })
+        .onFocus(() => {
+          this.confirmFocused = true
+        })
+        .onBlur(() => {
+          this.confirmFocused = false
+        })
         .opacity(this.saving ? 0.72 : 1)
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
         .onClick(() => {
           this.confirm()
         })
@@ -585,7 +667,11 @@ export struct WeightRecordDialog {
         .width('100%')
         .height('100%')
         .backgroundColor(WeightRecordDialog.SCRIM_COLOR)
-        .opacity(this.panelIn ? 1 : 0)
+        .opacity(this.panelIn
+          ? sheetScrimFraction(
+              this.sheetContentHeight() - this.dragOffsetY,
+              sheetDetents(800, this.sheetContentHeight()))
+          : 0)
         .animation({ duration: WeightRecordDialog.PANEL_DURATION, curve: MotionTokens.EASE_MOTION })
         .onClick(() => {
           this.cancel()
@@ -622,8 +708,14 @@ export struct WeightRecordDialog {
       }
       .width('100%')
       .padding({ left: 20, right: 20, bottom: 36 })
-      .translate({ y: this.panelIn ? 0 : WeightRecordDialog.PANEL_OFFSET })
-      .animation({ duration: WeightRecordDialog.PANEL_DURATION, curve: MotionTokens.EASE_MOTION })
+      .translate({
+        y: this.panelIn ? this.dragOffsetY : WeightRecordDialog.PANEL_OFFSET
+      })
+      .animation(this.sheetDragging
+        ? { duration: 0 }
+        : this.dragOffsetY !== 0 || this.panelIn
+          ? { curve: MotionTokens.SPRING_SHEET }
+          : { duration: WeightRecordDialog.PANEL_DURATION, curve: MotionTokens.EASE_MOTION })
     }
     .width('100%')
     .height('100%')

@@ -9,7 +9,6 @@
                 "app/PencilAppShell",
                 "features/pencil/pages/PencilHomePage",
                 "features/exercise/pages/ExerciseLibraryPage",
-                "features/exercise/pages/ExerciseDetailPage",
                 "features/pencil/pages/PencilPlanPage",
                 "features/pencil/pages/PencilActivePage",
                 "features/workout/pages/WorkoutCompletePage",

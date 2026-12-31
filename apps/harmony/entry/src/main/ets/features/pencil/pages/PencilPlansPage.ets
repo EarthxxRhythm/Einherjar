@@ -9,6 +9,7 @@ struct PencilPlansPage {
   @State private currentPlanName: string = ''
   @State private currentPlanMeta: string = ''
   @State private hasCurrentPlan: boolean = false
+  @State private currentPresetId: string = ''
 
   onPageShow(): void {
     this.loadCurrentPlan()
@@ -24,9 +25,12 @@ struct PencilPlansPage {
       this.hasCurrentPlan = false
       this.currentPlanName = ''
       this.currentPlanMeta = ''
+      this.currentPresetId = ''
       return
     }
     this.hasCurrentPlan = true
+    // 徽标按预置身份判定（与详情页 isCurrent 同口径），不按显示名。
+    this.currentPresetId = TrainingPlanService.getPresetIdForPlan(current)
     this.currentPlanName = current.name
     this.currentPlanMeta = current.targetAudience + ' · ' + current.days.length.toString() + ' 练分化 · ' + current.weeklyFrequency
   }
@@ -36,7 +40,8 @@ struct PencilPlansPage {
       PlansContent({
         currentPlanName: this.currentPlanName,
         currentPlanMeta: this.currentPlanMeta,
-        hasCurrentPlan: this.hasCurrentPlan
+        hasCurrentPlan: this.hasCurrentPlan,
+        currentPresetId: this.currentPresetId
       })
     }
   }

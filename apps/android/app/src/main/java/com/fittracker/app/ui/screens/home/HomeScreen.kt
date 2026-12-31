@@ -1,9 +1,11 @@
 package com.fittracker.app.ui.screens.home
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -55,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fittracker.app.ui.LocalDockInset
 import com.fittracker.app.R
 import com.fittracker.app.data.persist.JsonStore
 import com.fittracker.app.data.persist.appDataStore
@@ -68,11 +72,12 @@ import com.fittracker.app.data.service.WorkoutRepository
 import com.fittracker.app.data.service.WorkoutSessionService
 import com.fittracker.app.data.service.stats.HomePlanService
 import com.fittracker.app.ui.components.FtClockIcon
+import com.fittracker.app.ui.components.buttonFocusRing
+import com.fittracker.app.ui.components.secondaryButtonBorderColor
 import com.fittracker.app.ui.components.FtDumbbellIcon
 import com.fittracker.app.ui.components.FtTargetIcon
 import com.fittracker.app.ui.components.clickableNoRipple
 import com.fittracker.app.ui.screens.plan.dayFocusMuscles
-import com.fittracker.app.ui.theme.DuTokens
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtShape
@@ -150,9 +155,15 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .background(FtColor.ink0) // 原型 .appshell 背景 var(--ink-0)（L174/L177）
             // 与鸿蒙 HomeContent.ets 对齐：顶部 53、底部 36。
-            // 安卓是 edge-to-edge（FtApp 的 contentWindowInsets = WindowInsets(0)），内容从屏幕物理
-            // 顶端起算，故直接写 53；鸿蒙窗口非全屏、页面区已在状态栏下，那边用的是 53 - topInset。
-            .padding(start = 16.dp, end = 16.dp, top = 53.dp, bottom = 36.dp),
+            // 安卓是 edge-to-edge，内容从屏幕物理顶端起算，故直接写 53。
+            // 底部再补 `LocalDockInset`：底栏是浮层（v5），内容要能从胶囊下方穿过去，
+            // 但**最后一张卡片**必须能滚到胶囊上方——留白是滚动的，不是死区。
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 53.dp,
+                bottom = 36.dp + LocalDockInset.current,
+            ),
         // 块间距两端不同（head→今日 19、今日→周卡 16），已下沉到各块自身的 top padding，
         // 不能用统一的 Arrangement.spacedBy 表达。
     ) {
@@ -256,7 +267,6 @@ private fun TodayCard(
             // 而 Compose elevation 阴影会在卡下产生可测暗带（真机剖面 (9,13,16) vs 背景 (11,15,19)）——按原型剖面移除
             .clip(FtShape.panelLg)
             .background(CardFill)
-            .border(1.dp, FtColor.line10, FtShape.panelLg)
             .padding(start = 18.dp, end = 18.dp, top = 19.dp, bottom = 18.dp), // 与鸿蒙 HomeContent.ets 对齐：19/18
     ) {
         Row(
@@ -348,8 +358,7 @@ private fun FirstWorkoutCard(
                 .fillMaxWidth()
                 .clip(FtShape.panelLg)
                 .background(CardFill)
-                .border(1.dp, FtColor.line10, FtShape.panelLg)
-                .padding(start = 18.dp, end = 18.dp, top = 19.dp, bottom = 18.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = 19.dp, bottom = 18.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -829,43 +838,47 @@ private fun CtaButton(
     val shape = RoundedCornerShape(20.dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    // 只有无描边的实心主按钮用 Duolingo 硬边厚底；次要/ghost 保留原型的 scale 按压
-    val usesPressDepth = borderColor == null
-    val scale by animateFloatAsState(
-        targetValue = if (!usesPressDepth && pressed) FtMotion.PRESS_SCALE_CTA else 1f,
-        animationSpec = tween(FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
-        label = "home-cta-press-scale",
+    // 按下膨胀（v2，与 FtButton 同公式）：纵 min(1.25, 1+6/40)、横取增量 1/4，
+    // 膨胀弹簧驱动；次按钮无描边靠面色阶。
+    val isPrimary = borderColor == null
+    var focused by remember { mutableStateOf(false) }
+    val swellY = if (pressed) minOf(FtMotion.SWELL_MAX_SCALE, 1f + 6f / 40f) else 1f
+    val scaleY by animateFloatAsState(
+        targetValue = swellY,
+        animationSpec = androidx.compose.animation.core.spring(
+            FtMotion.SWELL_SPRING_DAMPING, FtMotion.SWELL_SPRING_STIFFNESS,
+        ),
+        label = "home-cta-swell-y",
     )
-    val depth = if (usesPressDepth && !pressed) DuTokens.PRESS_DEPTH else 0.dp
-    val shift = if (usesPressDepth && pressed) DuTokens.PRESS_SHIFT else 0.dp
+    val scaleX by animateFloatAsState(
+        targetValue = 1f + (swellY - 1f) * 0.25f,
+        animationSpec = androidx.compose.animation.core.spring(
+            FtMotion.SWELL_SPRING_DAMPING, FtMotion.SWELL_SPRING_STIFFNESS,
+        ),
+        label = "home-cta-swell-x",
+    )
+    val pressedBg = if (isPrimary) FtColor.accentDeep else FtColor.buttonSecondaryPressed
+    val animatedBg by animateColorAsState(
+        targetValue = if (pressed) pressedBg else bg,
+        animationSpec = tween(FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
+        label = "home-cta-press-bg",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
             // 自适应：用 minHeight 而非 height —— 系统字号放大（≤1.3×）时按钮需能随之长高，
             // 定高会把文字裁掉。参考态下两者等价（单行文字高度小于 40dp）。
             .defaultMinSize(minHeight = 40.dp)
-            // 按压反馈：主按钮走厚底收平 + 下沉，次要按钮走 `scale(.985)`
+            .buttonFocusRing(shape, focused)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationY = shift.toPx()
+                this.scaleX = scaleX
+                this.scaleY = scaleY
             }
             .clip(shape)
-            .background(bg)
-            // 硬边厚底（零模糊）：画在按钮面之上，由 clip 收进圆角
-            .drawBehind {
-                if (depth.value > 0f) {
-                    val thickness = depth.toPx()
-                    drawRect(
-                        color = FtColor.accentDeep,
-                        topLeft = Offset(0f, size.height - thickness),
-                        size = Size(size.width, thickness),
-                    )
-                }
-            }
-            // 内容避让厚底，按钮总高不变
-            .padding(bottom = depth)
-            .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
+            .background(animatedBg)
+
+            .focusable()
+            .onFocusChanged { focused = it.isFocused }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -892,7 +905,6 @@ private fun WeekCard(
             .height(168.dp) // 与鸿蒙对齐：固定 168（16 上下内边距 + 40 标题行 + 18 间距 + 78 日点行）
             .clip(WeekShape)
             .background(CardFill)
-            .border(1.dp, FtColor.line10, WeekShape)
             .padding(16.dp), // 与鸿蒙对齐：16
     ) {
         Row(
@@ -968,10 +980,12 @@ private fun WeekDay(
                 .size(34.dp)
                 .clip(CircleShape)
                 .background(if (active) FtColor.accent else DayDotFill)
-                .border(
-                    4.dp.takeIf { active } ?: 1.dp,
-                    if (active) FtColor.accent12 else FtColor.line14,
-                    CircleShape,
+                .then(
+                    if (active) {
+                        Modifier.border(4.dp, FtColor.accent12, CircleShape)
+                    } else {
+                        Modifier
+                    },
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -1035,7 +1049,8 @@ private fun weekRangeSubtitle(days: List<HomeWeekDay>): String {
 // 换算规则 AA = round(alpha × 255)
 
 /** `rgba(255,255,255,.031)` → round(7.905) = 8 = 0x08（`.today` / `.week` 底色） */
-private val CardFill = Color(0x08FFFFFF)
+// v2 四级表面：卡级实心面，层级靠色阶不靠描边（design-standard §1）。
+private val CardFill = FtColor.levelCard
 
 /** `rgba(255,255,255,.031)` 的幽灵按钮底（`.today .btn-ghost`） */
 private val GhostFill = Color(0x08FFFFFF)
@@ -1061,4 +1076,4 @@ private val DividerLine = Color(0x21FFFFFF)
 private val DayDotFill = Color(0x0FFFFFFF)
 
 /** 原型 `.week` 的 `border-radius: 27.2px` */
-private val WeekShape = RoundedCornerShape(27.2.dp)
+private val WeekShape = RoundedCornerShape(28.dp) // v2 圆角阶梯面板档

@@ -43,6 +43,7 @@
 | 鸿蒙应用级服务归属 | `apps/harmony/entry/src/main/ets/common/services/CONVENTIONS.md` | 规范 | 仅鸿蒙 | 现行 | 2026-12-05 | 服务清单、singleton/flush 约定 | 新增服务未登记；出现绕过 singleton 的第二实例 |
 | 鸿蒙跨功能领域逻辑归属 | `apps/harmony/entry/src/main/ets/shared/CONVENTIONS.md` | 规范 | 仅鸿蒙 | 现行 | 2026-12-05 | 领域逻辑落点、ANTI-PATTERNS | 领域逻辑写进 common/ 或页面；ANTI-PATTERNS 里的写法重新出现 |
 | 鸿蒙通用组件约定 | `apps/harmony/entry/src/main/ets/components/CONVENTIONS.md` | 规范 | 仅鸿蒙 | 现行 | 2026-12-05 | 组件清单、触控尺寸、AppButton 厚底规则 | 页面里自建按钮而不用 AppButton；触控尺寸低于约定值 |
+| 底部导航（几何 / 状态 / 动效） | `design/04_component_specs/bottom_nav.md` | 规范 | 双端 | 现行 | 2026-12-05 | 几何常量（52/44/218）、弹簧参数、Tab 表项数 | `tools/check-nav-parity.test.mjs` 报两端常量不一致；改了一端的 `NavMetrics`/`FtNavMetrics` 而另一端没跟；底栏多出第五格 |
 | 鸿蒙训练页边界 | `apps/harmony/entry/src/main/ets/features/workout/pages/CONVENTIONS.md` | 规范 | 仅鸿蒙 | 现行 | 2026-12-05 | 训练页数量与职责 | 出现第三套训练页；预览被改成独立路由页 |
 | 鸿蒙训练编排归属 | `apps/harmony/entry/src/main/ets/features/workout/services/CONVENTIONS.md` | 规范 | 仅鸿蒙 | 现行 | 2026-12-05 | 编排服务职责、ANTI-PATTERNS | 页面直接写编排逻辑；同一状态在两处维护 |
 | 动作内容源与生成物 | `docs/cloud/内容导入说明.md` | 事实 | 双端 | 现行 | 2026-12-05 | JSONL 种子源与生成物路径 | 改了 JSONL 但生成物未重新构建；两端动作名解析结果不一致 |

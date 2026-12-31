@@ -5,8 +5,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -74,9 +74,9 @@ import kotlin.math.roundToInt
  * 几何、状态、动效、a11y 的完整口径见 `design/04_component_specs/bottom_nav.md`。
  *
  * ── 为什么不是 Material NavigationBar ────────────────────────
- * 选中态是一个**会滑、会被拖、会变形**的实体（44 正圆滑块），不是一个逐格换色的按钮。
- * 位移是主信号，图标变色（f3 → #45C9A1）是辅信号：FlClash 只染色、Mimo 只有滑块，
- * 这里两者都有，但颜色 160ms 完成、位移 400ms，节奏上以位移为主，不会「两个信号打架」。
+ * 选中态是一个**会滑、会被拖、会变形**的实体（48 正圆滑块，F1 白色 16%），
+ * 不是一个逐格换色的按钮。位移是主信号，图标变色（62% 白 → 纯白）是辅信号；
+ * 强调绿只给训练圆钮。安卓无真背景模糊：胶囊用半透明底 + 描边 + 阴影近似毛玻璃。
  *
  * ── 手势为什么自己写 ──────────────────────────────────────
  * `detectDragGestures` 要等越过 slop 才回调首次拖动，而规格要求**按下即把滑块目标设为
@@ -106,7 +106,7 @@ fun FtBottomTabBar(
     val lift = remember { Animatable(1f) }
     val jelly = remember { Animatable(0f) }
     val trackScale = remember { Animatable(1f) }
-    /** 0 = 常态填充（.20），1 = 按下填充（.28）。用**比例**而不是两个颜色做动画。 */
+    /** 0 = 常态填充（白 .16），1 = 按下填充（白 .24）。用**比例**而不是两个颜色做动画。 */
     val pressFill = remember { Animatable(0f) }
     var gestureActive by remember { mutableStateOf(false) }
     var jellyResetJob by remember { mutableStateOf<Job?>(null) }
@@ -158,7 +158,7 @@ fun FtBottomTabBar(
         position.animateTo(selectedIndex.toFloat(), travelSpec)
     }
 
-    // v3「整组居中 + 窄屏压格子」需要可用宽度：BoxWithConstraints 给 maxWidth，
+    // 「整组居中 + 窄屏压格子」需要可用宽度：BoxWithConstraints 给 maxWidth，
     // 解算全在 `navResolveLayout`（纯函数、JVM 可测），这里只把结果喂下去。
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
     val layout = remember(maxWidth) { navResolveLayout(maxWidth.value) }
@@ -168,9 +168,15 @@ fun FtBottomTabBar(
             // 底栏区域本身透明：轨道与训练键是两枚悬浮实体，方色块会让圆角浮不起来。
             // 系统手势条区由 navigationBarsPadding 兜底。
             .navigationBarsPadding()
-            // 组居中：侧边距由布局解算给出（393dp → 24.5，320dp → 16）。
-            .padding(horizontal = layout.sideInset.dp, vertical = 8.dp),
-        // 轨道↔训练键的间距**固定 9**（v3），不再 SpaceBetween 弹性拉伸。
+            // 组居中：侧边距由布局解算给出（390dp → 29，320dp → 16）。
+            // 距底 F1 22dp（navigationBarsPadding 再叠系统手势条安全区）。
+            .padding(
+                start = layout.sideInset.dp,
+                end = layout.sideInset.dp,
+                top = 8.dp,
+                bottom = FtNavMetrics.BOTTOM_INSET.dp,
+            ),
+        // 轨道↔训练键的间距**固定 10**（F1），不再 SpaceBetween 弹性拉伸。
         horizontalArrangement = Arrangement.spacedBy(layout.gap.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -183,7 +189,8 @@ fun FtBottomTabBar(
                     scaleX = trackScale.value
                     scaleY = trackScale.value
                 }
-                // 软阴影：offset (0, 6)、blur 20、black 40%。
+                // 胶囊柔阴影（2026-12-26 去描边；2026-12-27 可见性反馈加深）：offset (0, 12)、blur 32、black 45%。
+                // 更大模糊 + 更低下移 + 更低不透明度，边界靠阴影渐变而不是描边硬线。
                 // Compose 的 `Modifier.shadow` 没有 offsetY 参数，且默认向下投的阴影在贴屏底时
                 // 几乎看不见；胶囊与卡片同色阶（18 vs 23）后，这条阴影是「胶囊浮起来」的唯一依据。
                 .drawBehind {
@@ -193,8 +200,9 @@ fun FtBottomTabBar(
                         framework.isAntiAlias = true
                         framework.color = android.graphics.Color.BLACK
                         framework.setShadowLayer(
-                            20.dp.toPx(), 0f, 6.dp.toPx(),
-                            android.graphics.Color.argb(102, 0, 0, 0),
+                            32.dp.toPx(), 0f, 12.dp.toPx(),
+                            // 2026-12-27 可见性反馈：黑 35% → 45%（alpha 115），与鸿蒙 ShadowTokens.NAV 同值。
+                            android.graphics.Color.argb(115, 0, 0, 0),
                         )
                         val radius = size.height / 2f
                         canvas.nativeCanvas.drawRoundRect(
@@ -203,11 +211,10 @@ fun FtBottomTabBar(
                     }
                 }
                 .background(FtColor.navCapsuleFill, FtShape.pill)
-                // v3 起轨道尺寸全部来自 `layout`（393dp：272×54；320dp 压格子后 216），
-                // 描边与内边距算在组件尺寸内：内容宽 = trackWidth − 2×BORDER − 2×CAPSULE_PAD，
+                // 轨道尺寸全部来自 `layout`（390dp：262×60；320dp 压格子后 218），
+                // 内边距算在组件尺寸内：内容宽 = trackWidth − 2×CAPSULE_PAD，
                 // 恰好等于 slotWidth × 4。这里的数字不要写死——改屏宽就会变。
-                // 描边保留的理由：安卓不画阴影，没有它轨道边界只剩填充色差（约 1.3:1）。
-                .border(FtNavMetrics.BORDER.dp, FtColor.navCapsuleBorder, FtShape.pill)
+                // 2026-12-26 真机反馈去描边：边界靠上方柔阴影，不再画 1dp 白边。
                 .pointerInput(reduceMotion, layout) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -312,8 +319,8 @@ fun FtBottomTabBar(
                         .offset {
                             IntOffset(
                                 x = navIndicatorOffsetX(position.value, layout.slotWidth).dp.roundToPx(),
-                                // v4 修正：Compose 的 offset 原点是 Box 左上角（没有 padding），
-                                // 所以按**轨道高**居中：(54 − 48) / 2 = 3。
+                                // Compose 的 offset 原点是 Box 左上角（没有 padding），
+                                // 所以按**轨道高**居中：(60 − 48) / 2 = 6。
                                 // 旧写法 (contentHeight − indicatorSize)/2 = −2 少加了 CONTENT_INSET(5)，
                                 // 真机实测滑块中心比轨道中心高 5.04dp、上缘冲出胶囊 2dp。
                                 y = ((layout.trackHeight - layout.indicatorSize) / 2f)
@@ -322,8 +329,8 @@ fun FtBottomTabBar(
                         }
                         .size(layout.indicatorSize.dp)
                         .graphicsLayer {
-                            // v4：竖向恒为 lift（高度固定 48，永不出条）；横向仍随速度拉伸，
-                            // 但夹到不超格宽（320dp 格只有 51.5，拉伸几乎被压平）。
+                            // 竖向恒为 lift（高度固定 48，永不出条）；横向仍随速度拉伸，
+                            // 但夹到不超格宽（320dp 格只有 51，拉伸几乎被压平）。
                             val maxStretch = navMaxStretch(
                                 lift.value, layout.indicatorSize, layout.slotWidth,
                             )
@@ -374,7 +381,7 @@ fun FtBottomTabBar(
                             painter = painterResource(tabIconRes(route.id)),
                             contentDescription = null,
                             modifier = Modifier.size(layout.iconSize.dp),
-                            // 只有滑块盖住的那一枚是主色（FlClash 路线：镜片内染色、镜片外全灰）。
+                            // 只有滑块盖住的那一枚是纯白，其余 62% 白（F1）。
                             // 归属看滑块位置而不是 currentRouteId——后者会让「已到第 2 格、
                             // 第 1 枚还绿」出现两个选中信号。
                             tint = if (index == litIndex) FtColor.navActive else FtColor.navInactive,
@@ -388,23 +395,40 @@ fun FtBottomTabBar(
         Box(
             modifier = Modifier
                 .size(layout.workoutSize.dp)
+                // 训练圆钮柔阴影（2026-12-26 同步柔化）：0 12 32 rgba(80,236,167,0.20)。
+                .drawBehind {
+                    drawIntoCanvas { canvas ->
+                        val paint = Paint()
+                        val framework = paint.asFrameworkPaint()
+                        framework.isAntiAlias = true
+                        framework.color = android.graphics.Color.argb(255, 80, 236, 167)
+                        framework.setShadowLayer(
+                            32.dp.toPx(), 0f, 12.dp.toPx(),
+                            android.graphics.Color.argb(51, 80, 236, 167),
+                        )
+                        val radius = size.height / 2f
+                        canvas.nativeCanvas.drawRoundRect(
+                            0f, 0f, size.width, size.height, radius, radius, framework,
+                        )
+                    }
+                }
                 .background(FtColor.accent, CircleShape)
-                // 1dp 内描边：品牌绿圆块的边界不再只靠色差。
-                .border(1.dp, FtColor.navWorkoutRim, CircleShape)
+                // 2026-12-26 去描边：训练圆钮同样不描边，靠柔化的绿色阴影与色差分界。
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     role = Role.Button,
                     onClick = onWorkout,
                 )
-                .semantics { contentDescription = "开始训练" },
+                .semantics { contentDescription = "训练" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            // 训练图标是生图裁切位图（2026-12-26 用户选定，矢量描摹作废）：
+            // 深色已烘焙进 PNG，不染色（tint 会把片心绿环一起染掉）。
+            Image(
                 painter = painterResource(R.drawable.ic_tab_workout),
                 contentDescription = null,
-                modifier = Modifier.size(layout.iconSize.dp),
-                tint = FtColor.onAccent,
+                modifier = Modifier.size(FtNavMetrics.WORKOUT_ICON_SIZE.dp),
             )
         }
     }
@@ -428,9 +452,14 @@ private val CONTENT_INSET: Float = FtNavMetrics.BORDER + FtNavMetrics.CAPSULE_PA
  */
 internal fun isReduceMotion(animatorDurationScale: Float): Boolean = animatorDurationScale == 0f
 
-/** 读系统动画缩放（`Settings.Global.ANIMATOR_DURATION_SCALE`，默认 1）。 */
+/**
+ * 读系统动画缩放（`Settings.Global.ANIMATOR_DURATION_SCALE`，默认 1）。
+ *
+ * `internal` 而非 `private`：壳层 `FtApp` 的 Tab 交叉淡入共用同一减动效判据
+ * （减动效时直接落位），不另写一份读法免得口径漂移。
+ */
 @Composable
-private fun rememberReduceMotion(): Boolean {
+internal fun rememberReduceMotion(): Boolean {
     val context = LocalContext.current
     return remember(context) {
         val scale = runCatching {

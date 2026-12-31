@@ -55,8 +55,9 @@ android {
         // 真机 instrumentation 入口：让「点击热力格打开弹层」这类用户级路径在真实 Runtime 上跑一遍。
         // Compose 语义动作在 app 进程内派发，不依赖系统触摸注入（ColorOS 会静默丢弃 adb input tap）。
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 1
-        versionName = "0.1.0"
+        // 与鸿蒙 AppScope/app.json5 对齐：1.1.0 / 1001000（双端同版发布）
+        versionCode = 1001000
+        versionName = "1.1.0"
 
         // 部署配置注入（local.properties）——空串表示未配置（云端能力禁用）
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")

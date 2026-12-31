@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
  * 屏分派：把路由映射到具体 Composable。
  *
  * 各波次逐屏接入——接入时在此 `when` 中新增分支。`FtNavHost` 注册的全部路由
- * （`FtRoutes.navigable` 去掉 `legal` / `exerciseDetail` 两条带参特判）都已覆盖，
+ * （`FtRoutes.navigable` 去掉 `legal` / `planGroup` 两条带参特判）都已覆盖，
  * 故 `when` 无 `else` 分支；新增路由必须同步补分支，否则该路由渲染为空。
  * 屏自身负责内容；画布口径由 [FtCanvas] 依 [FtRoute.canvas] 统一施加，
  * **屏内禁止手写缩放**。

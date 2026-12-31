@@ -68,8 +68,7 @@ fun WelcomeScreen(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(FtShape.md)
-                    .background(LogoMarkBg)
-                    .border(1.dp, LogoMarkBorder, FtShape.md),
+                    .background(LogoMarkBg),
                 contentAlignment = Alignment.Center,
             ) {
                 FtBrandMark(modifier = Modifier.size(18.dp)) // 2026-10-09：换为用户设计稿品牌标志（原 FtActivityIcon）
@@ -125,8 +124,7 @@ fun WelcomeScreen(
                 .offset(x = 24.dp, y = 420.dp)
                 .size(width = 382.dp, height = 208.dp)
                 .clip(FtShape.section30)
-                .background(FtColor.visualA)
-                .border(1.dp, FtColor.line14, FtShape.section30),
+                .background(FtColor.visualA),
         ) {
             WelcomeVisualArt(modifier = Modifier.fillMaxSize())
             Text(

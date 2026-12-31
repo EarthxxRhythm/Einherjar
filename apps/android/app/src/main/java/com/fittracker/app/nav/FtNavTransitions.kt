@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.navigation.NavBackStackEntry
+import com.fittracker.app.ui.theme.FtMotion
 
 /**
  * 换屏方向三态。
@@ -27,8 +28,11 @@ enum class FtNavDirection {
     BACK,
 
     /**
-     * Tab 之间 / 无层级关系的跳转：**同帧换屏，无位移、无淡入淡出**。
-     * 两端都自带底栏时任何交叠动画都会让底栏重影，故必须保持静止。
+     * Tab 之间 / 无层级关系的跳转：方向上无层级。
+     *
+     * 动画再分一层（见 [FtNavTransitions.enter] 的 from/to 重载）：tab↔tab 走
+     * FlClash 口径 220ms easeInOut 纯交叉淡入（底栏在壳层浮层、不参与，故不重影）；
+     * 其余 instant（splash/login 分流、无关跳转）仍同帧换屏，无位移、无淡入淡出。
      */
     INSTANT,
 }
@@ -132,6 +136,62 @@ object FtNavTransitions {
         FtNavDirection.BACK -> screenExit(SHIFT_EXIT_BACK)
         FtNavDirection.INSTANT -> ExitTransition.None
     }
+
+    // ── Tab 内容切换：FlClash 口径交叉淡入 ──────────────────────────
+    //
+    // tab↔tab 不再是旧的「瞬时换屏 + 内容区 160ms 侧偏/微缩/压暗回弹」
+    // （原 FtApp 的 contentSettle），改为新旧页**同时**纯透明度交叉：
+    // 220ms easeInOut（FtMotion.DURATION_TAB_CROSSFADE / EASE_TAB_CROSSFADE），
+    // 无滑动、无位移、无缩放。NavHost 的 AnimatedContent 在转场期同时组合
+    // 新旧两页，fadeIn/fadeOut 同步驱动即交叉淡入；中途反向（A→B 未完又回 A）
+    // 时 Transition 从两页**当前不透明度**重新定向，不 snap 回起点。
+    // 交叉期旧页不可交互由壳层 FtApp 的触摸阻断层保证（底栏在其上，仍可连点）。
+    // 状态保留不经这里：navigateToTab 的 saveState/restoreState 原样不动，
+    // 本层只换 enter/exit 动画，不碰返回栈。
+
+    /** Tab 一级路由 id 集（源头 FtRoutes.tabs，含 home/plan/review/profile）。 */
+    private val TAB_IDS: Set<String> = FtRoutes.tabs.map { it.id }.toSet()
+
+    /** 是否 tab↔tab 切换（同 tab 重选、任一端非 Tab / 未就绪都不算）。 */
+    fun isTabCrossfade(from: String?, to: String?): Boolean =
+        from != null && to != null && from != to && from in TAB_IDS && to in TAB_IDS
+
+    /**
+     * 进入屏动画（按 from/to 判定）：tab↔tab 纯淡入；减动效直接落位（None）；
+     * 其余按 [navDir] 三态（forward/back 推进动画与非 Tab instant 均不动）。
+     */
+    fun enter(from: String?, to: String?, reduceMotion: Boolean): EnterTransition =
+        if (isTabCrossfade(from, to)) {
+            if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                fadeIn(
+                    animationSpec = tween(
+                        durationMillis = FtMotion.DURATION_TAB_CROSSFADE,
+                        easing = FtMotion.EASE_TAB_CROSSFADE,
+                    ),
+                )
+            }
+        } else {
+            enter(navDir(from, to))
+        }
+
+    /** 退出屏动画（按 from/to 判定）：与 [enter] 同口径，tab↔tab 纯淡出。 */
+    fun exit(from: String?, to: String?, reduceMotion: Boolean): ExitTransition =
+        if (isTabCrossfade(from, to)) {
+            if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                fadeOut(
+                    animationSpec = tween(
+                        durationMillis = FtMotion.DURATION_TAB_CROSSFADE,
+                        easing = FtMotion.EASE_TAB_CROSSFADE,
+                    ),
+                )
+            }
+        } else {
+            exit(navDir(from, to))
+        }
 }
 
 /** 屏路由 id：`NavBackStackEntry.destination.route` 去掉 `?` 之后的查询串。 */

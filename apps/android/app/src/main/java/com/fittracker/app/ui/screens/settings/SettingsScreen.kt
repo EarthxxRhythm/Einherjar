@@ -47,8 +47,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +65,9 @@ import com.fittracker.app.data.service.WeightUnit
 import com.fittracker.app.data.service.currentSettingsLanguage
 import com.fittracker.app.data.sync.SyncOrchestrator
 import com.fittracker.app.notifications.ReminderScheduler
+import com.fittracker.app.ui.components.FtBackButton
+import com.fittracker.app.ui.components.FtSwitch
+import com.fittracker.app.ui.components.FtToast
 import com.fittracker.app.ui.components.clickableNoRipple
 import com.fittracker.app.ui.screens.profile.FtProfileModel
 import com.fittracker.app.ui.theme.FtColor
@@ -324,7 +325,7 @@ fun SettingsScreen(
         }
 
         // `.st-toast { bottom: 30px; left: 50% }`（L298-317）
-        ScreenToast(
+        FtToast(
             message = toast?.text,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -341,8 +342,6 @@ fun SettingsScreen(
  */
 @Composable
 private fun SettingsTopBar(onBack: () -> Unit) {
-    // `stringResource` 只能在 @Composable 上下文调用，`.semantics {}` lambda 不是——先解析再闭包捕获
-    val backA11y = stringResource(FtSettingsModel.BACK_A11Y_RES)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -350,18 +349,7 @@ private fun SettingsTopBar(onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp) // `.st-back { width: 44px; height: 44px }`（L185-190）
-                .clip(FtShape.pill) // border-radius: 50%
-                .background(BackBtnFill) // rgba(255,255,255,.047)
-                .border(1.dp, FtColor.glass8, FtShape.pill) // 1px rgba(255,255,255,.08)
-                .semantics { contentDescription = backA11y } // aria-label（L374）
-                .clickableNoRipple(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            BackIcon(modifier = Modifier.size(20.dp), color = FtColor.white70) // `.st-back svg` 20×20（L198）
-        }
+        FtBackButton(onClick = onBack)
 
         Text(
             text = stringResource(FtSettingsModel.TITLE_RES),
@@ -390,7 +378,6 @@ private fun SettingsSectionCard(
             .fillMaxWidth()
             .clip(FtShape.panel) // border-radius: 22px
             .background(CardFill) // rgba(255,255,255,.031)（L336）
-            .border(1.dp, FtColor.line10, FtShape.panel) // var(--line-10)（L336）
             .padding(16.dp),
     ) {
         Row(
@@ -499,10 +486,10 @@ private fun SettingsRowView(
                 onSelect = { index, label -> onSegmentSelect(row, index, label) },
             )
 
-            is FtSettingTrailing.Switch -> SwitchControl(
-                on = trailing.on,
-                label = stringResource(row.labelRes),
-                onToggle = { onToggle(row, !trailing.on) },
+            is FtSettingTrailing.Switch -> FtSwitch(
+                checked = trailing.on,
+                onCheckedChange = { onToggle(row, it) },
+                contentDescription = stringResource(row.labelRes),
             )
 
             is FtSettingTrailing.Value -> ValueText(trailing.text)
@@ -524,7 +511,6 @@ private fun SegControl(options: List<FtSegOption>, onSelect: (Int, String) -> Un
         modifier = Modifier
             .clip(FtShape.md) // border-radius: 12px
             .background(FtColor.glass6) // rgba(255,255,255,.06)
-            .border(1.dp, FtColor.line10, FtShape.md)
             .padding(3.dp), // `.seg { padding: 3px }`
         horizontalArrangement = Arrangement.spacedBy(2.dp), // `.seg { gap: 2px }`
         verticalAlignment = Alignment.CenterVertically,
@@ -555,29 +541,6 @@ private fun SegControl(options: List<FtSegOption>, onSelect: (Int, String) -> Un
  * `.on` 时底/描边均走翡翠（L292）。旋钮 22×22、`top/left: 2px`（L281-291），
  * `.on` 时 `translateX(18px)`（L293）且换成 `var(--on-accent)`。
  */
-@Composable
-private fun SwitchControl(on: Boolean, label: String, onToggle: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(width = 46.dp, height = 28.dp)
-            .clip(FtShape.pill) // border-radius: 999px
-            .background(if (on) FtColor.accent else SwitchOffFill)
-            .border(1.dp, if (on) FtColor.accent else FtColor.line10, FtShape.pill) // L268-278 / L292
-            .semantics { contentDescription = label } // 原型 `aria-label`（L410 等）＝行标题
-            .clickableNoRipple { onToggle() },
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                // `left: 2px`（L281-291）+ `.on` 的 `translateX(18px)`（L293）→ 2 / 20
-                .offset(x = if (on) 20.dp else 2.dp, y = 2.dp)
-                .size(22.dp) // `.switch::after { width/height: 22px }`
-                .clip(FtShape.pill)
-                .background(if (on) FtColor.onAccent else Color.White), // `.switch.on::after`（L293）
-        )
-    }
-}
-
 /** `.sr-value` L237：12.5px、`--white-54`；未声明 line-height。 */
 @Composable
 private fun ValueText(text: String) {
@@ -615,20 +578,6 @@ private fun FootNote() {
 
 private const val ICON_VIEW = 24f
 
-/** 返回（`#i-back`，L342-344）：`M15.5 5 8.5 12l7 7`，描边 1.8、圆头圆角。 */
-@Composable
-private fun BackIcon(modifier: Modifier = Modifier, color: Color = FtColor.white70) {
-    Canvas(modifier = modifier) {
-        val k = size.minDimension / ICON_VIEW
-        val p = Path().apply {
-            moveTo(15.5f * k, 5f * k)
-            lineTo(8.5f * k, 12f * k)
-            lineTo(15.5f * k, 19f * k)
-        }
-        drawPath(p, color, style = Stroke(1.8f * k, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
 /** 右箭头（`#i-chevron`，L345-347）：`M9 6.5 15 12l-6 5.5`，描边 1.8、圆头圆角。 */
 @Composable
 private fun ChevronIcon(modifier: Modifier = Modifier, color: Color = FtColor.white40) {
@@ -649,19 +598,12 @@ private fun ChevronIcon(modifier: Modifier = Modifier, color: Color = FtColor.wh
  * `.sub-card` 的统一底色（末尾覆盖层 L335-336）：`rgba(255,255,255,.031)`。
  * `AA = round(.031 × 255) = round(7.905) = 8 = 0x08` → `0x08FFFFFF`。
  */
-private val CardFill = Color(0x08FFFFFF)
-
-/**
- * `.st-back` 底 `rgba(255,255,255,.047)`（L185-190）。
- * `AA = round(.047 × 255) = round(11.985) = 12 = 0x0C` → `0x0CFFFFFF`。
- */
-private val BackBtnFill = Color(0x0CFFFFFF)
+private val CardFill = FtColor.levelCard // v2 卡级面
 
 /**
  * `.switch` 关态底 `rgba(255,255,255,.12)`（L268-278）。
  * `AA = round(.12 × 255) = round(30.6) = 31 = 0x1F` → `0x1FFFFFFF`。
  */
-private val SwitchOffFill = Color(0x1FFFFFFF)
 
 /** 退出登录：字色 `#D77C78`（账号与同步页同值）。 */
 private val DangerColor = Color(0xFFD77C78)
@@ -672,54 +614,7 @@ private val DangerSoftFill = Color(0x14D77C78)
 /** 退出登录：描边 `#4DD77C78`（账号与同步页同值）。 */
 private val DangerBorder = Color(0x4DD77C78)
 
-// ── 浮层提示 ──────────────────────────────────────────────────────────────
-
-/**
- * `.st-toast` L298-317：底部居中胶囊，180ms 淡入 + 上移 10px；文本 13px / `line-height: 1.4`。
- * 形态对齐同仓 `LibraryScreen` 的 `ScreenToast`。
- */
-@Composable
-private fun ScreenToast(message: String?, modifier: Modifier = Modifier) {
-    var shown by remember { mutableStateOf("") }
-    if (message != null && message != shown) {
-        shown = message
-    }
-    // 原型 `translateY(10px)`：入出场位移固定 10px，须在 Density 作用域内换算为 px
-    val slideOffset = with(LocalDensity.current) { 10.dp.roundToPx() }
-    androidx.compose.animation.AnimatedVisibility(
-        visible = message != null,
-        modifier = modifier,
-        enter = androidx.compose.animation.fadeIn(
-            androidx.compose.animation.core.tween(180),
-        ) + androidx.compose.animation.slideInVertically(
-            androidx.compose.animation.core.tween(180),
-        ) { slideOffset },
-        exit = androidx.compose.animation.fadeOut(
-            androidx.compose.animation.core.tween(180),
-        ) + androidx.compose.animation.slideOutVertically(
-            androidx.compose.animation.core.tween(180),
-        ) { slideOffset },
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 320.dp)
-                .clip(FtShape.pill)
-                .background(ToastFill) // rgba(13,17,23,.94)
-                .border(1.dp, FtColor.line10, FtShape.pill)
-                .padding(horizontal = 16.dp, vertical = 10.dp), // `padding: 10px 16px`
-        ) {
-            Text(
-                text = shown,
-                style = FtType.natural(13f).copy(lineHeight = 18.2.sp), // 1.4 × 13px（原型显式声明）
-                color = FtColor.txtHi,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-/** `.st-toast` 底 `rgba(13,17,23,.94)` → round(239.7) = 240 = 0xF0 → `0xF00D1117`。 */
-private val ToastFill = Color(0xF00D1117)
+// 浮层提示渲染已迁共享 FtToast（设计系统 v2 §7），状态机保留在本页。
 
 /**
  * 浮层消息的携带序号（对齐 `FtScreens.kt` 的 `AuthToastState`）。

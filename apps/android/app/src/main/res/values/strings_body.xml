@@ -13,7 +13,6 @@
 <resources>
 
     <!-- 顶栏：返回键 aria-label（原 `.bd-back` L301）与页标题（`.bd-title` L304） -->
-    <string name="body_a11y_back">返回个人页</string>
     <string name="body_title">身体数据</string>
 
     <!-- 体重概览卡（`.card.focus` L133-157） -->

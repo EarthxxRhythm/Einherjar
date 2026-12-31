@@ -4,15 +4,17 @@
  * ── 形态从哪来 ────────────────────────────────────────────────
  * 用户口径依次收敛：①「像 FlClash 那样丝滑」「胶囊形状」「训练单独放右侧」；②「放大图标、
  * 缩小文字」；③「缩小 tab 间距、tab 只保留图标」；④2026-12-03 定稿比例与动效（v2）。
- * 最终形态 = 纯图标紧凑轨道 + 右侧同高训练键，节距 52、滑块 44 正圆、轨道 218×56。
+ * F1 形态（Cindy 规格，2026-12-22 批准）= 毛玻璃胶囊 + 右侧独立训练圆钮：
+ * 节距 62、滑块 48 正圆、轨道 262×60、图标 22、训练键 60、间距 10、距底 22。
+ * 选中态白色系，强调绿只给训练圆钮。弹簧/拖动/jelly 逻辑不变。
  *
  * 层序不可颠倒（滑块压住轨道底、又不能遮图标）：
  *
- *   Row（左右各 16 留白，SpaceBetween：轨道贴左、训练键贴右）
- *     ├─ Stack  胶囊轨道（393vp 参考：272×54；窄屏压格子，圆角 FULL）
- *     │    ├─ 层 1  滑块（44 正圆；offset 由槽位坐标驱动，可被手指拖走）
- *     │    └─ 层 2  4 枚纯图标按钮（每枚 slotWidth×contentHeight）
- *     └─ 训练键（63 正圆，品牌绿 + 哑铃图标）
+ *   Row（整组居中，两侧留白由 resolveNavLayout 算：390vp 时各 29，320vp 时各 16）
+ *     ├─ Stack  毛玻璃胶囊（参考 262×60；窄屏压格子，圆角 FULL）
+ *     │    ├─ 层 1  滑块（48 正圆，白色 16%；offset 由槽位坐标驱动，可被手指拖走）
+ *     │    └─ 层 2  4 枚纯图标按钮（每枚 slotWidth×48）
+ *     └─ 训练圆钮（60 正圆，强调绿 + 哑铃图标 26）
  *
  * ── 动效（v2 核心）─────────────────────────────────────────
  * 规格 `design/specs/fittracker-nav-v2.md` §4，物理参数取自 FlClash 的 8 弹簧状态机。
@@ -35,10 +37,8 @@
  * 用一个 60ms 的空闲定时器把形变目标归零补上这个缺口（见 `scheduleJellyRest`）。
  *
  * ── 为什么不再量宽 ───────────────────────────────────────────
- * 槽宽是常量 52，几何全部可静态推导，于是 `trackWidth` 测量态、`onAreaChange`、
- * 「测量前不画滑块」这条兜底一起不存在——少一个状态就少一类首帧动画缺陷。
- * 代价是轨道不随屏宽伸缩：218 + 56 + 32 + 12 = 318 ≤ 320，窄屏仍放得下
- * （`NavBarGeometry.fitsNarrowestViewport()`）。
+ * 参考槽宽是常量 62，几何可静态推导；窄屏由 `resolveNavLayout` 压格子
+ * （320vp：格 51、轨道 218、组 288、两侧各 16，恰好占满）。
  *
  * ── 边界 ─────────────────────────────────────────────────────
  * 只有 `@Link currentKey` 一个业务状态；动效状态（位移/缩放/形变）全部是本组件的私有
@@ -92,7 +92,7 @@ function createBottomTabItem(key: string, label: string): BottomTabItem {
  * 由 build 里的 `workoutButton()` 单独画在轨道右侧。
  */
 const BOTTOM_TAB_ITEMS: BottomTabItem[] = [
-  createBottomTabItem('home', '首页'),
+  createBottomTabItem('home', '今日'),
   createBottomTabItem('plan', '计划'),
   createBottomTabItem('review', '回顾'),
   createBottomTabItem('profile', '我的')
@@ -101,10 +101,10 @@ const BOTTOM_TAB_ITEMS: BottomTabItem[] = [
 /**
  * v3：格宽、轨道宽、两侧留白都**按屏宽求解**（`resolveNavLayout`），不再有模块级常量。
  *
- * 393dp 参考屏：格 65.5 / 轨道 272 / 侧 24.5；320dp 窄屏：格 51.5 / 轨道 216 / 侧 16。
- * 图标 20、滑块 48、轨道高 54、训练键 63、间距 9 是固定值，取自 `NavLayout` 的默认字段。
+ * 390dp 参考屏：格 62 / 轨道 262 / 侧 29；320dp 窄屏：格 51 / 轨道 218 / 侧 16。
+ * 图标 22、滑块 48、轨道高 60、训练键 60、间距 10 是固定值，取自 `NavMetrics`。
  */
-const REFERENCE_VIEWPORT: number = 393
+const REFERENCE_VIEWPORT: number = 390
 /**
  * 轨道左/上边缘到内容区的距离 = 描边 + 内边距。
  *
@@ -150,7 +150,7 @@ export struct BottomTabBar {
   @State private indicatorLift: number = 1
   /** 形变量 s：宽 ×(1+s)、高 ×(1−1.4s)。 */
   @State private jelly: number = 0
-  /** 按下态填充（0.20 → 0.28）。 */
+  /** 按下态填充（白色 0.16 → 0.24）。 */
   @State private pressedFill: boolean = false
   /** 训练键自己的按压态（与轨道的 pressedFill 无关：它是另一枚实体）。 */
   @State private workoutPressed: boolean = false
@@ -227,7 +227,7 @@ export struct BottomTabBar {
   }
 
   /**
-   * 图标颜色：**只有滑块盖住的那一枚**是主色，其余一律 `NAV_INACTIVE`。
+   * 图标颜色：**只有滑块盖住的那一枚**是纯白，其余一律 62% 白（F1）。
    *
    * 归属按 `litTabIndex(滑块位置)` 算，不按 `currentKey`——这是「两个绿」的修法：
    * 拖动中颜色跟手走（滑块到第 2 格，第 2 枚就是主色），提交值仍只在松手时变。
@@ -497,13 +497,13 @@ export struct BottomTabBar {
     // 不描边：滑块滑到两格之间时，边框会和相邻图标叠成两个环（真机截帧确认），
     // 纯填充的滑块滑过去才读成「一个实体在动」。
     // x 要减掉 CONTENT_INSET（描边+内边距）：ArkUI 的子组件布局原点已经是**内容区原点**，
-    // 而共享纯函数返回的是以轨道左边缘为原点的坐标。减完 = 52i + 4，
+    // 而共享纯函数返回的是以轨道左边缘为原点的坐标。减完 = 62i + 7，
     // 与「滑块在格内居中」逐字对应：偏移 = slotWidth × i + (slotWidth − 48) / 2
     // （漏减 1vp 描边就会整体右偏）。
     .offset({
       x: indicatorOffsetX(this.indicatorPos, this.layout.slotWidth) - CONTENT_INSET,
       // 竖向偏移必须是 0：轨道 Stack 的 `alignContent: Alignment.Start` 是「水平靠左、**竖向居中**」，
-      // 48 的滑块在 44 的内容高里已经被自动居中（上下各溢出 2）。
+      // 48 的滑块在 48 的内容高里恰好居中。
       //
       // 2026-12-05 真机实测（Narrow320，960×1600）：原来这里写 `(contentHeight − 48)/2 = −2`，
       // 等于在居中的基础上再减一次，滑块上缝 3px / 下缝 13px（偏高 1.67vp），肉眼读作「顶到条顶」。
@@ -515,12 +515,12 @@ export struct BottomTabBar {
   /**
    * 层 2：一枚导航按钮（纯图标）。
    *
-   * 不画文字后，四枚图标静止色一律 `NAV_INACTIVE`，**只有滑块盖住的那一枚**用 `NAV_ACTIVE`
+   * 不画文字后，四枚图标静止色一律 62% 白，**只有滑块盖住的那一枚**用纯白
    * （FlClash 路线：镜片内副本染色、镜片外全灰）。归属看 `litTabIndex(滑块位置)` 而不是
    * `currentKey`——后者会读出「两个选中」。`fillColor` 只换 SVG 的 fill，所以四枚图标
    * 必须是 fill-based（stroke 图标染不动）。
    *
-   * 按下/拖动的手势由轨道（父 Stack）统一接管：只有统一接管，手指从「首页」划到
+   * 按下/拖动的手势由轨道（父 Stack）统一接管：只有统一接管，手指从「今日」划到
    * 「计划」才能是一枚滑块跟手走，而不是两枚按钮各自亮一下。
    */
   @Builder
@@ -568,13 +568,20 @@ export struct BottomTabBar {
     }
     .width(this.layout.trackWidth)
     .height(this.layout.trackHeight)
-    .padding(NavMetrics.CAPSULE_PAD)
+    // F1：左右内边距 6、上下 5（内容高恰 48）；毛玻璃 = 半透明底 + 背景模糊。
+    .padding({
+      left: NavMetrics.CAPSULE_PAD,
+      right: NavMetrics.CAPSULE_PAD,
+      top: NavMetrics.CAPSULE_PAD_VERTICAL,
+      bottom: NavMetrics.CAPSULE_PAD_VERTICAL
+    })
     .backgroundColor(ColorTokens.NAV_CAPSULE_FILL)
+    .backgroundBlurStyle(BlurStyle.BACKGROUND_THIN)
     .borderRadius(RadiusTokens.FULL)
-    // 1px 描边必须留：安卓端不画阴影，没有描边时轨道边界在深色页上几乎看不见，双端会分叉。
-    // v3 起尺寸全部来自 `layout`（393vp 参考 272×54，窄屏压格子后更窄）；
-    // 描边与内边距算在组件尺寸内 → 内容宽 = trackWidth − 2×BORDER − 2×PAD = slotWidth × 4。
-    .border({ width: NavMetrics.BORDER, color: ColorTokens.NAV_CAPSULE_BORDER })
+    // 2026-12-26 真机反馈：边界不要描边，靠柔阴影浮起；2026-12-27 可见性反馈阴影黑 35% → 45%。
+    // 胶囊不透明度同步 0.62 → 0.82、未选中图标 62% → 72% 白（令牌层），壳层另加底部 scrim。
+    // 尺寸全部来自 `layout`（390vp 参考 262×60，窄屏压格子后更窄）；
+    // 内边距算在组件尺寸内 → 内容宽 = trackWidth − 2×PAD = slotWidth × 4。
     .shadow(ShadowTokens.NAV)
     // 以中心为锚点鼓起：底栏贴底，向上长比向下长更自然。
     .scale({ x: this.trackScale, y: this.trackScale })
@@ -588,23 +595,23 @@ export struct BottomTabBar {
   @Builder
   private workoutButton() {
     Stack() {
-      Image($rawfile('pencil-tab-workout.svg'))
-        .width(this.layout.iconSize)
-        .height(this.layout.iconSize)
-        .fillColor(ColorTokens.TEXT_ON_PRIMARY)
+      // 训练图标是生图裁切位图（2026-12-26 用户选定，矢量描摹作废）：
+      // 深色已烘焙进 PNG，不 fillColor 染色（会把片心绿环一起染掉）。
+      Image($rawfile('pencil-tab-workout.png'))
+        .width(NavMetrics.WORKOUT_ICON_SIZE)
+        .height(NavMetrics.WORKOUT_ICON_SIZE)
     }
     .width(this.layout.workoutSize)
     .height(this.layout.workoutSize)
     // Stack 默认居中（alignContent: Center），不再需要 justifyContent。
     .borderRadius(RadiusTokens.FULL)
     .backgroundColor(ColorTokens.ACCENT_PRIMARY)
-    // 1vp 内描边：品牌绿圆块的边界不再只靠色差。
-    .border({ width: 1, color: ColorTokens.NAV_WORKOUT_RIM })
-    .shadow(ShadowTokens.ACCENT)
+    // 2026-12-26 去描边：训练圆钮同样不描边，靠柔化的绿色阴影与色差分界。
+    .shadow(ShadowTokens.NAV_WORKOUT)
     .scale({ x: this.workoutPressed ? MotionTokens.PRESS_TAB_PILL : 1,
       y: this.workoutPressed ? MotionTokens.PRESS_TAB_PILL : 1 })
     .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-    .accessibilityText('开始训练')
+    .accessibilityText('训练')
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.workoutPressed = true
@@ -620,8 +627,8 @@ export struct BottomTabBar {
   }
 
   build() {
-    // v3：整组（轨道 + 9 + 训练键）在屏内居中，两侧留白由 `resolveNavLayout` 算出；
-    // 宽屏（≥376vp）两侧变大、窄屏压格子，都在纯函数里定，这里只负责把值画出来。
+    // F1：整组（轨道 + 10 + 训练键）在屏内居中，两侧留白由 `resolveNavLayout` 算出；
+    // 距底 22（系统手势条安全区由壳层贴底定位兜底）。
     Row({ space: this.layout.gap }) {
       this.tabTrack()
       this.workoutButton()
@@ -631,7 +638,7 @@ export struct BottomTabBar {
       left: this.layout.sideInset,
       right: this.layout.sideInset,
       top: SpacingTokens.SM,
-      bottom: SpacingTokens.SM
+      bottom: NavMetrics.BOTTOM_INSET
     })
     // 底栏区域本身透明：轨道与训练键各自是悬浮实体，方色块会让圆角浮不起来。
     .backgroundColor(PrototypeTokens.TRANSPARENT)

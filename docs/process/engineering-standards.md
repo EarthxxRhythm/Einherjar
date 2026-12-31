@@ -24,6 +24,7 @@
 | AR-02 | `shared\` 不得依赖 `features\` | import 路径（3 处兼容层豁免） | ✅ `check-code-rules` |
 | AR-03 | `components\` 不得依赖 `features\` | import 路径 | ✅ `check-code-rules` |
 | DS-01 | 禁止内联魔法色值 | 属性方法实参位置的色值字面量 | ✅ `check-code-rules`（38 处基线） |
+| PB-01 | 按钮按压必须是平面反馈，禁止厚底 / 下沉残留 | `PRESS_DEPTH` / `PRESS_SHIFT`、底边厚度 ≥2、`padding(bottom = …depth…)` | ✅ `check-code-rules` |
 
 ## 二、RT 路由规范
 
@@ -178,6 +179,16 @@ const CARD_BG: string = '#F00D1117'   // ✅ 命名常量，合规
 ```
 
 **存量**：38 处内联色值 / 16 个文件，记录在 `apps\harmony\tools\code-rules-baseline.json`。基线机制是**记账不是免责**——每修一处就从基线删一条，新代码不允许再写进基线。
+
+### PB-01 按钮禁止厚底 / 下沉
+
+按钮规格见 `docs\ui\buttons.md`。2026-12-05 起全仓按钮从「4vp 硬边厚底 + 按下收平 + 下沉 2vp」
+改为**平面按压**：主操作按下换面 `#45C9A1` + `scale(.99)`，次操作换 6% 白面，文字按钮字色提到 92% 白，
+统一 120ms。厚度令牌 `PRESS_DEPTH` / `PRESS_SHIFT` 已从两端删除。
+
+`check-code-rules` 会拦：引用了厚度令牌、`border`/`border-bottom` 底边厚度 ≥2、
+为厚底让位的 `padding(bottom = …depth…)`。合法的 1px hairline 描边不拦。
+按压语义请引用 `ButtonPress`（鸿蒙）或 `FtButton`（安卓），不要在页面里复制色值与时长。
 
 ## 六、ArkTS 严格模式补充
 

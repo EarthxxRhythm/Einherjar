@@ -4,6 +4,7 @@
  * 拆自 ReviewContent.ets（:2395）。数值算法原封不动搬入本文件（RIR = 10 − RPE、
  * 柱高按各自量程换算），未改一行口径；数据源 `effortLevels` 仍由 ReviewContent 装载后传入。
  */
+import { ColorTokens, RadiusTokens } from '../../../../common/styles/DesignTokens'
 import { PrototypeTokens } from '../../../../common/styles/PrototypeTokens'
 import { SegmentedPill, SegmentedPillItem, createSegmentedPillItem } from '../../../../components/SegmentedPill'
 import { REVIEW_LABEL2, REVIEW_LABEL3 } from './ReviewChartPalette'
@@ -55,9 +56,9 @@ export struct ReviewEffortCard {
 
   private effortUnitText(): string {
     if (this.mode === 'rpe') {
-      return 'RPE · 近 8 次平均'
+      return 'RPE 平均'
     }
-    return 'RIR · 近 8 次平均'
+    return 'RIR 平均'
   }
 
   private effortBarHeight(index: number): number {
@@ -86,10 +87,6 @@ export struct ReviewEffortCard {
           .fontSize(14.5)
           .fontWeight(FontWeight.Bold)
           .fontColor(PrototypeTokens.TEXT_HI)
-        Text('Effort · RIR / RPE')
-          .fontFamily('Noto Sans SC')
-          .fontSize(10.9)
-          .fontColor(REVIEW_LABEL3)
       }
       .width('100%')
       .justifyContent(FlexAlign.SpaceBetween)
@@ -110,14 +107,6 @@ export struct ReviewEffortCard {
         }
       })
 
-      Text('RIR 记的是你还剩几次；RPE 用 0–10 表示主观用力，RPE ≈ 10 − RIR。')
-        .fontFamily('Noto Sans SC')
-        .fontSize(11)
-        .fontColor(REVIEW_LABEL3)
-        .lineHeight(1.5)
-        .margin({ top: 12 })
-        .width('100%')
-
       Row() {
         Text(this.effortAverage())
           .fontFamily('Inter')
@@ -134,6 +123,15 @@ export struct ReviewEffortCard {
       .width('100%')
       .alignItems(VerticalAlign.Bottom)
       .margin({ top: 14 })
+
+      if (this.levels.length === 0) {
+        Text('完成训练并评价努力程度后显示。')
+          .fontFamily('Noto Sans SC')
+          .fontSize(12)
+          .fontColor(REVIEW_LABEL3)
+          .width('100%')
+          .margin({ top: 10 })
+      }
 
       Row({ space: 8 }) {
         ForEach(this.effortBars(), (value: number, index: number) => {
@@ -162,8 +160,8 @@ export struct ReviewEffortCard {
     }
     .width('100%')
     .padding(16.3)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .borderRadius(25.4)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    // v2 表面：卡级面 + 圆角 24，结构不描边（层级靠明度台阶）。
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(RadiusTokens.CARD_MD)
   }
 }

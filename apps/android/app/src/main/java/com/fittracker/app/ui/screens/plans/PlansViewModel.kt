@@ -17,7 +17,7 @@ import com.fittracker.app.data.service.TrainingPlanRepository
  * 返回本页取回同一实例、装载只跑一次。
  *
  * `currentName`/`currentMeta` 为 `String?`：`null` 表示尚未启用计划（对应
- * `PlansContent` 的「空＝尚未启用」语义，由 `CurrentPlanCard` 渲染空态）。
+ * `PlansContent` 的「空＝尚未启用」语义，F 列表卡据此判定当前徽标）。
  */
 class PlansViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -26,6 +26,10 @@ class PlansViewModel(application: Application) : AndroidViewModel(application) {
     var currentName by mutableStateOf<String?>(null)
         private set
     var currentMeta by mutableStateOf<String?>(null)
+        private set
+
+    /** 当前计划对应的预置 id（F 列表卡「当前使用」徽标判定；无当前计划为空串）。 */
+    var currentPresetId by mutableStateOf("")
         private set
 
     /**
@@ -37,6 +41,7 @@ class PlansViewModel(application: Application) : AndroidViewModel(application) {
      */
     suspend fun load() {
         val res = getApplication<Application>().resources
+        currentPresetId = TrainingPlanRepository.getCurrentPresetId(store)
         val current = TrainingPlanRepository.getCurrentPlan(store)
         if (current != null) {
             currentName = current.name.ifEmpty { res.getString(R.string.plans_current_fallback_name) }

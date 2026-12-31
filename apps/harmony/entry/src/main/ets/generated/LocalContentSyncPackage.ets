@@ -10,10 +10,10 @@ export const BUNDLED_CONTENT_SYNC_MANIFEST: ContentSyncManifest = createContentS
   "full",
   3,
   "local://content-package",
-  "sha256:bc752f6d5318677fc73e8da0598578251ffeb262649bc514d964877d805667f1",
-  100461,
+  "sha256:e940dd9d16e888dd1a3861ddeb3a28c65c7c7e8ed28524a7b9d4166628f948d7",
+  116872,
   1780704000000,
-  102,
+  119,
   "bundled",
   "菲特 bundled content package"
 )

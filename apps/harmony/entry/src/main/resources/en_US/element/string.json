@@ -151,6 +151,134 @@
     {
       "name": "settings_action_cancel",
       "value": "Cancel"
+    },
+    {
+      "name": "plan_group_title",
+      "value": "Plans"
+    },
+    {
+      "name": "plan_group_name_upper_lower",
+      "value": "2-Day Upper/Lower"
+    },
+    {
+      "name": "plan_group_name_ppl",
+      "value": "3-Day Split"
+    },
+    {
+      "name": "plan_group_name_split_4",
+      "value": "4-Day Split"
+    },
+    {
+      "name": "plan_group_name_bro_split",
+      "value": "5-Day Split"
+    },
+    {
+      "name": "plan_group_audience_upper_lower",
+      "value": "Intermediate lifters"
+    },
+    {
+      "name": "plan_group_audience_ppl",
+      "value": "Beginners & intermediate lifters"
+    },
+    {
+      "name": "plan_group_audience_split_4",
+      "value": "Intermediate to advanced lifters"
+    },
+    {
+      "name": "plan_group_audience_bro_split",
+      "value": "Intermediate to advanced lifters"
+    },
+    {
+      "name": "plan_group_day_upper_lower_1",
+      "value": "Upper A"
+    },
+    {
+      "name": "plan_group_day_upper_lower_2",
+      "value": "Lower A"
+    },
+    {
+      "name": "plan_group_day_upper_lower_3",
+      "value": "Upper B"
+    },
+    {
+      "name": "plan_group_day_upper_lower_4",
+      "value": "Lower B"
+    },
+    {
+      "name": "plan_group_day_ppl_1",
+      "value": "Chest, Shoulders & Triceps"
+    },
+    {
+      "name": "plan_group_day_ppl_2",
+      "value": "Back, Rear Delts & Biceps"
+    },
+    {
+      "name": "plan_group_day_ppl_3",
+      "value": "Legs (posterior focus)"
+    },
+    {
+      "name": "plan_group_day_split_4_1",
+      "value": "Chest + Triceps"
+    },
+    {
+      "name": "plan_group_day_split_4_2",
+      "value": "Back + Biceps"
+    },
+    {
+      "name": "plan_group_day_split_4_3",
+      "value": "Legs"
+    },
+    {
+      "name": "plan_group_day_split_4_4",
+      "value": "Shoulders + Arms"
+    },
+    {
+      "name": "plan_group_day_bro_split_1",
+      "value": "Chest"
+    },
+    {
+      "name": "plan_group_day_bro_split_2",
+      "value": "Back"
+    },
+    {
+      "name": "plan_group_day_bro_split_3",
+      "value": "Legs"
+    },
+    {
+      "name": "plan_group_day_bro_split_4",
+      "value": "Shoulders"
+    },
+    {
+      "name": "plan_group_day_bro_split_5",
+      "value": "Arms"
+    },
+    {
+      "name": "plan_group_use_this_plan",
+      "value": "Use this plan"
+    },
+    {
+      "name": "plan_group_active",
+      "value": "Active"
+    },
+    {
+      "name": "plan_group_enabling",
+      "value": "Activating…"
+    },
+    {
+      "name": "plan_group_current_badge",
+      "value": "Current"
+    },
+    {
+      "name": "plan_group_next_workout",
+      "value": "Next workout"
+    },
+    {
+      "name": "plan_group_not_found",
+      "value": "Plan not found"
+    },
+    {
+      "name": "plan_group_not_found_hint",
+      "value": "This plan is missing or no longer available. Go back and choose again."
     }
   ]
 }

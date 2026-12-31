@@ -48,6 +48,7 @@
 | L3 | `docs\knowledge\_inventory.generated.md` | 生成物：全量文档清单（路径 / 层级 / 状态 / 最后核对），由 `tools/build-kb-index.mjs` 生成 | 双端 | 现行 | 是 | `check-specs`（仅存在）+ `check-kb` |
 | L2 | `docs\cloud\supabase-sync-setup.md` | 自托管 Supabase 配置：快照表迁移、端侧字段映射、验证步骤 | 双端 | 现行 | 是 | `check-specs`（头部） |
 | L2 | `docs\ui\bottom-nav.md` | 底部导航：几何常量（轨道 272×54 / 格 65.5 / 滑块 48 / 训练键 63 / 间距 9 / 图标 20；320 压到格 51.5）、状态机、6 枚弹簧、a11y、双端差异与已知限制 | 双端 | 现行 | 是 | `check-specs`（头部） |
+| L2 | `docs\ui\buttons.md` | 按钮三变体 × 四态（常态 / 按下 / 禁用 / 获焦）、尺寸、色值、平面按压与旧厚底方案的差异 | 双端 | 现行 | 是 | `check-specs`（头部）+ `check-code-rules`（PB-01） |
 | L2 | `apps\android\CONVENTIONS.md` | 安卓端工程约束：端结构、Supabase 注入链路、与双端对等的关系 | 仅安卓 | 现行 | 否 | `check-specs`（头部） |
 | L3 | `docs\process\harmonyos-default.md` | 官方 ArkTS 语法约束摘录 | 仅鸿蒙 | 现行 | 否 | `check-specs`（头部） |
 | L3 | `docs\cloud\cloud-setup.md` | 历史 AGC 云服务配置手册（2026-10-28 后端改定为自托管 Supabase 后作废，仅作排错参考） | 仅鸿蒙 | 已被取代 | 是 | `check-specs`（仅存在） |

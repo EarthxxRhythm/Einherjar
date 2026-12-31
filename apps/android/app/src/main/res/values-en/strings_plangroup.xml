@@ -6,7 +6,6 @@
 <resources>
 
     <!-- Top bar / back -->
-    <string name="plangroup_a11y_back">Back to plan group</string>
 
     <!-- Summary card -->
     <string name="plangroup_summary_label">Plan group</string>
@@ -85,7 +84,7 @@
 
     <!-- Bottom CTA -->
     <string name="plangroup_cta_use">Use this plan</string>
-    <string name="plangroup_cta_used">Switched to this plan</string>
+    <string name="plangroup_cta_used">Active</string>
 
     <!-- Toast -->
     <string name="plangroup_toast_exercise">Prototype: view “%1$s” details</string>
@@ -93,4 +92,54 @@
     <string name="plangroup_toast_switch_failed">Switch didn\'t finish — try again</string>
     <string name="plangroup_not_found">Plan not found</string>
 
+
+    <!-- F cover / E2 picker (2026-12-27) -->
+    <string name="plangroup_heading_day">%1$s · %2$s</string>
+    <string name="plangroup_heading_next">Next workout · %1$s %2$s</string>
+    <string name="plangroup_weekday_short_mon">Mon</string>
+    <string name="plangroup_weekday_short_tue">Tue</string>
+    <string name="plangroup_weekday_short_wed">Wed</string>
+    <string name="plangroup_weekday_short_thu">Thu</string>
+    <string name="plangroup_weekday_short_fri">Fri</string>
+    <string name="plangroup_weekday_short_sat">Sat</string>
+    <string name="plangroup_weekday_short_sun">Sun</string>
+    <string name="plangroup_weekday_full_mon">Monday</string>
+    <string name="plangroup_weekday_full_tue">Tuesday</string>
+    <string name="plangroup_weekday_full_wed">Wednesday</string>
+    <string name="plangroup_weekday_full_thu">Thursday</string>
+    <string name="plangroup_weekday_full_fri">Friday</string>
+    <string name="plangroup_weekday_full_sat">Saturday</string>
+    <string name="plangroup_weekday_full_sun">Sunday</string>
+    <string name="plangroup_picker_a11y_rest">%1$s, rest</string>
+    <string name="plangroup_picker_a11y_training">%1$s %2$s, %3$s%4$s</string>
+    <string name="plangroup_picker_a11y_selected">selected</string>
+    <string name="plangroup_picker_a11y_unselected">not selected</string>
+    <string name="plangroup_picker_a11y_today">, today</string>
+    <string name="plangroup_exercise_a11y_clickable">%1$s, %2$s</string>
+    <string name="plangroup_exercise_a11y_static">%1$s, %2$s</string>
+    <string name="plangroup_exercise_view_detail">View exercise details</string>
+    <string name="plangroup_plan_name_upper_lower">Upper/Lower Split</string>
+    <string name="plangroup_plan_name_ppl">3-Day Split</string>
+    <string name="plangroup_plan_name_split_4">4-Day Split</string>
+    <string name="plangroup_plan_name_split_5">5-Day Split</string>
+    <string name="plangroup_audience_upper_lower">Beginner to intermediate</string>
+    <string name="plangroup_audience_ppl">Beginners and advanced lifters</string>
+    <string name="plangroup_audience_split_4">Intermediate to advanced</string>
+    <string name="plangroup_audience_split_5">Intermediate to advanced</string>
+    <string name="plangroup_day_label_upper_lower_0">Upper A</string>
+    <string name="plangroup_day_label_upper_lower_1">Lower A</string>
+    <string name="plangroup_day_label_upper_lower_2">Upper B</string>
+    <string name="plangroup_day_label_upper_lower_3">Lower B</string>
+    <string name="plangroup_day_label_ppl_0">Chest, Shoulders and Triceps</string>
+    <string name="plangroup_day_label_ppl_1">Back, Rear Delts and Biceps</string>
+    <string name="plangroup_day_label_ppl_2">Legs (Posterior Focus)</string>
+    <string name="plangroup_day_label_split_4_0">Chest + Triceps</string>
+    <string name="plangroup_day_label_split_4_1">Back + Biceps</string>
+    <string name="plangroup_day_label_split_4_2">Legs</string>
+    <string name="plangroup_day_label_split_4_3">Shoulders + Arms</string>
+    <string name="plangroup_day_label_split_5_0">Chest</string>
+    <string name="plangroup_day_label_split_5_1">Back</string>
+    <string name="plangroup_day_label_split_5_2">Legs</string>
+    <string name="plangroup_day_label_split_5_3">Shoulders</string>
+    <string name="plangroup_day_label_split_5_4">Arms</string>
 </resources>

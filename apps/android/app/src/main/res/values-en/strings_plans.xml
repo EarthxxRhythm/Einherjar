@@ -7,19 +7,18 @@
 
     <!-- Top bar / back. `plans_title` is also the list section header (identical in zh). -->
     <string name="plans_title">Plan groups</string>
-    <string name="plans_a11y_back">Back to plans</string>
 
     <!-- Current plan card -->
     <string name="plans_current_label">Current plan</string>
     <string name="plans_current_empty_name">No plan enabled yet</string>
     <string name="plans_current_empty_meta">Pick a training plan below to get started</string>
-    <string name="plans_current_badge">In use</string>
+    <string name="plans_current_badge">Current</string>
     <string name="plans_current_fallback_name">Training plan</string>
     <string name="plans_current_meta">%1$s · %2$d-day split · %3$s</string>
 
     <!-- Plan group cards -->
     <string name="plans_group_days">%1$d training days</string>
-    <string name="plans_group_examples">e.g. %1$s</string>
+    <string name="plans_group_examples">%1$s</string>
 
     <!-- Prototype `GROUPS` static baseline (verbatim port; not referenced yet) -->
     <string name="plans_baseline_upper_lower_name">Upper/Lower split (2 days)</string>

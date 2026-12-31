@@ -1,5 +1,6 @@
 /** SettingsContent —— 设置二级页界面体（对应 settings.html · screen-settings，390 直绘）。 */
 import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
+import { BackButton } from '../../../components/BackButton'
 import { window } from '@kit.ArkUI'
 import { bundleManager } from '@kit.AbilityKit'
 import { i18n } from '@kit.LocalizationKit'
@@ -10,6 +11,7 @@ import SettingsService, { AppSettings, SettingsToggleKey, resolveEffectiveAppLan
 import WorkoutReminderService from '../../../common/services/WorkoutReminderService'
 import AppNotificationService from '../../../common/services/AppNotificationService'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
+import { SwitchPill } from '../../../components/Controls'
 
 interface SwitchRow {
   key: string
@@ -43,7 +45,6 @@ function createSegRow(key: string, label: Resource, options: Resource[], selecte
 
 @Component
 export struct SettingsContent {
-  @State private backPressed: boolean = false
   // 系统状态栏高度（vp）。页面区本身落在状态栏之下，原型顶距须扣掉它才不会双计。
   @State private topInsetVp: number = 0
 
@@ -409,30 +410,7 @@ export struct SettingsContent {
     Stack({ alignContent: Alignment.Bottom }) {
       Column() {
         Row({ space: 10 }) {
-          Row() {
-            Image($rawfile('pencil-plan-nav-chevron-left.svg'))
-              .width(20)
-              .height(20)
-              .opacity(0.7)
-          }
-          .width(44)
-          .height(44)
-          .borderRadius(22)
-          .backgroundColor(PrototypeTokens.WHITE_A05)
-          .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-          .justifyContent(FlexAlign.Center)
-          .scale({ x: this.backPressed ? MotionTokens.PRESS_BACK : 1, y: this.backPressed ? MotionTokens.PRESS_BACK : 1 })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-          .onTouch((event: TouchEvent) => {
-            if (event.type === TouchType.Down) {
-              this.backPressed = true
-            } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-              this.backPressed = false
-            }
-          })
-          .onClick(() => {
-            this.handleBack()
-          })
+          BackButton({ onBack: () => { this.handleBack() } })
           Text($r('app.string.settings_title'))
             .fontFamily('Noto Sans SC')
             .fontSize(18)
@@ -482,7 +460,6 @@ export struct SettingsContent {
           .padding({ left: 16, right: 16, top: 10, bottom: 10 })
           .constraintSize({ maxWidth: 320 })
           .backgroundColor('#F00D1117')
-          .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
           .borderRadius(999)
           .margin({ bottom: 30 })
           .transition(TransitionEffect.OPACITY
@@ -529,7 +506,6 @@ export struct SettingsContent {
           }
           .padding(3)
           .backgroundColor(PrototypeTokens.WHITE_A06)
-          .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
           .borderRadius(12)
         }
         .width('100%')
@@ -544,26 +520,11 @@ export struct SettingsContent {
               .fontSize(14)
               .fontColor(PrototypeTokens.TEXT_HI)
             Blank()
-            Row() {
-              Row()
-                .width(22)
-                .height(22)
-                .borderRadius(11)
-                .backgroundColor(row.on ? PrototypeTokens.TEXT_ON_ACCENT : '#FFFFFF')
-                .translate({ x: row.on ? 18 : 0 })
-                .animation({ duration: MotionTokens.DURATION_COLOR_BASE, curve: MotionTokens.EASE_MOTION })
-            }
-            .width(46)
-            .height(28)
-            .borderRadius(14)
-            .backgroundColor(row.on ? PrototypeTokens.ACCENT : '#1FFFFFFF')
-            .border({ width: 1, color: row.on ? PrototypeTokens.ACCENT : PrototypeTokens.WHITE_A10 })
-            .padding({ left: 1, top: 1 })
-            .justifyContent(FlexAlign.Start)
-            .alignItems(VerticalAlign.Top)
-            .animation({ duration: MotionTokens.DURATION_COLOR_BASE, curve: MotionTokens.EASE_MOTION })
-            .onClick(() => {
-              this.toggleSwitch(row.key)
+            SwitchPill({
+              checked: row.on,
+              onCheckedChange: () => {
+                this.toggleSwitch(row.key)
+              }
             })
           }
           .width('100%')
@@ -574,9 +535,8 @@ export struct SettingsContent {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 16, bottom: 16 })
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    .borderRadius(22)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(24)
   }
 
   @Builder
@@ -594,26 +554,11 @@ export struct SettingsContent {
               .fontSize(14)
               .fontColor(PrototypeTokens.TEXT_HI)
             Blank()
-            Row() {
-              Row()
-                .width(22)
-                .height(22)
-                .borderRadius(11)
-                .backgroundColor(row.on ? PrototypeTokens.TEXT_ON_ACCENT : '#FFFFFF')
-                .translate({ x: row.on ? 18 : 0 })
-                .animation({ duration: MotionTokens.DURATION_COLOR_BASE, curve: MotionTokens.EASE_MOTION })
-            }
-            .width(46)
-            .height(28)
-            .borderRadius(14)
-            .backgroundColor(row.on ? PrototypeTokens.ACCENT : '#1FFFFFFF')
-            .border({ width: 1, color: row.on ? PrototypeTokens.ACCENT : PrototypeTokens.WHITE_A10 })
-            .padding({ left: 1, top: 1 })
-            .justifyContent(FlexAlign.Start)
-            .alignItems(VerticalAlign.Top)
-            .animation({ duration: MotionTokens.DURATION_COLOR_BASE, curve: MotionTokens.EASE_MOTION })
-            .onClick(() => {
-              this.toggleSwitch(row.key)
+            SwitchPill({
+              checked: row.on,
+              onCheckedChange: () => {
+                this.toggleSwitch(row.key)
+              }
             })
           }
           .width('100%')
@@ -624,9 +569,8 @@ export struct SettingsContent {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 16, bottom: 16 })
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    .borderRadius(22)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(24)
   }
 
   /** 退出登录：账号与同步页移除后，退出入口迁至设置页底部（保留原有确认与清理语义）。 */
@@ -690,9 +634,8 @@ export struct SettingsContent {
     }
     .width('100%')
     .padding({ left: 16, right: 16, top: 16, bottom: 16 })
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    .borderRadius(22)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(24)
   }
 
   /**

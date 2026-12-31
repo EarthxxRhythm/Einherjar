@@ -34,21 +34,21 @@ class FtRoutesTest {
         assertEquals(ids.size, ids.toSet().size)
     }
 
-    /** 原型 15 条之外的 5 条与 [FtRoutes.all] 分开维护；导航注册用 navigable（合并 20 条）。 */
+    /** 原型 15 条之外的 4 条与 [FtRoutes.all] 分开维护；导航注册用 navigable（合并 19 条）。 */
     @Test
-    fun `原型外 5 条路由挂在 extra 且并入 navigable`() {
+    fun `原型外 4 条路由挂在 extra 且并入 navigable`() {
         assertEquals(
-            listOf("splash", "exerciseDetail", "legal", "trainingPreferences", "profileEdit"),
+            listOf("splash", "legal", "trainingPreferences", "profileEdit"),
             FtRoutes.extra.map { it.id },
         )
-        assertEquals(20, FtRoutes.navigable.size)
+        assertEquals(19, FtRoutes.navigable.size)
         assertEquals(FtRoutes.all, FtRoutes.navigable.take(15))
     }
 
     @Test
-    fun `navigable 共 20 条 id 唯一且两侧均可 byId`() {
+    fun `navigable 共 19 条 id 唯一且两侧均可 byId`() {
         val ids = FtRoutes.navigable.map { it.id }
-        assertEquals(20, ids.size)
+        assertEquals(19, ids.size)
         assertEquals(ids.size, ids.toSet().size)
         assertTrue(FtRoutes.byId("splash") != null)
         assertTrue(FtRoutes.byId("home") != null)
@@ -93,26 +93,32 @@ class FtRoutesTest {
         assertEquals(930.56f, complete.designH, 0.05f)
     }
 
+    /**
+     * Tab 表为「4 图标胶囊 + 右侧训练键」的 4 项。
+     *
+     * v2（2026-12-03）后 workout **不再是 Tab**：它是轨道右侧一枚独立动作键，
+     * 没有选中态，也不参与 Tab 保栈锚。与鸿蒙 `BOTTOM_TAB_ITEMS` 同序同集合。
+     */
     @Test
-    fun `底部 Tab 恰为 home plan workout review profile 五枚`() {
+    fun `底部 Tab 恰为 home plan review profile 四枚`() {
         assertEquals(
-            listOf("home", "plan", "workout", "review", "profile"),
+            listOf("home", "plan", "review", "profile"),
             FtRoutes.all.filter { it.isTab }.map { it.id },
         )
     }
 
-    /** 原型 tabbar 第三枚是中央胶囊（`welcome-home.html:934` 的 `.tab-center`）。 */
+    /**
+     * 训练入口仍在路由表里（push 进训练预览），只是不再是 Tab。
+     *
+     * 这条断言反向锁死「谁都不能把它改回 Tab」：一旦改回，底栏会多出第五格，
+     * 217dp 宽的轨道装不下（见 `FtNavGeometryTest`）。
+     */
     @Test
-    fun `中央胶囊 Tab 恰为 workout 一枚且位于 Tab 列表正中`() {
-        val centers = FtRoutes.tabs.filter { it.isTabCenter }
-        assertEquals(listOf("workout"), centers.map { it.id })
-        assertEquals(2, FtRoutes.tabs.indexOfFirst { it.isTabCenter })
-    }
-
-    @Test
-    fun `非 Tab 路由不得标记为 Tab 或中央胶囊`() {
-        val bogus = FtRoutes.all.filter { !it.isTab && it.isTabCenter }
-        assertEquals(emptyList<FtRoute>(), bogus)
+    fun `workout 是可导航路由但不再是 Tab`() {
+        val workout = FtRoutes.byId("workout")
+        assertTrue("workout 必须仍可导航", workout != null)
+        assertEquals(false, workout!!.isTab)
+        assertTrue("workout 不得出现在 Tab 表", FtRoutes.tabs.none { it.id == "workout" })
     }
 
     /**
@@ -177,11 +183,12 @@ class FtRoutesTest {
             .findAll(html)
             .associate { it.groupValues[1] to it.groupValues[2].trim() }
         assertTrue("未从原型 tabbar 解析出任何 Tab 文案", expected.isNotEmpty())
+        // F1（docs/ui/bottom-nav.md）覆盖原型：home 底栏无障碍名「今日」，原型标记为「首页」。
+        val expectedF1 = expected + ("home" to "今日")
 
         val mismatches = FtRoutes.tabs
-            .filterNot { it.isTabCenter }
             .mapNotNull { route ->
-                val exp = expected[route.id] ?: return@mapNotNull "${route.id}: 原型标记中无此 Tab"
+                val exp = expectedF1[route.id] ?: return@mapNotNull "${route.id}: 原型标记中无此 Tab"
                 val actual = route.tabLabel ?: route.label
                 if (actual == exp) null else "${route.id}: 期望'$exp' 实际'$actual'"
             }

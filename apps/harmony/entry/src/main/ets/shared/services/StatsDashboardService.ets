@@ -1,10 +1,10 @@
 /**
- * StatsDashboardService -- weekly stats and calendar heatmap aggregation.
+ * StatsDashboardService -- weekly training statistics aggregation.
  *
- * Feature #24: weekly training statistics and calendar heatmap.
+ * Feature #24: weekly training statistics.（一致性热力卡删除后，
+ * 月历热力聚合一并移除，只保留周统计与计划日去重计数。）
  */
 import { WorkoutSession, WorkoutSet } from '../models/TrainingModels'
-import ReviewService from './ReviewService'
 import WorkoutSummaryService from './WorkoutSummaryService'
 import { resolveWeekStart, WeekStart } from '../../common/utils/WeekUtils'
 
@@ -19,26 +19,9 @@ export interface WeeklyTrainingStats {
   totalVolume: number
 }
 
-export interface CalendarHeatmapDay {
-  dateText: string
-  dayOfMonth: number
-  isCurrentMonth: boolean
-  sessionCount: number
-  totalVolume: number
-  level: number
-  accessibilityText: string
-}
-
-export interface CalendarHeatmapRow {
-  rowId: string
-  days: CalendarHeatmapDay[]
-}
-
 export interface StatsDashboardSummary {
   weeklyStats: WeeklyTrainingStats
   monthTitle: string
-  heatmapDays: CalendarHeatmapDay[]
-  heatmapRows: CalendarHeatmapRow[]
 }
 
 /**
@@ -88,28 +71,15 @@ export function countDistinctPlanDaysById(
 
 class StatsDashboardService {
   createSummary(sessions: WorkoutSession[], now: number, weekStart: WeekStart): StatsDashboardSummary {
-    const heatmapDays: CalendarHeatmapDay[] = this.createHeatmapDays(sessions, now, weekStart)
     const summary: StatsDashboardSummary = {
       weeklyStats: this.createWeeklyStats(sessions, now, weekStart),
-      monthTitle: this.formatMonthTitle(now),
-      heatmapDays: heatmapDays,
-      heatmapRows: this.createHeatmapRows(heatmapDays)
+      monthTitle: this.formatMonthTitle(now)
     }
     return summary
   }
 
   createEmptySummary(now: number, weekStart: WeekStart): StatsDashboardSummary {
     return this.createSummary([], now, weekStart)
-  }
-
-  findHeatmapDay(days: CalendarHeatmapDay[], dateText: string): CalendarHeatmapDay | undefined {
-    for (let index = 0; index < days.length; index++) {
-      const day: CalendarHeatmapDay = days[index]
-      if (day.dateText === dateText) {
-        return day
-      }
-    }
-    return undefined
   }
 
   private createWeeklyStats(sessions: WorkoutSession[], now: number, weekStart: WeekStart): WeeklyTrainingStats {
@@ -151,81 +121,8 @@ class StatsDashboardService {
     return stats
   }
 
-  private createHeatmapDays(sessions: WorkoutSession[], now: number, weekStart: WeekStart): CalendarHeatmapDay[] {
-    const current: Date = new Date(now)
-    const monthStart: Date = new Date(current.getFullYear(), current.getMonth(), 1)
-    const gridStart: Date = this.createWeekStart(monthStart.getTime(), weekStart)
-    const days: CalendarHeatmapDay[] = []
-
-    for (let offset = 0; offset < 42; offset++) {
-      const date: Date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + offset)
-      days.push(this.createHeatmapDay(sessions, date, current.getMonth()))
-    }
-    return days
-  }
-
-  private createHeatmapDay(sessions: WorkoutSession[], date: Date, currentMonth: number): CalendarHeatmapDay {
-    const dateText: string = this.formatDate(date.getTime())
-    const dayStart: number = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-    const dayEndExclusive: number = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime()
-    let sessionCount: number = 0
-    let totalVolume: number = 0
-
-    for (let index = 0; index < sessions.length; index++) {
-      const session: WorkoutSession = sessions[index]
-      if (session.startedAt >= dayStart && session.startedAt < dayEndExclusive) {
-        sessionCount++
-        totalVolume += this.getSessionVolume(session)
-      }
-    }
-
-    const day: CalendarHeatmapDay = {
-      dateText: dateText,
-      dayOfMonth: date.getDate(),
-      isCurrentMonth: date.getMonth() === currentMonth,
-      sessionCount: sessionCount,
-      totalVolume: totalVolume,
-      level: this.createHeatmapLevel(totalVolume),
-      accessibilityText: this.createAccessibilityText(dateText, sessionCount, totalVolume)
-    }
-    return day
-  }
-
-  private createHeatmapRows(days: CalendarHeatmapDay[]): CalendarHeatmapRow[] {
-    const rows: CalendarHeatmapRow[] = []
-    for (let rowIndex = 0; rowIndex < 6; rowIndex++) {
-      const rowDays: CalendarHeatmapDay[] = []
-      for (let dayIndex = 0; dayIndex < 7; dayIndex++) {
-        const sourceIndex: number = rowIndex * 7 + dayIndex
-        rowDays.push(days[sourceIndex])
-      }
-      const row: CalendarHeatmapRow = {
-        rowId: 'week_' + rowIndex.toString(),
-        days: rowDays
-      }
-      rows.push(row)
-    }
-    return rows
-  }
-
   private createWeekStart(timestamp: number, weekStart: WeekStart): Date {
     return resolveWeekStart(new Date(timestamp), weekStart)
-  }
-
-  private createHeatmapLevel(totalVolume: number): number {
-    if (totalVolume <= 0) {
-      return 0
-    }
-    if (totalVolume <= 500) {
-      return 1
-    }
-    if (totalVolume <= 1000) {
-      return 2
-    }
-    if (totalVolume <= 1500) {
-      return 3
-    }
-    return 4
   }
 
   private getSessionVolume(session: WorkoutSession): number {
@@ -261,15 +158,6 @@ class StatsDashboardService {
       }
     }
     return volume
-  }
-
-  private createAccessibilityText(dateText: string, sessionCount: number, totalVolume: number): string {
-    if (sessionCount <= 0) {
-      return dateText + ' 无训练'
-    }
-    // totalVolume 是 **容量**（kg·次），只能走吨；读屏用户听到的单位必须与视觉一致。
-    // （1RM/重量类文案不在此列：那也是 kg，但量纲真是 kg，别改错。）
-    return dateText + ' ' + sessionCount.toString() + ' 次训练 ' + ReviewService.formatVolumeTons(totalVolume)
   }
 
   private formatMonthTitle(timestamp: number): string {

@@ -20,6 +20,7 @@ import HomePlanService from '../../../shared/services/HomePlanService'
 import WorkoutPreviewService from '../../../shared/services/WorkoutPreviewService'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import { MotionIntent } from '../../../common/styles/MotionIntent'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
 
 interface PreviewExerciseItem {
   name: string
@@ -31,11 +32,14 @@ interface PreviewExerciseItem {
 export struct PencilPreviewContent {
   @State private closePressed: boolean = false
   @State private ctaPressed: boolean = false
+  @State private ctaFocused: boolean = false
   @State private dayBadge: string = 'Day 01'
   @State private dayTitle: string = '训练预览'
   @State private daySubtitle: string = ''
   @State private exerciseItems: PreviewExerciseItem[] = []
   @State private emptyMessage: string = ''
+  // 无可训练动作（无计划 / 计划无动作）时 CTA 禁用，不带假动作进训练页。
+  @State private hasWorkout: boolean = false
   @State private topInsetVp: number = 0
   // 由 PencilAppShell 的全模态传入：请求关闭该模态（返回键 / 开始训练后离开）。
   onRequestClose?: () => void
@@ -86,12 +90,11 @@ export struct PencilPreviewContent {
 
   /** 进入训练执行页；把预览结果一并带过去，执行页据此显示真实动作名与对应演示图。 */
   private startWorkout(): void {
-    // 先关闭全模态（触发缩放淡出），再推入训练执行页，避免模态层盖住执行页。
-    this.requestClose()
-    if (this.pendingPreview === undefined) {
-      this.getUIContext().getRouter().pushUrl({ url: AppRoutes.ACTIVE_WORKOUT })
+    if (!this.hasWorkout || this.pendingPreview === undefined || !this.pendingPreview.hasWorkout) {
       return
     }
+    // 先关闭全模态（触发缩放淡出），再推入训练执行页，避免模态层盖住执行页。
+    this.requestClose()
     this.getUIContext().getRouter().pushUrl({
       url: AppRoutes.ACTIVE_WORKOUT,
       params: { preview: this.pendingPreview }
@@ -102,6 +105,7 @@ export struct PencilPreviewContent {
     try {
       const context: Context | null = this.getHostContextOrNull()
       if (context === null) {
+        this.hasWorkout = false
         this.emptyMessage = '暂时无法读取训练计划，请稍后重试'
         return
       }
@@ -109,15 +113,19 @@ export struct PencilPreviewContent {
       const current: UserPlan | null = await TrainingPlanService.getCurrentPlan(context)
       let summary: WorkoutPreviewSummary
       if (current !== null) {
+        // 今日休息时服务解析本计划下一个排期训练日（传星期数供向后最近匹配，含跨周）。
         summary = WorkoutPreviewService.createPreviewForCurrentPlan(
           current,
           '',
           TrainingPlanService.getTodayLabel(),
-          TrainingPlanService.getTodayTraining(current)
+          TrainingPlanService.getTodayTraining(current),
+          new Date().getDay()
         )
       } else {
         const goal: UserGoal | undefined = await GoalRepository.loadGoal(context)
         if (goal === undefined) {
+          this.hasWorkout = false
+          this.dayTitle = '暂无训练计划'
           this.emptyMessage = '尚未启用训练计划，请先到「计划」页选择并启用一套计划'
           return
         }
@@ -133,12 +141,14 @@ export struct PencilPreviewContent {
       this.daySubtitle = summary.scheduleSummary
       this.exerciseItems = this.buildExerciseItems(summary)
       this.pendingPreview = summary
+      this.hasWorkout = summary.hasWorkout && summary.exercises.length > 0
       if (summary.exercises.length === 0) {
-        this.emptyMessage = '今天没有训练安排，保持恢复节奏就好'
+        this.emptyMessage = '当前计划暂无可训练动作，请先到「计划」页选择或检查计划内容'
       } else {
         this.emptyMessage = ''
       }
     } catch (e) {
+      this.hasWorkout = false
       this.emptyMessage = '训练预览加载失败，请稍后重试'
     }
   }
@@ -303,7 +313,6 @@ export struct PencilPreviewContent {
     .padding({ left: 14, right: 14 })
     .alignItems(VerticalAlign.Center)
     .borderRadius(16)
-    .border({ width: 1, color: item.current ? '#4750ECA7' : '#0EFFFFFF' })
     .backgroundColor(item.current ? PrototypeTokens.ACCENT_A10 : '#07FFFFFF')
   }
 
@@ -337,7 +346,7 @@ export struct PencilPreviewContent {
   @Builder
   private buildActionSection() {
     Column({ space: 12 }) {
-      Text('确认动作与重量后开始训练')
+      Text(this.hasWorkout ? '确认动作与重量后开始训练' : '暂无可开始的训练')
         .width('100%')
         .textAlign(TextAlign.Center)
         .fontFamily('Noto Sans SC')
@@ -352,7 +361,7 @@ export struct PencilPreviewContent {
         .fontSize(16)
         .fontWeight(FontWeight.Bold)
         .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-        .backgroundColor(ColorTokens.ACCENT_PRIMARY)
+        .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.ctaPressed))
         .borderRadius(26)
         .shadow({
           radius: 28,
@@ -360,6 +369,8 @@ export struct PencilPreviewContent {
           offsetX: 0,
           offsetY: 14
         })
+        .enabled(this.hasWorkout)
+        .opacity(this.hasWorkout ? 1 : 0.45)
         .onClick(() => {
           this.startWorkout()
         })
@@ -370,13 +381,20 @@ export struct PencilPreviewContent {
             this.ctaPressed = false
           }
         })
-        // Duolingo 硬边厚底：按下收平 + 下沉，替代缩放按压
-        .border({
-          width: { bottom: this.ctaPressed ? 0 : MotionTokens.PRESS_DEPTH },
-          color: { bottom: PrototypeTokens.ACCENT_DEEP }
+        // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+        .scale({
+          x: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed),
+          y: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed)
         })
-        .translate({ y: this.ctaPressed ? MotionTokens.PRESS_SHIFT : 0 })
-        .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+        .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+        // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+        .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 28 })
+        .onFocus(() => {
+          this.ctaFocused = true
+        })
+        .onBlur(() => {
+          this.ctaFocused = false
+        })
     }
     .width('100%')
     .margin({ top: 16 })

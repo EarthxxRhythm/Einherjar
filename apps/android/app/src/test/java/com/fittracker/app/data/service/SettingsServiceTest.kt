@@ -347,7 +347,7 @@ class SettingsServiceTest {
     fun `设置屏文案中文基线（原型稿已过时，待设计同步）`() {
         val expectations = listOf(
             R.string.settings_title to "设置",
-            R.string.settings_a11y_back to "返回个人页",
+            R.string.common_a11y_back to "返回",
             R.string.settings_foot_note to "训练数据与身体数据保存在本机；登录后自动同步。",
             R.string.settings_section_general to "通用",
             R.string.settings_section_data_privacy to "数据与隐私",
@@ -390,7 +390,7 @@ class SettingsServiceTest {
     @Config(sdk = [34], qualifiers = "en-rUS")
     fun `英文资源在 en 区域生效`() {
         assertEquals("Settings", context.getString(R.string.settings_title))
-        assertEquals("Back to profile", context.getString(R.string.settings_a11y_back))
+        assertEquals("Back", context.getString(R.string.common_a11y_back))
         assertEquals(
             "Workout reminder turned on",
             context.getString(
@@ -435,7 +435,7 @@ class SettingsServiceTest {
         )
         assertEquals(R.string.settings_section_about_meta, sections[2].metaRes)
         assertEquals(R.string.settings_title, FtSettingsModel.TITLE_RES)
-        assertEquals(R.string.settings_a11y_back, FtSettingsModel.BACK_A11Y_RES)
+        // 返回读屏名已统一到 FtBackButton 的 common_a11y_back，模型不再持有 BACK_A11Y_RES。
         assertEquals(R.string.settings_foot_note, FtSettingsModel.FOOT_NOTE_RES)
 
         assertEquals(R.string.settings_row_weight_unit, row(sections, FtSettingsModel.KEY_WEIGHT_UNIT).labelRes)

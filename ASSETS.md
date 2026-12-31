@@ -1,13 +1,13 @@
 # 资源来源与授权清单
 
 > **层级**：L2 法律合规
-> **最后核对**：2026-10-28
+> **最后核对**：2026-12-29
 > **状态**：已清理（原 7 个待确认目录已裁定）
 > **上位文档**：THIRD-PARTY-NOTICES.md
 
 本文件记录仓库内**非代码资源**（图片、GIF、音视频、设计稿）的来源与授权状态。
 
-## 一、动作演示素材（2026-10-28 裁定并清理）
+## 一、动作演示素材（2026-10-28 裁定并清理；2026-12-29 AI 原创套系替换）
 
 ### 1.1 已移除：Gym Visual 线稿套系
 
@@ -36,72 +36,37 @@
 > ⚠ **历史记录**：这批素材在 2026-05 至 2026-10 期间随公开仓库分发过，git 历史中仍有副本。
 > 若权利人主张，需进一步用 `git filter-repo` 清理历史。当前处置只移除 HEAD，不再新增分发。
 
-### 1.2 已保留：free-exercise-db 实拍套系
+### 1.2 现行：AI 生成原创插画套系（2026-12-29 替换）
 
 | 项 | 内容 |
 |---|---|
-| 版权/许可 | **Unlicense（公共领域）**，可自由使用、修改、再分发 |
-| 来源 | `https://github.com/yuhonas/free-exercise-db` |
-| 生成脚本 | `apps/harmony/tools/content/build-exercise-gifs-photo.mjs`（2 张照片 → 三段乒乓 GIF） |
-| 映射表 | `apps/harmony/tools/content/exercise-photo-sources.json`（101 条，逐条核对） |
-| 位置 | `rawfile/exercise-gifs-photo/`（101）、`apps/android/app/src/main/assets/exercise-gifs-photo/`（101，由 `tools/sync-exercise-gifs-to-android.mjs` 同步） |
-| 署名要求 | Unlicense 不强制署名，但本项目仍在 THIRD-PARTY-NOTICES.md 登记来源 |
+| 来源 | **AI 生成原创插画**，本项目自有素材；**非 GymVisual 素材**，与 1.1 已移除的 Gym Visual 线稿套系无关 |
+| 数量 | **119 条**，与内容库 119 个动作一一对应，全覆盖（含旧缺口「鸟狗式」`ex_bird_dog`） |
+| 规格 | 深色背景（#171717）、目标肌红色高亮；姿势三档画幅：站立（含悬垂）3:4 竖屏、坐姿 1:1 方屏、躺卧 16:9 横屏（登记表双端 `ExerciseDemoAspect`，未登记默认站立档）；6 帧压缩，合计约 12.6 MB |
+| 位置 | `rawfile/exercise-gifs-photo/`（119）、`apps/android/app/src/main/assets/exercise-gifs-photo/`（119，由 `tools/sync-exercise-gifs-to-android.mjs` 同步） |
+| 目录名 | `exercise-gifs-photo` 为旧实拍套系的目录名，**有意保留不改名**：catalog 常量、同步脚本、双端解析路径均指向此名，改名收益为零而全线失效风险高；「photo」字样不再代表素材类型，以本节为准 |
 
-### 1.3 覆盖范围与唯一缺口
+### 1.3 已替换：free-exercise-db 实拍套系（历史）
 
-内容库 102 个动作，映射表登记 101 条，**101 个素材已生成且两端一致**。
-唯一缺口是「鸟狗式」（`ex_bird_dog`）——free-exercise-db 经 id/name 检索零命中，
-源库确实没有该动作，故不登记。其卡片与训练执行页由 `ExerciseDemoImage` 降级为
-占位图标（哑铃 SVG + 占位底色），不会报错或出现破图。
+旧套系为 free-exercise-db（Unlicense 公共领域，`https://github.com/yuhonas/free-exercise-db`）
+实拍照片生成的 101 条 GIF，2026-12-29 已被 1.2 的 AI 原创套系整体替换，不再随包分发。
+其映射表 `apps/harmony/tools/content/exercise-photo-sources.json`（101 条）与生成脚本
+`build-exercise-gifs-photo.mjs` 保留作历史来源登记与管线记录，不再是素材全集；
+`tools/content/exercise-photo-sources.test.mjs` 已改为断言 119 全覆盖
+（素材目录 / catalog / 内容库三方 119，旧映射表为其子集）。
 
-`ExerciseGifCatalog` 的解析规则与 Android 端 `PhotoGifCatalog` 一致：只查实拍组，
-未命中回退 `DEFAULT_EXERCISE_GIF_ID`（`barbell-deadlift`）。旧的「线稿优先」解析已停用，
-否则它会截走本可用的实拍素材（`barbell-row`/`leg-curl` 等文件已随授权清理移除）。
+`ExerciseGifCatalog` 的解析规则与 Android 端 `PhotoGifCatalog` 一致：只查
+`exercise-gifs-photo/` 一组，未命中回退 `DEFAULT_EXERCISE_GIF_ID`（`barbell-deadlift`）。
 
-**新增或替换素材的流程**（需要能访问 `raw.githubusercontent.com` 或自备源 JSON）：
+**新增或替换素材的流程**：新素材按 1.2 规格生成（深色背景、目标肌红色、姿势三档画幅），
+放入 `rawfile/exercise-gifs-photo/`，在 catalog 增加同名条目，姿势非站立档时双端
+`ExerciseDemoAspect` 同步登记，再跑 `node tools/sync-exercise-gifs-to-android.mjs`
+同步 Android；素材数变化时同步更新本节与 119 相关断言。
 
-```bash
-cd apps/harmony
-# 1. 在 tools/content/exercise-photo-sources.json 增加 { exerciseId, nameZh, fedbId }，逐条核对语义
-# 2. 生成素材（--only 接 exerciseId）
-node tools/content/build-exercise-gifs-photo.mjs --input ./fedb.json --only ex_bird_dog
-# 3. 在 ExerciseGifCatalog.ets 的 EXERCISE_PHOTO_GIF_GROUPS 增加同名 gifId 条目
-# 4. 同步到 Android 并重生成 PhotoGifCatalog.kt（从仓库根执行）
-node tools/sync-exercise-gifs-to-android.mjs
-```
+旧实拍管线的展示级模式（`build-exercise-gifs-photo.mjs --profile showcase`，480px 光流插帧、
+产物仅落 `test_run/` 白名单目录、不进安装包）随脚本保留，参数与护栏见脚本 `--help`。
 
-数据一致性由 `tools/content/exercise-photo-sources.test.mjs` 与 ohosTest 的
-`ExerciseGifCatalog.test.ets` 双重守护：映射表、素材文件、catalog 表三者必须一一对应。
-
-**展示级（Gymvisual 风格）素材的流程**（`--profile showcase`，2026-11-01 起）：
-
-```bash
-cd apps/harmony
-# 全量展示级（480px、光流插帧流畅循环、乒乓无缝）：
-node tools/content/build-exercise-gifs-photo.mjs --profile showcase
-# 或指定动作（exerciseId 逗号分隔）：
-node tools/content/build-exercise-gifs-photo.mjs --profile showcase --only ex_dead_bug,ex_push_up
-```
-
-参数表：
-
-| 参数 | 取值 | 说明 |
-|---|---|---|
-| `--profile` | `app`（默认）/ `showcase` | app=180px 三段乒乓（双端素材管线）；showcase=480px 光流插帧循环 |
-| `--size N` | showcase 尺寸（默认 480） | 仅 showcase |
-| `--bg` | `none`（默认）/ `white` | white=Gymvisual 风格白底，需本机 `python`+`rembg`（缺失时自动降级实景并警告） |
-| `--method` | `minterpolate`（默认）/ `rife` | 插帧法；rife 为可选增强（需额外依赖，未接入时忽略） |
-| `--out <dir>` | showcase 输出目录 | **白名单护栏**：必须位于仓库根 `test_run/` 之下，否则脚本退出码 2——展示级产物永不进入 rawfile/assets（安装包），也不入库（test_run 已 gitignored） |
-
-依赖：ffmpeg（必需，`PATH` 或 `FFMPEG` 环境变量）；`--bg white` 另需 python+rembg（可选）。
-体积预期：0.4–4 MB/个（与源图内容相关），单文件上界 <5MB；展示级全量约 40–400MB，
-只落 `test_run/showcase-gifs/`（默认），不进双端安装包。
-回归守护：`tools/content/build-exercise-gifs-photo.test.mjs`（合成法不变量）与
-`tools/content/exercise-photo-sources.test.mjs`（app 目录乒乓结构与 showcase 目录断言），
-二者已登记进 `apps/harmony/tools/check-gates.mjs` 的 content gif regression 步骤
-（2026-11-01 补登；此前未进任何门，文档旧称「回归守护」不实，已一并校正）。
-
-### 1.4 3D 演示素材线（2026-11-01 起，与实拍线并存）
+### 1.4 3D 演示素材线（2026-11-01 起，与现行素材线并存）
 
 **来源：本项目自建程序化人形（零外部素材许可风险）**——不用真人照片、不引入任何
 外部 3D 角色/动画素材（Mixamo 等需账号下载且再分发条款受限，明确排除）。
@@ -114,14 +79,15 @@ node tools/content/build-exercise-gifs-photo.mjs --profile showcase --only ex_de
 | 输出 | `test_run/showcase-gifs-3d/`（默认；`--out` 白名单护栏同上，仅 test_run/ 下） |
 | 体积 | 首版 3 动作实测 56–62 KB/个（白底可压缩性好，预算 <1.5MB/个） |
 | 许可 | 全自建（渲染/编码/解码代码均本项目自写），无第三方素材与库依赖 |
-| 状态 | 探针期：首版 3 动作（深蹲/俯卧撑/硬拉）已产出，**风格由用户目检拍板**后再批量扩充至 101 动作（姿势表结构已定，批量 = 补 poses.json 条目） |
+| 状态 | 探针期：首版 3 动作（深蹲/俯卧撑/硬拉）已产出，**风格由用户目检拍板**后再批量扩充至 119 动作（姿势表结构已定，批量 = 补 poses.json 条目） |
 
 ## 二、应用图标与矢量图形
 
 | 资源 | 来源 | 授权 |
 |---|---|---|
-| `rawfile/fittracker-logo-ring.svg`、`pencil-*.svg`（共 32 个，除下列 lucide 外） | 本项目自绘 | ✅ Apache-2.0（同仓库） |
+| `rawfile/fittracker-logo-ring.svg`、`pencil-*.svg`（除下列两族外，自绘） | 本项目自绘 | ✅ Apache-2.0（同仓库） |
 | `rawfile/pencil-lucide-*.svg`（9 个） | [Lucide](https://lucide.dev) | ✅ ISC |
+| `rawfile/pencil-tab-*.svg` 中的 `home` / `plan` / `review` / `profile` 四枚（不含自绘的 `pencil-tab-workout.svg`） | [Material Icons](https://fonts.google.com/icons) `filled/*` | ✅ Apache-2.0（Copyright 2014 Google Inc.） |
 | `rawfile/pencil-social-wechat.svg` / `pencil-social-qq.svg` / `pencil-social-huawei.svg` | 各品牌官方标识 | ✅ 指示性使用（商标归权利人，见 THIRD-PARTY-NOTICES.md 第五节） |
 | Android App Icon（mipmap 各密度） | 本项目自绘 | ✅ Apache-2.0 |
 | HarmonyOS App Icon（`AppScope/resources/base/media/`） | 本项目自绘 | ✅ Apache-2.0 |

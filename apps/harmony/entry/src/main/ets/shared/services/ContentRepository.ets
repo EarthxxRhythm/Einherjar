@@ -119,6 +119,12 @@ function createExerciseDetailViewModel(
 
 class ContentRepositoryImpl {
   private dataSource: ContentDataSource = new JsonlSeedContentDataSource()
+  /**
+   * id -> 动作的索引缓存，首次按 id 查找时构建、数据源切换时失效。
+   * 此前每次 findLocalExerciseById 都线性扫全表，动作库装配逐条查详情
+   * 是 O(n^2)；内容库是只读种子数据，索引建一次即可。
+   */
+  private exerciseByIdCache: Map<string, ExerciseContent> | undefined = undefined
 
   getContentSourceInfo(): ContentSourceInfo {
     return this.dataSource.getSourceInfo()
@@ -126,10 +132,12 @@ class ContentRepositoryImpl {
 
   useContentDataSource(dataSource: ContentDataSource): void {
     this.dataSource = dataSource
+    this.exerciseByIdCache = undefined
   }
 
   useJsonlSeedSource(): void {
     this.dataSource = new JsonlSeedContentDataSource()
+    this.exerciseByIdCache = undefined
   }
 
   getMuscles(): MuscleGroup[] {
@@ -412,15 +420,29 @@ class ContentRepositoryImpl {
     return false
   }
 
-  private findLocalExerciseById(exerciseId: string): ExerciseContent | undefined {
-    const sourceExercises: ExerciseContent[] = this.dataSource.getExercises()
-    for (let index = 0; index < sourceExercises.length; index++) {
-      const exercise: ExerciseContent = sourceExercises[index]
-      if (exercise.exerciseId === exerciseId) {
-        return exercise
-      }
+  /**
+   * 动作首条要点（cues[0]），无动作/无要点时为空串。
+   * 动作库装配只需要这一句，此前逐条走 getExerciseDetailViewModel
+   * 构建完整详情（多数组拷贝 + 替代动作解析），是进页同步开销的一部分。
+   */
+  getFirstCue(exerciseId: string): string {
+    const exercise: ExerciseContent | undefined = this.findLocalExerciseById(exerciseId)
+    if (exercise === undefined || exercise.cues.length === 0) {
+      return ''
     }
-    return undefined
+    return exercise.cues[0]
+  }
+
+  private findLocalExerciseById(exerciseId: string): ExerciseContent | undefined {
+    if (this.exerciseByIdCache === undefined) {
+      const cache: Map<string, ExerciseContent> = new Map<string, ExerciseContent>()
+      const sourceExercises: ExerciseContent[] = this.dataSource.getExercises()
+      for (let index = 0; index < sourceExercises.length; index++) {
+        cache.set(sourceExercises[index].exerciseId, sourceExercises[index])
+      }
+      this.exerciseByIdCache = cache
+    }
+    return this.exerciseByIdCache.get(exerciseId)
   }
 
   private matchesCandidate(

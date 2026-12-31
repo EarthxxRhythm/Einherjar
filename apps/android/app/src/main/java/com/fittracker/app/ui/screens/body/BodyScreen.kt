@@ -86,6 +86,7 @@ import com.fittracker.app.data.service.UserProfileService
 import com.fittracker.app.data.service.WeekStart
 import com.fittracker.app.data.service.currentLanguageTag
 import com.fittracker.app.data.service.WeightUnit
+import com.fittracker.app.ui.components.FtBackButton
 import com.fittracker.app.ui.components.FtCard
 import com.fittracker.app.ui.components.FtSegmentedPill
 import com.fittracker.app.ui.components.SegContainer
@@ -311,8 +312,6 @@ private fun FtBodyLabel.text(): String = stringResource(res, *args.toTypedArray(
 /** `.bd-top` / `.bd-back` / `.bd-title` / `.bd-date`（L108-123）。 */
 @Composable
 private fun TopBar(onBack: () -> Unit, day: String, month: String) {
-    // `stringResource` 不能在 `semantics { }`（非 @Composable lambda）内调用——先取值。
-    val backDesc = stringResource(FtBodyModel.BACK_A11Y_RES)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -320,19 +319,7 @@ private fun TopBar(onBack: () -> Unit, day: String, month: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp), // `.bd-top { gap: 10px }`
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp) // `.bd-back { width/height: 44px }`（L113）
-                .clip(FtShape.pill)
-                .background(BackFill) // rgba(255,255,255,.047)
-                .border(1.dp, BackBorder, FtShape.pill) // rgba(255,255,255,.08)
-                // aria-label 逐字取自原型 `.bd-back`（L301）
-                .semantics { contentDescription = backDesc }
-                .clickableNoRipple(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            BackChevronIcon(modifier = Modifier.size(20.dp), color = FtColor.white70) // `.bd-back svg` 20×20（L118）
-        }
+        FtBackButton(onClick = onBack)
         Text(
             text = stringResource(FtBodyModel.TITLE_RES),
             modifier = Modifier.weight(1f), // `.bd-title { flex: 1 1 auto }`（L121）
@@ -383,7 +370,6 @@ private fun WeightSummaryCard(weight: Double?, saved: Boolean, unit: WeightUnit,
             // elevation 阴影会产生可测暗带（home 判例）——按原型剖面移除
             .clip(shape)
             .background(CardFill) // Card Surface v1（L259-261）
-            .border(1.dp, FtColor.line10, shape)
             .padding(18.dp), // `.card.focus { padding: 18px }`（L136）
     ) {
         Row(
@@ -637,7 +623,6 @@ private fun MetricTile(metric: BodyMetric, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(shape)
             .background(CardFill)
-            .border(1.dp, FtColor.line10, shape)
             .padding(horizontal = 14.dp, vertical = 13.dp), // `.metric-tile { padding: 13px 14px }`
     ) {
         Text(
@@ -1026,7 +1011,6 @@ private fun WeightSheet(
                     .width(140.dp) // `.sheet-input { width: 140px }`（L226）
                     .clip(RoundedCornerShape(18.dp))
                     .background(FtColor.glass6)
-                    .border(1.dp, FtColor.line14, RoundedCornerShape(18.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1098,9 +1082,6 @@ private fun SheetButton(
             .height(50.dp) // `.sheet-save, .sheet-cancel { height: 50px }`（L235）
             .clip(shape)
             .background(if (primary) FtColor.accent else FtColor.glass6)
-            .then(
-                if (primary) Modifier else Modifier.border(1.dp, FtColor.line14, shape),
-            )
             .clickableNoRipple(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1145,24 +1126,6 @@ private fun CardHead(title: String, meta: String) {
 
 private const val ICON_VIEW = 24f
 
-/** `#i-back`（L267-269）：`m15 18-6-6 6-6`，描边 2、圆头圆角。 */
-@Composable
-private fun BackChevronIcon(modifier: Modifier = Modifier, color: Color = FtColor.white70) {
-    Canvas(modifier = modifier) {
-        val k = size.minDimension / ICON_VIEW
-        val path = Path().apply {
-            moveTo(15f * k, 18f * k)
-            lineTo(9f * k, 12f * k)
-            lineTo(15f * k, 6f * k)
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = 2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
-}
-
 /** `#i-down`（L270-272）：`M12 5v14M6 13l6 6 6-6`，描边 2。 */
 @Composable
 private fun DownArrowIcon(modifier: Modifier = Modifier, color: Color = FtColor.accent) {
@@ -1205,16 +1168,10 @@ private fun CheckIcon(modifier: Modifier = Modifier, color: Color = FtColor.acce
 // 换算规则 AA = round(alpha × 255)
 
 /** Card Surface v1 覆盖后的卡底 `rgba(255,255,255,.031)` → round(7.905) = 8 = 0x08 */
-private val CardFill = Color(0x08FFFFFF)
+private val CardFill = FtColor.levelCard // v2 卡级面
 
 /** `.seg` 底 `rgba(255,255,255,.06)` → round(15.3) = 15 = 0x0F */
 private val SegFill = Color(0x0FFFFFFF)
-
-/** `.bd-back` 底 `rgba(255,255,255,.047)` → round(11.985) = 12 = 0x0C */
-private val BackFill = Color(0x0CFFFFFF)
-
-/** `.bd-back` 描边 `rgba(255,255,255,.08)` → round(20.4) = 20 = 0x14 */
-private val BackBorder = Color(0x14FFFFFF)
 
 /** `.fat-marker` 外发光 `rgba(80,236,167,.5)` → round(127.5) = 128 = 0x80 */
 private val MarkerRing = Color(0x8050ECA7)
@@ -1272,7 +1229,6 @@ private fun SecondaryRecordButton(label: String, onClick: () -> Unit, modifier: 
             .height(44.dp)
             .clip(shape)
             .background(FtColor.glass6)
-            .border(1.dp, FtColor.line14, shape)
             .clickableNoRipple(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1385,7 +1341,6 @@ private fun MeasureField(
                 .width(110.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(FtColor.glass6)
-                .border(1.dp, FtColor.line14, RoundedCornerShape(12.dp))
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {

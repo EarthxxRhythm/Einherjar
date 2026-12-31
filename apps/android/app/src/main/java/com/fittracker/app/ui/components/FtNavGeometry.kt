@@ -11,8 +11,9 @@ import kotlin.math.roundToInt
  * 与鸿蒙 `common/utils/NavBarGeometry.ets` **逐值同构**：同一批常量、同一套布局求解、同一套
  * 坐标约定。两份源码的常量字面量由 `tools/check-nav-parity.test.mjs` 直接比对。
  *
- * v3（2026-12-05）：「位置、大小、间距按 DJI Mimo 来」——参考值 393dp（轨道 272×54、
- * 节距 65.5、滑块 48、图标 20、训练键 63、间距 9、组居中两留白 24.5）。窄屏压格子保不裁切。
+ * F1（Cindy 规格，2026-12-22 用户批准实施）：DJI 式悬浮毛玻璃胶囊——参考值 390dp
+ * （轨道 262×60、节距 62、滑块 48、图标 22、训练键 60、间距 10、组居中两留白 29）。
+ * 窄屏压格子保不裁切。注：F1 渲染图胶囊 flex 撑满左右 16；本实现保留整组居中求解器。
  *
  * 坐标约定：
  * - **内容坐标**：轨道内部、已扣掉 [FtNavMetrics.BORDER] + [FtNavMetrics.CAPSULE_PAD]。
@@ -20,29 +21,38 @@ import kotlin.math.roundToInt
  *   所以 320 压格子时位移/甩动/橡皮筋逻辑不用改。
  */
 object FtNavMetrics {
-    /** 轨道描边宽（两端都算在组件尺寸内）。 */
-    const val BORDER: Float = 1f
+    /** 轨道描边宽：2026-12-26 真机反馈去描边、柔阴影（覆盖 F1 1dp 描边），恒为 0。原描边占的 1dp 并入内边距，外尺寸不变。 */
+    const val BORDER: Float = 0f
 
-    /** 滑块与轨道内壁的缝。 */
-    const val CAPSULE_PAD: Float = 4f
+    /** 胶囊左右内边距：F1 为 6，去描边后并入原描边 1 → 7（内容区原点与轨道宽不变）。 */
+    const val CAPSULE_PAD: Float = 7f
 
-    /** 参考格宽 = 节距（393dp 屏）。窄屏会压到 51.5，用 [navResolveLayout] 的结果。 */
-    const val SLOT_WIDTH: Float = 65.5f
+    /** 胶囊上下内边距：(60 − 48) / 2 = 6（去描边后），使内容高恰为 48。 */
+    const val CAPSULE_PAD_VERTICAL: Float = 6f
 
-    /** 轨道高（Mimo 13.3% × 393 ≈ 52–54，取 54）。 */
-    const val TRACK_HEIGHT: Float = 54f
+    /** 参考格宽 = 节距（F1 单 Tab 62×48）。窄屏会压到 51，用 [navResolveLayout] 的结果。 */
+    const val SLOT_WIDTH: Float = 62f
 
-    /** 选中滑块 48 正圆（比内容高 44 大 4，居中溢出到内边距里）。 */
+    /** 轨道高（F1：60，与训练圆钮同高、底部对齐）。 */
+    const val TRACK_HEIGHT: Float = 60f
+
+    /** 选中滑块 48 正圆（F1 单 Tab 高 48 / 圆角 24），在 62 格内居中。 */
     const val INDICATOR_SIZE: Float = 48f
 
-    /** 图标边长 20（Mimo 4.94% ≈ 19.4）。 */
-    const val TAB_ICON_SIZE: Float = 20f
+    /** Tab 图标边长（F1：22）。 */
+    const val TAB_ICON_SIZE: Float = 22f
 
-    /** 训练键直径 63（Mimo FAB 16.0%），比轨道高 9。 */
-    const val WORKOUT_SIZE: Float = 63f
+    /** 训练圆钮图标边长（2026-12-26 用户要求 26→32，覆盖 F1 26；圆钮 60 不变，每边留白 14）。 */
+    const val WORKOUT_ICON_SIZE: Float = 32f
 
-    /** 轨道与训练键的间距：**固定 9**，不再弹性拉伸。 */
-    const val MIN_GAP: Float = 9f
+    /** 底栏距屏幕底（F1：22，外加系统手势条安全区）。 */
+    const val BOTTOM_INSET: Float = 22f
+
+    /** 训练圆钮直径（F1：60×60，与胶囊同高）。 */
+    const val WORKOUT_SIZE: Float = 60f
+
+    /** 轨道与训练键的间距（F1：**固定 10**，不弹性拉伸）。 */
+    const val MIN_GAP: Float = 10f
 
     /** 组贴屏幕左右的最小留白。 */
     const val SIDE_PADDING: Float = 16f
@@ -91,8 +101,8 @@ object FtNavMetrics {
     /** 高亮回落窗口上限（ms）。 */
     const val HIGHLIGHT_HOLD_MAX: Float = 400f
 
-    /** 参考轨道宽 = 65.5×4 + 4×2 + 1×2 = 272（393dp 屏；窄屏由 [navResolveLayout] 重算）。 */
-    const val TRACK_WIDTH: Float = 272f
+    /** 参考轨道宽 = 62×4 + 6×2 + 1×2 = 262（窄屏由 [navResolveLayout] 重算）。 */
+    const val TRACK_WIDTH: Float = 262f
 }
 
 /**
@@ -102,19 +112,19 @@ object FtNavMetrics {
  * 把结果传下去，组件只读不算。
  */
 data class NavLayout(
-    /** 实际格宽（节距）：320dp 时 51.5，393dp 时 65.5。 */
+    /** 实际格宽（节距）：320dp 时 51，390dp 时 62。 */
     val slotWidth: Float = FtNavMetrics.SLOT_WIDTH,
     /** 轨道宽 = slotWidth×4 + 内边距 + 描边。 */
     val trackWidth: Float = FtNavMetrics.TRACK_WIDTH,
-    /** 轨道高，恒定 54。 */
+    /** 轨道高，恒定 60。 */
     val trackHeight: Float = FtNavMetrics.TRACK_HEIGHT,
     /** 滑块直径，恒定 48。 */
     val indicatorSize: Float = FtNavMetrics.INDICATOR_SIZE,
-    /** 图标边长，恒定 20。 */
+    /** Tab 图标边长，恒定 22。 */
     val iconSize: Float = FtNavMetrics.TAB_ICON_SIZE,
-    /** 训练键直径，恒定 63。 */
+    /** 训练圆钮直径，恒定 60。 */
     val workoutSize: Float = FtNavMetrics.WORKOUT_SIZE,
-    /** 轨道与训练键的间距，恒定 9。 */
+    /** 轨道与训练键的间距，恒定 10。 */
     val gap: Float = FtNavMetrics.MIN_GAP,
     /** 组左侧（=右侧）的屏幕留白。 */
     val sideInset: Float = FtNavMetrics.SIDE_PADDING,
@@ -123,26 +133,26 @@ data class NavLayout(
     fun contentWidth(): Float =
         trackWidth - FtNavMetrics.BORDER * 2 - FtNavMetrics.CAPSULE_PAD * 2
 
-    /** 轨道内容高：54 − 2 − 8 = 44，滑块 48 上下各溢出 2。 */
+    /** 轨道内容高：60 − 2 − 10 = 48，恰为单 Tab 高。 */
     fun contentHeight(): Float =
-        trackHeight - FtNavMetrics.BORDER * 2 - FtNavMetrics.CAPSULE_PAD * 2
+        trackHeight - FtNavMetrics.BORDER * 2 - FtNavMetrics.CAPSULE_PAD_VERTICAL * 2
 
-    /** 组总宽 = 轨道 + 间距 + 训练键（393dp 时为 344）。 */
+    /** 组总宽 = 轨道 + 间距 + 训练键（参考屏为 332）。 */
     fun groupWidth(): Float = trackWidth + gap + workoutSize
 }
 
 /**
- * 按可用宽度求解布局（v3 核心，两端同式）。
+ * 按可用宽度求解布局（两端同式，F1 数值）。
  *
  * ```
  * W'      = min(W, 440)
- * group   = 272 + 9 + 63 = 344
- * 若 W' − 2×16 ≥ group：  slot = 65.5，sideInset = max(16, (W' − group) / 2)
- * 否则（窄屏）：          slot = (W − 32 − 9 − 63 − 8 − 2) / 4，sideInset = 16
+ * group   = 262 + 10 + 60 = 332
+ * 若 W' − 2×16 ≥ group：  slot = 62，sideInset = max(16, (W' − group) / 2)
+ * 否则（窄屏）：          slot = (W − 32 − 10 − 60 − 12 − 2) / 4，sideInset = 16
  * ```
  *
- * 320dp：slot 51.5、轨道 216、组 288、两侧 16（320 − 288 = 32 ✓）。
- * 393dp：slot 65.5、轨道 272、组 344、两侧 24.5（与 Mimo 实测一致）。
+ * 320dp：slot 51、轨道 218、组 288、两侧 16（恰好占满；51 ≥ 44）。
+ * 390dp：slot 62、轨道 262、组 332、两侧 29（整组居中）。
  */
 fun navResolveLayout(availableWidth: Float): NavLayout {
     val viewport = minOf(availableWidth, FtNavMetrics.MAX_VIEWPORT)
@@ -198,9 +208,9 @@ fun navJellyStretch(velocityInSlots: Float, brakingInSlots: Float): Float {
 /**
  * 横向形变上限：滑块（含 `lift` 放大后）不得超出格宽。
  *
- * 393dp：`65.5 / (48 × 1.06) − 1 = 0.287`，比 `JELLY_MAX`(0.20) 宽，所以上限不生效；
- * 320dp：`51.5 / (48 × 1.06) − 1 = 0.012`，拉伸几乎被压平——**这是有意的**：
- * 窄屏格宽只有 48 的 1.07 倍，再拉就会顶到相邻格。
+ * 390dp：`62 / (48 × 1.06) − 1 = 0.218`，比 `JELLY_MAX`(0.20) 宽，所以上限不生效；
+ * 320dp：`51 / (48 × 1.06) − 1 = 0.002`，拉伸几乎被压平——**这是有意的**：
+ * 窄屏格宽只比滑块宽 3，再拉就会顶到相邻格。
  *
  * @return 允许的形变量（≥ 0），调用方取 `min(jellyStretch(...), 返回值)`
  */
@@ -228,7 +238,7 @@ fun navIndicatorOffsetX(position: Float, slotWidth: Float): Float =
 /**
  * 滑块位置（槽位坐标）→ **应该染成主色的那一格**。
  *
- * 「选中态只由滑块表达」（FlClash 路线）。颜色不跟 `currentKey`，否则拖动中会有两枚绿。
+ * 「选中态只由滑块表达」（F1 白色系）。颜色不跟 `currentKey`，否则拖动中会有两个选中。
  */
 fun navLitTabIndex(position: Float): Int =
     position.roundToInt().coerceIn(0, FtNavMetrics.TAB_COUNT - 1)
@@ -266,9 +276,9 @@ fun navProjectThrow(fingerPosition: Float, velocityInSlots: Float): Int {
     return target.roundToInt().coerceIn(0, last)
 }
 
-/** 参考屏（393dp）下的整行占宽：组 344 + 两侧各 24.5 = 393。 */
+/** 参考屏（390dp）下的整行占宽：组 332 + 两侧各 29 = 390。 */
 fun referenceRowWidth(): Float {
-    val layout = navResolveLayout(393f)
+    val layout = navResolveLayout(390f)
     return layout.groupWidth() + layout.sideInset * 2
 }
 

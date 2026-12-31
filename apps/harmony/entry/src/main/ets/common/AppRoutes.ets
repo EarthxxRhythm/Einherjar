@@ -15,7 +15,7 @@ export class AppRoutes {
   static readonly HOME: string = 'features/pencil/pages/PencilHomePage'
   static readonly APP_SHELL: string = 'app/PencilAppShell'
   static readonly EXERCISE_LIBRARY: string = 'features/exercise/pages/ExerciseLibraryPage'
-  static readonly EXERCISE_DETAIL: string = 'features/exercise/pages/ExerciseDetailPage'
+  // 动作详情已统一为页内弹层 ExerciseDetailSheet（动作库/计划详情共用），不再有详情路由页。
   static readonly TRAINING_PLAN_DETAIL: string = 'features/pencil/pages/PencilPlanPage'
   // 训练预览已改为 PencilAppShell.build() 里的条件渲染覆盖层（不是 bindContentCover），
   // 不再是路由页（已从 main_pages.json 移除）。此常量保留：HomePlanService.startRoute 与

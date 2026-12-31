@@ -7,12 +7,13 @@
  * 按压态（closePressed / completePressed / minusPressed / plusPressed）原为父组件的
  * @State，但只在弹层内部读写，故内移为本组件 @State——视觉与行为逐值不变。
  */
-import { FontTokens, MotionTokens } from '../../../../common/styles/DesignTokens'
+import { ColorTokens, FontTokens, MotionTokens } from '../../../../common/styles/DesignTokens'
 import { MotionIntent } from '../../../../common/styles/MotionIntent'
-import { DuTokens } from '../../../../common/styles/DuTokens'
 import { PrototypeTokens } from '../../../../common/styles/PrototypeTokens'
 import { WeightUnit } from '../../../../common/services/UserProfileService'
 import { weightUnitLabel } from '../../../../common/utils/WeightUtils'
+import { ButtonPress, ButtonVariant } from '../../../../common/styles/ButtonPress'
+import { FtStepper } from '../../../../components/Controls'
 
 /** 弹层遮罩底色（原实现的内联值，视觉不动）。 */
 const SCRIM_MODAL: string = '#030606B8'
@@ -49,8 +50,7 @@ export struct ActiveSetRecorder {
 
   @State private closePressed: boolean = false
   @State private completePressed: boolean = false
-  @State private minusPressed: boolean = false
-  @State private plusPressed: boolean = false
+  @State private ctaFocused: boolean = false
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
@@ -128,7 +128,7 @@ export struct ActiveSetRecorder {
           .fontSize(15)
           .fontWeight(FontWeight.Bold)
           .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-          .backgroundColor(PrototypeTokens.ACCENT)
+          .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.completePressed))
           .borderRadius(16)
           .onTouch((event: TouchEvent) => {
             if (event.type === TouchType.Down) {
@@ -137,13 +137,20 @@ export struct ActiveSetRecorder {
               this.completePressed = false
             }
           })
-          // Duolingo 硬边厚底：完成本组是全页最高频操作，用物理厚度强化反馈
-          .border({
-            width: { bottom: this.completePressed ? 0 : DuTokens.PRESS_DEPTH },
-            color: { bottom: PrototypeTokens.ACCENT_DEEP }
+          // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+          .scale({
+            x: ButtonPress.scale(ButtonVariant.Primary, this.completePressed),
+            y: ButtonPress.scale(ButtonVariant.Primary, this.completePressed)
           })
-          .translate({ y: this.completePressed ? DuTokens.PRESS_SHIFT : 0 })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+          .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+          // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+          .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 18 })
+          .onFocus(() => {
+            this.ctaFocused = true
+          })
+          .onBlur(() => {
+            this.ctaFocused = false
+          })
           .onClick(() => {
             this.onComplete()
           })
@@ -157,7 +164,9 @@ export struct ActiveSetRecorder {
       .borderRadius(28)
       .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
       .shadow({ radius: 60, color: '#80000000', offsetX: 0, offsetY: 28 })
-      .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 12 })).combine(TransitionEffect.scale({ x: 0.98, y: 0.98 })).animation({ duration: MotionTokens.DURATION_OVERLAY, curve: MotionTokens.EASE_MOTION }))
+      // 入场形变（设计系统 v2 弹窗试点）：临界弹簧 scale 1.06→1 + fade，不上移。
+      // 训练中高频弹窗不用规格的 1.2。transition 进出同效，退出亦为 fade+微缩。
+      .transition(TransitionEffect.OPACITY.combine(TransitionEffect.scale({ x: 1.06, y: 1.06 })).animation({ curve: MotionTokens.SPRING_ALERT_IN }))
     }
     .width('100%')
     .height('100%')
@@ -182,75 +191,31 @@ export struct ActiveSetRecorder {
       .width('100%')
       .justifyContent(FlexAlign.SpaceBetween)
 
-      Row() {
-        Text('−')
-          .fontFamily('HarmonyOS Sans')
-          .fontSize(16)
-          .fontColor(PrototypeTokens.WHITE_A60)
-          .width(36)
-          .height(36)
-          .textAlign(TextAlign.Center)
-          .backgroundColor(PrototypeTokens.WHITE_A03)
-          .borderRadius(10)
-          .border({ width: 1, color: PrototypeTokens.WHITE_A06 })
-          .onTouch((event: TouchEvent) => {
-            if (event.type === TouchType.Down) {
-              this.minusPressed = true
-            } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-              this.minusPressed = false
-            }
-          })
-          .scale({ x: this.minusPressed ? MotionTokens.PRESS_ICON : 1, y: this.minusPressed ? MotionTokens.PRESS_ICON : 1 })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-          .onClick(() => {
-            if (isWeight) {
-              this.onWeightDelta(-1)
-            } else {
-              this.onRepsDelta(-1)
-            }
-          })
-        Text(value.toString())
-          .fontFamily('Geist Mono')
-          .fontSize(24)
-          // 视觉审查 P1：限制系统字号放大（输入行高固定，数字放大后±键被挤小）
-          .maxFontScale(FontTokens.MAX_SCALE)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.TEXT_HI)
-          .layoutWeight(1)
-          .textAlign(TextAlign.Center)
-        Text('+')
-          .fontFamily('HarmonyOS Sans')
-          .fontSize(16)
-          .fontColor(PrototypeTokens.WHITE_A60)
-          .width(36)
-          .height(36)
-          .textAlign(TextAlign.Center)
-          .backgroundColor(PrototypeTokens.WHITE_A03)
-          .borderRadius(10)
-          .border({ width: 1, color: PrototypeTokens.WHITE_A06 })
-          .onTouch((event: TouchEvent) => {
-            if (event.type === TouchType.Down) {
-              this.plusPressed = true
-            } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-              this.plusPressed = false
-            }
-          })
-          .scale({ x: this.plusPressed ? MotionTokens.PRESS_ICON : 1, y: this.plusPressed ? MotionTokens.PRESS_ICON : 1 })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-          .onClick(() => {
-            if (isWeight) {
-              this.onWeightDelta(1)
-            } else {
-              this.onRepsDelta(1)
-            }
-          })
-      }
+      // 共享步进器形态（v2）：胶囊轨 + 44 圆键，数值保持 24 突出。
+      FtStepper({
+        valueLabel: value.toString(),
+        valueFontSize: 24,
+        expandValue: true,
+        onMinus: () => {
+          if (isWeight) {
+            this.onWeightDelta(-1)
+          } else {
+            this.onRepsDelta(-1)
+          }
+        },
+        onPlus: () => {
+          if (isWeight) {
+            this.onWeightDelta(1)
+          } else {
+            this.onRepsDelta(1)
+          }
+        }
+      })
       .width('100%')
     }
     .layoutWeight(1)
     .padding(12)
-    .backgroundColor(PrototypeTokens.WHITE_A06)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_BLOCK)
     .borderRadius(17)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A06 })
   }
 }

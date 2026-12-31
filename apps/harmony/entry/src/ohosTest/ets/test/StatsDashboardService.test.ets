@@ -1,7 +1,6 @@
 import { describe, it, expect } from '@ohos/hypium'
 import { WorkoutSession, createWorkoutSession, createWorkoutSet } from '../../../main/ets/shared/models/TrainingModels'
 import StatsDashboardService, {
-  CalendarHeatmapDay,
   StatsDashboardSummary,
   WeeklyTrainingStats,
   countDistinctPlanDaysById
@@ -16,7 +15,7 @@ function makePlanDayIdSession(sessionId: string, planId: string, dayId: string, 
 
 export default function statsDashboardServiceTest(): void {
   describe('StatsDashboardService', () => {
-    it('summarizes current week sessions and builds a calendar heatmap', 0, () => {
+    it('summarizes current week sessions', 0, () => {
       const sessions: WorkoutSession[] = [
         createWorkoutSession(
           'session_stats_previous_week',
@@ -67,26 +66,8 @@ export default function statsDashboardServiceTest(): void {
       expect(weekly.totalSets).assertEqual(2)
       expect(weekly.totalVolume).assertEqual(1400)
       expect(weekly.dateRangeText).assertEqual('2024-05-13 - 2024-05-19')
-
-      expect(summary.heatmapDays.length).assertEqual(42)
       expect(summary.monthTitle).assertEqual('2024 年 5 月')
 
-      const monday: CalendarHeatmapDay | undefined = StatsDashboardService.findHeatmapDay(summary.heatmapDays, '2024-05-13')
-      expect(monday !== undefined).assertTrue()
-      if (monday !== undefined) {
-        expect(monday.sessionCount).assertEqual(1)
-        expect(monday.totalVolume).assertEqual(600)
-        expect(monday.level).assertEqual(2)
-      }
-
-      const wednesday: CalendarHeatmapDay | undefined =
-        StatsDashboardService.findHeatmapDay(summary.heatmapDays, '2024-05-15')
-      expect(wednesday !== undefined).assertTrue()
-      if (wednesday !== undefined) {
-        expect(wednesday.sessionCount).assertEqual(1)
-        expect(wednesday.totalVolume).assertEqual(800)
-        expect(wednesday.level).assertEqual(2)
-      }
     })
 
     it('uses sunday week start when configured', 0, () => {
@@ -203,80 +184,6 @@ export default function statsDashboardServiceTest(): void {
       expect(weekly.totalDurationSeconds).assertEqual(6300)
       expect(weekly.totalSets).assertEqual(2)
       expect(weekly.totalVolume).assertEqual(900)
-    })
-
-    it('maps heatmap levels at each threshold edge', 0, () => {
-      const sessions: WorkoutSession[] = [
-        createWorkoutSession(
-          'session_level_1',
-          'plan_stats',
-          'day_1',
-          Date.UTC(2024, 4, 13, 8, 0, 0),
-          Date.UTC(2024, 4, 13, 8, 10, 0),
-          600,
-          1,
-          500,
-          0,
-          'completed_sets=1;target_sets=1',
-          [createWorkoutSet('set_level_1', 'ex_1', 50, 10, 7, false)]
-        ),
-        createWorkoutSession(
-          'session_level_2',
-          'plan_stats',
-          'day_2',
-          Date.UTC(2024, 4, 14, 8, 0, 0),
-          Date.UTC(2024, 4, 14, 8, 10, 0),
-          600,
-          1,
-          1000,
-          0,
-          'completed_sets=1;target_sets=1',
-          [createWorkoutSet('set_level_2', 'ex_2', 100, 10, 7, false)]
-        ),
-        createWorkoutSession(
-          'session_level_3',
-          'plan_stats',
-          'day_3',
-          Date.UTC(2024, 4, 15, 8, 0, 0),
-          Date.UTC(2024, 4, 15, 8, 10, 0),
-          600,
-          1,
-          1500,
-          0,
-          'completed_sets=1;target_sets=1',
-          [createWorkoutSet('set_level_3', 'ex_3', 150, 10, 7, false)]
-        ),
-        createWorkoutSession(
-          'session_level_4',
-          'plan_stats',
-          'day_4',
-          Date.UTC(2024, 4, 16, 8, 0, 0),
-          Date.UTC(2024, 4, 16, 8, 10, 0),
-          600,
-          1,
-          1501,
-          0,
-          'completed_sets=1;target_sets=1',
-          [createWorkoutSet('set_level_4', 'ex_4', 151, 10, 7, false)]
-        )
-      ]
-
-      const summary: StatsDashboardSummary = StatsDashboardService.createSummary(sessions, Date.UTC(2024, 4, 16, 12, 0, 0), 'monday')
-      const levelOne: CalendarHeatmapDay | undefined = StatsDashboardService.findHeatmapDay(summary.heatmapDays, '2024-05-13')
-      const levelTwo: CalendarHeatmapDay | undefined = StatsDashboardService.findHeatmapDay(summary.heatmapDays, '2024-05-14')
-      const levelThree: CalendarHeatmapDay | undefined = StatsDashboardService.findHeatmapDay(summary.heatmapDays, '2024-05-15')
-      const levelFour: CalendarHeatmapDay | undefined = StatsDashboardService.findHeatmapDay(summary.heatmapDays, '2024-05-16')
-
-      expect(levelOne !== undefined).assertTrue()
-      expect(levelTwo !== undefined).assertTrue()
-      expect(levelThree !== undefined).assertTrue()
-      expect(levelFour !== undefined).assertTrue()
-      if (levelOne !== undefined && levelTwo !== undefined && levelThree !== undefined && levelFour !== undefined) {
-        expect(levelOne.level).assertEqual(1)
-        expect(levelTwo.level).assertEqual(2)
-        expect(levelThree.level).assertEqual(3)
-        expect(levelFour.level).assertEqual(4)
-      }
     })
 
     // ============================================================

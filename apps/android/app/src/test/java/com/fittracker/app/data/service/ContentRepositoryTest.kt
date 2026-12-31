@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * 内容库装载与查询的契约测试（`ContentRepository` + `assets/exercise-content.json`）。
  *
  * 期望值取自种子数据 `LocalExerciseContent.ets`（LOCAL_MUSCLES L7-14 / LOCAL_EQUIPMENT L16-23 /
- * LOCAL_EXERCISES L25 起）：共 6 肌群、7 器械、102 动作。字段名与鸿蒙模型逐字一致，
+ * LOCAL_EXERCISES L25 起）：共 6 肌群、7 器械、119 动作（2026-12-27 补预置计划缺失 9 条，2026-12-29 新增 8 条）。字段名与鸿蒙模型逐字一致，
  * 故断言直接用 camelCase 字段。
  *
  * 2026-10-16：内容资产由 `tools/sync-content-to-android.mjs` 从鸿蒙内容源同步生成
@@ -48,7 +48,7 @@ class ContentRepositoryTest {
     fun `从资产装载成功且三个集合计数与种子一致`() {
         assertEquals(6, ContentRepository.muscles().size)
         assertEquals(7, ContentRepository.equipment().size)
-        assertEquals(102, ContentRepository.exercises().size)
+        assertEquals(119, ContentRepository.exercises().size)
         assertTrue(ContentRepository.isLoaded)
     }
 
@@ -198,7 +198,7 @@ class ContentRepositoryTest {
 
     @Test
     fun `无关键词无过滤返回全库`() {
-        assertEquals(102, ContentRepository.search().size)
+        assertEquals(119, ContentRepository.search().size)
         assertEquals(ContentRepository.exercises().size, ContentRepository.search("").size)
     }
 

@@ -21,17 +21,26 @@
  * 未测量完成 / 索引越界 / 负宽时纯函数返回零矩形，滑块 `opacity(0)` 隐藏，
  * 避免进入页面时出现「从 0 飞到选中项」的假动画。
  *
+ * ── 透镜（设计系统 v2，docs/ui/design-system-v2.md §5）──────────────────
+ * 按下透镜抬起外扩（纵向冲出轨道），拖动 1:1 跟手 + 速度果冻形变，
+ * 松手按**手指位置**落位（不做底栏式甩动投影）。轻点仍走每项 onClick，
+ * 父层只提交拖动。刻度选择器（showBaseCells，RPE 十格）是训练输入，
+ * 排除拖动/抬起，只换弹簧滑移。与安卓 FtSegmentedPill 同行为。
+ *
  * ── 边界 ─────────────────────────────────────────────────────
  * 只做映射与布局，不持有业务状态：`selectedKey` 由调用方的 `@State` 提供，
- * 组件通过 `onSelect(key)` 请求变更。组件内三个 `@State` 都是测量态
- * （按压键 / 轨道宽 / 逐项实测宽），不承载任何业务语义。
+ * 组件通过 `onSelect(key)` 请求变更。组件内 `@State` 都是测量/手势态，
+ * 不承载任何业务语义。
  */
 
 import { MotionTokens } from '../common/styles/DesignTokens'
 import { PrototypeTokens } from '../common/styles/PrototypeTokens'
 import {
+  clampLensCenter,
   emptySegmentRect,
+  lensJellyStretch,
   resolveEvenIndicator,
+  resolveIndexAtX,
   resolveMeasuredIndicator,
   SegmentRect
 } from '../common/utils/SegmentGeometry'
@@ -76,12 +85,28 @@ export struct SegmentedPill {
   baseCellFill: string = PrototypeTokens.WHITE_A08
   baseCellBorder: string = PrototypeTokens.WHITE_A08
 
-  /** 按压中的项 key —— 仅用于按压缩放反馈。 */
-  @State private pressedKey: string = ''
   /** 等分场景的轨道内容宽（实测，单位 vp）。 */
   @State private trackWidth: number = 0
   /** 自适应场景的逐项实测宽（单位 vp）。 */
   @State private measuredWidths: number[] = []
+  /** 透镜按下态（抬起外扩）。 */
+  @State private lensPressed: boolean = false
+  /** 透镜拖动中（跟手 + 果冻）。 */
+  @State private lensDragging: boolean = false
+  /** 手指中心（内容坐标 vp，拖动中有效）。 */
+  @State private dragCenterX: number = 0
+  /** 果冻形变量 s：宽 ×(1+s)、高 ×(1−0.7s)。 */
+  @State private jelly: number = 0
+
+  // 手势中间量（不触发渲染）
+  private gestureActive: boolean = false
+  private downContentX: number = 0
+  private lastContentX: number = 0
+  private lastTimestamp: number = 0
+  private lastVelocity: number = 0
+  private jellyTimer: number = -1
+  /** 拖动松手后吃掉落在起点项上的 onClick，避免两次提交。 */
+  private suppressTap: boolean = false
 
   // ── 几何 ─────────────────────────────────────────────────────────
 
@@ -104,6 +129,51 @@ export struct SegmentedPill {
       return resolveEvenIndicator(this.items.length, this.trackWidth, this.itemGap, index)
     }
     return resolveMeasuredIndicator(this.measuredWidths, this.itemGap, index)
+  }
+
+  /** 逐项宽度（vp）：等分由轨道宽导出，自适应取实测。透镜落位/夹取共用。 */
+  private itemWidths(): number[] {
+    if (!this.fillWidth) {
+      return this.measuredWidths
+    }
+    const n: number = this.items.length
+    if (n <= 0 || this.trackWidth <= 0) {
+      return []
+    }
+    const width: number = (this.trackWidth - this.itemGap * (n - 1)) / n
+    const widths: number[] = []
+    for (let i = 0; i < n; i++) {
+      widths.push(width)
+    }
+    return widths
+  }
+
+  private contentWidth(): number {
+    const widths: number[] = this.itemWidths()
+    if (widths.length === 0) {
+      return 0
+    }
+    let total: number = this.itemGap * (widths.length - 1)
+    for (let i = 0; i < widths.length; i++) {
+      total += widths[i]
+    }
+    return total
+  }
+
+  /** 拖动中文字点亮跟随透镜所在项，松手后回归选中项。 */
+  private litIndex(): number {
+    if (this.lensDragging) {
+      const index: number = resolveIndexAtX(this.itemWidths(), this.itemGap, this.dragCenterX)
+      if (index >= 0) {
+        return index
+      }
+    }
+    return this.selectedIndex()
+  }
+
+  private isLit(key: string): boolean {
+    const index: number = this.litIndex()
+    return index >= 0 && index < this.items.length && this.items[index].key === key
   }
 
   /** `Area.width` 声明类型是 Length；运行时按 vp 数字返回，字符串形态兜底解析。 */
@@ -140,11 +210,107 @@ export struct SegmentedPill {
     }
   }
 
-  private observePress(key: string, event: TouchEvent): void {
+  private contentXOf(event: TouchEvent): number {
+    const points: TouchObject[] = event.type === TouchType.Up && event.changedTouches.length > 0
+      ? event.changedTouches : event.touches
+    if (points.length === 0) {
+      return -1
+    }
+    // touches[0].x 相对 Stack（含容器 padding）；内容坐标扣掉 padding。
+    return points[0].x - (this.track === 'none' ? 0 : 3)
+  }
+
+  private scheduleJellyRest(): void {
+    if (this.jellyTimer >= 0) {
+      clearTimeout(this.jellyTimer)
+    }
+    this.jellyTimer = setTimeout(() => {
+      this.jelly = 0
+      this.jellyTimer = -1
+    }, 60)
+  }
+
+  private resetLens(): void {
+    this.gestureActive = false
+    this.lensPressed = false
+    this.lensDragging = false
+    this.jelly = 0
+    if (this.jellyTimer >= 0) {
+      clearTimeout(this.jellyTimer)
+      this.jellyTimer = -1
+    }
+  }
+
+  /** 透镜手势（挂在 Stack 上，子项触摸冒泡到这里）。刻度选择器不走。 */
+  private handleLensTouch(event: TouchEvent): void {
+    if (this.showBaseCells) {
+      return
+    }
     if (event.type === TouchType.Down) {
-      this.pressedKey = key
-    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-      this.pressedKey = ''
+      const contentX: number = this.contentXOf(event)
+      if (contentX < 0) {
+        return
+      }
+      this.gestureActive = true
+      this.lensPressed = true
+      this.lensDragging = false
+      this.downContentX = contentX
+      this.lastContentX = contentX
+      this.lastTimestamp = event.timestamp
+      this.lastVelocity = 0
+      this.dragCenterX = contentX
+    } else if (event.type === TouchType.Move) {
+      if (!this.gestureActive) {
+        return
+      }
+      const contentX: number = this.contentXOf(event)
+      if (contentX < 0) {
+        return
+      }
+      const widths: number[] = this.itemWidths()
+      let avgWidth: number = 1
+      if (widths.length > 0) {
+        let sum: number = 0
+        for (let i = 0; i < widths.length; i++) {
+          sum += widths[i]
+        }
+        avgWidth = Math.max(sum / widths.length, 1)
+      }
+      // 时间戳单位纳秒；下限 1/240s 防除零与尖峰（与底栏同式）。
+      const seconds: number = Math.max((event.timestamp - this.lastTimestamp) / 1e9, 1 / 240)
+      const instantVelocity: number = (contentX - this.lastContentX) / seconds / avgWidth
+      const previousVelocity: number = this.lastVelocity
+      this.lastVelocity = instantVelocity * 0.6 + previousVelocity * 0.4
+      this.lastContentX = contentX
+      this.lastTimestamp = event.timestamp
+      if (!this.lensDragging && Math.abs(contentX - this.downContentX) > 6) {
+        this.lensDragging = true
+      }
+      if (this.lensDragging) {
+        this.dragCenterX = contentX
+        const braking: number =
+          Math.max(0, (Math.abs(previousVelocity) - Math.abs(this.lastVelocity)) / seconds)
+        this.jelly = lensJellyStretch(this.lastVelocity, braking)
+        this.scheduleJellyRest()
+      }
+    } else if (event.type === TouchType.Up) {
+      if (!this.gestureActive) {
+        return
+      }
+      const contentX: number = this.contentXOf(event)
+      const wasDragging: boolean = this.lensDragging
+      const dropIndex: number = contentX < 0
+        ? -1 : resolveIndexAtX(this.itemWidths(), this.itemGap, contentX)
+      this.resetLens()
+      if (wasDragging && dropIndex >= 0) {
+        this.notifySelect(this.items[dropIndex].key)
+        this.suppressTap = true
+        setTimeout(() => {
+          this.suppressTap = false
+        }, 0)
+      }
+    } else if (event.type === TouchType.Cancel) {
+      this.resetLens()
     }
   }
 
@@ -165,17 +331,48 @@ export struct SegmentedPill {
 
   // ── 局部视图 ─────────────────────────────────────────────────────
 
-  /** 层 2：滑块。width 与 offset 共用一条 animation，保证同时起止。 */
+  /** 层 2：透镜。定位/抬起/形变三层各管一条弹簧，互不覆盖（与底栏同构）。 */
   @Builder
   private slider() {
-    Row()
-      .width(this.indicatorRect().width)
-      .height(this.itemHeight)
-      .backgroundColor(PrototypeTokens.ACCENT)
-      .borderRadius(this.itemRadius)
-      .offset({ x: this.indicatorRect().offsetX })
-      .opacity(this.indicatorRect().width > 0 ? 1 : 0)
-      .animation({ duration: MotionTokens.DURATION_SEG_SLIDE, curve: MotionTokens.EASE_PANEL })
+    Row() {
+      Row() {
+        Row()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(PrototypeTokens.ACCENT)
+          .borderRadius(this.itemRadius)
+          .shadow({
+            radius: this.lensPressed ? 16 : 0,
+            color: 'rgba(0,0,0,0.35)',
+            offsetX: 0,
+            offsetY: 6
+          })
+          .scale({
+            x: 1 + this.jelly,
+            y: 1 - 0.7 * this.jelly
+          })
+          .animation({ curve: MotionTokens.NAV_SPRING_JELLY })
+      }
+      .width('100%')
+      .height('100%')
+      .scale({
+        x: this.lensPressed ? MotionTokens.LENS_LIFT_SCALE_X : 1,
+        y: this.lensPressed ? MotionTokens.LENS_LIFT_SCALE_Y : 1
+      })
+      .animation({ curve: MotionTokens.SPRING_SEG_LIFT })
+    }
+    .width(this.indicatorRect().width)
+    .height(this.itemHeight)
+    .offset({
+      x: this.lensDragging
+        ? clampLensCenter(this.dragCenterX, this.indicatorRect().width, this.contentWidth()) -
+          this.indicatorRect().width / 2
+        : this.indicatorRect().offsetX
+    })
+    .opacity(this.indicatorRect().width > 0 ? 1 : 0)
+    .animation({
+      curve: this.lensDragging ? MotionTokens.SPRING_SEG_FOLLOW : MotionTokens.SPRING_SEG_SLIDE
+    })
   }
 
   /** 层 1：每项常底（仅刻度选择器）。宽度与项一一对应，滑块盖上时自然遮住。 */
@@ -202,21 +399,15 @@ export struct SegmentedPill {
         Text(item.label)
           .fontFamily('Noto Sans SC')
           .fontSize(this.itemFontSize)
-          .fontWeight(this.isSelected(item.key) ? this.selectedWeight : 500)
-          .fontColor(this.isSelected(item.key) ? PrototypeTokens.TEXT_ON_ACCENT : this.inactiveColor)
+          .fontWeight(this.isLit(item.key) ? this.selectedWeight : 500)
+          .fontColor(this.isLit(item.key) ? PrototypeTokens.TEXT_ON_ACCENT : this.inactiveColor)
           .textAlign(TextAlign.Center)
           .height(this.itemHeight)
           .layoutWeight(1)
-          .scale({
-            x: this.pressedKey === item.key ? MotionTokens.PRESS_SEGMENT : 1,
-            y: this.pressedKey === item.key ? MotionTokens.PRESS_SEGMENT : 1
-          })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-          .onTouch((event: TouchEvent) => {
-            this.observePress(item.key, event)
-          })
           .onClick(() => {
-            this.notifySelect(item.key)
+            if (!this.suppressTap) {
+              this.notifySelect(item.key)
+            }
           })
       }, (item: SegmentedPillItem) => item.key)
     }
@@ -237,21 +428,15 @@ export struct SegmentedPill {
         Text(item.label)
           .fontFamily('Noto Sans SC')
           .fontSize(this.itemFontSize)
-          .fontWeight(this.isSelected(item.key) ? this.selectedWeight : 500)
-          .fontColor(this.isSelected(item.key) ? PrototypeTokens.TEXT_ON_ACCENT : this.inactiveColor)
+          .fontWeight(this.isLit(item.key) ? this.selectedWeight : 500)
+          .fontColor(this.isLit(item.key) ? PrototypeTokens.TEXT_ON_ACCENT : this.inactiveColor)
           .textAlign(TextAlign.Center)
           .height(this.itemHeight)
           .padding({ left: this.itemPadH, right: this.itemPadH })
-          .scale({
-            x: this.pressedKey === item.key ? MotionTokens.PRESS_SEGMENT : 1,
-            y: this.pressedKey === item.key ? MotionTokens.PRESS_SEGMENT : 1
-          })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-          .onTouch((event: TouchEvent) => {
-            this.observePress(item.key, event)
-          })
           .onClick(() => {
-            this.notifySelect(item.key)
+            if (!this.suppressTap) {
+              this.notifySelect(item.key)
+            }
           })
           .onAreaChange((oldArea: Area, newArea: Area) => {
             // 真机实测：`Area.width` 是**文字内容宽**，不含左右 padding。
@@ -290,6 +475,9 @@ export struct SegmentedPill {
       .backgroundColor(this.trackFill())
       .borderRadius(this.trackRadius)
       .border({ width: this.trackBorderWidth(), color: PrototypeTokens.WHITE_A10 })
+      .onTouch((event: TouchEvent) => {
+        this.handleLensTouch(event)
+      })
     } else {
       Stack({ alignContent: Alignment.Start }) {
         this.pillBody()
@@ -298,6 +486,9 @@ export struct SegmentedPill {
       .backgroundColor(this.trackFill())
       .borderRadius(this.trackRadius)
       .border({ width: this.trackBorderWidth(), color: PrototypeTokens.WHITE_A10 })
+      .onTouch((event: TouchEvent) => {
+        this.handleLensTouch(event)
+      })
     }
   }
 }

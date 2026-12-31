@@ -1,6 +1,6 @@
 /** WorkoutCompletePage - FitTracker workout completion page. */
 import { AppRoutes } from '../../../app/AppRoutes'
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import { currentCanvasScale } from '../../../common/utils/CanvasScale'
 import WorkoutSessionService from '../../../common/services/WorkoutSessionService'
 import AchievementNoticeService from '../../../common/services/AchievementNoticeService'
@@ -11,6 +11,7 @@ import CloudSyncService from '../../../shared/services/CloudSyncService'
 import { WorkoutSession } from '../../../shared/models/TrainingModels'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import { SegmentedPill, SegmentedPillItem, createSegmentedPillItem } from '../../../components/SegmentedPill'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
 
 /** RPE 1–10 档位表（模块级常量：组件按 items 逐项测宽，build 内新建数组会让测量失效）。 */
 const RPE_ITEMS: SegmentedPillItem[] = [
@@ -77,6 +78,7 @@ export struct WorkoutCompletePage {
   @State private dockOpacity: number = 0
   @State private confettiFall: number = 0
   @State private ctaPressed: boolean = false
+  @State private ctaFocused: boolean = false
   @State private summary: WorkoutSummary = WorkoutSummaryService.createEmptySummary()
   @State private streakCount: number = 0
   @State private weekActiveFlags: boolean[] = [false, false, false, false, false, false, false]
@@ -315,7 +317,7 @@ export struct WorkoutCompletePage {
             .fontSize(16)
             .fontWeight(FontWeight.Bold)
             .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-            .backgroundColor(PrototypeTokens.ACCENT)
+            .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.ctaPressed))
             .borderRadius(18)
             .onTouch((event: TouchEvent) => {
               if (event.type === TouchType.Down) {
@@ -324,13 +326,20 @@ export struct WorkoutCompletePage {
                 this.ctaPressed = false
               }
             })
-            // Duolingo 硬边厚底：按下收平 + 下沉，替代缩放按压
-            .border({
-              width: { bottom: this.ctaPressed ? 0 : MotionTokens.PRESS_DEPTH },
-              color: { bottom: PrototypeTokens.ACCENT_DEEP }
+            // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+            .scale({
+              x: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed),
+              y: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed)
             })
-            .translate({ y: this.ctaPressed ? MotionTokens.PRESS_SHIFT : 0 })
-            .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+            .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+            // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+            .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 20 })
+            .onFocus(() => {
+              this.ctaFocused = true
+            })
+            .onBlur(() => {
+              this.ctaFocused = false
+            })
             .onClick(() => {
               this.returnHome()
             })
@@ -432,9 +441,8 @@ export struct WorkoutCompletePage {
     .width('100%')
     .padding(16)
     .margin({ top: 14 })
-    .backgroundColor(PrototypeTokens.WHITE_A03)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(22)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .opacity(this.streakOpacity)
   }
 
@@ -525,7 +533,6 @@ export struct WorkoutCompletePage {
     .padding(18)
     .backgroundColor(PrototypeTokens.STREAK_BG)
     .borderRadius(28)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
     .margin({ top: 30 })
     .opacity(this.streakOpacity)
     .translate({ y: this.streakOffsetY })

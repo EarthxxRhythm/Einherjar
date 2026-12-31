@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,17 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,6 +57,7 @@ import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.FtTrainingPreferences
 import com.fittracker.app.data.service.PlanAdapter
 import com.fittracker.app.data.service.TrainingPreferencesService
+import com.fittracker.app.ui.components.FtBackButton
 import com.fittracker.app.ui.components.clickableNoRipple
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
@@ -207,8 +201,6 @@ fun TrainingPreferencesScreen(
  */
 @Composable
 private fun PrefTopBar(onBack: () -> Unit) {
-    val backA11y = stringResource(FtTrainingPreferencesModel.BACK_A11Y)
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -217,18 +209,7 @@ private fun PrefTopBar(onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp) // `.st-back { width/height: 44px }`（L185-186）
-                .clip(FtShape.pill) // `border-radius: 50%`（L187）
-                .background(BackBtnFill) // `background: rgba(255,255,255,.047)`（L188）
-                .border(1.dp, FtColor.line14, FtShape.pill) // `border: 1px solid rgba(255,255,255,.08)`（L189）
-                .semantics { contentDescription = backA11y }
-                .clickableNoRipple(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            BackIcon(modifier = Modifier.size(20.dp)) // `.st-back svg { width/height: 20px }`（L197）
-        }
+        FtBackButton(onClick = onBack)
 
         Text(
             text = stringResource(FtTrainingPreferencesModel.TITLE),
@@ -256,7 +237,6 @@ private fun PrefCardView(
             .fillMaxWidth()
             .clip(FtShape.panel) // `border-radius: 22px`（L213）
             .background(CardFill) // `background: rgba(255,255,255,.031)`（L215）
-            .border(1.dp, FtColor.line10, FtShape.panel) // `border: 1px solid var(--line-10)`（L214）
             .padding(16.dp), // `padding: 16px`（L216）
     ) {
         // `.sub-sec-head`（L218）：`justify-content: space-between; gap: 12px; margin-bottom: 6px; align-items: baseline`
@@ -421,24 +401,6 @@ private fun FootNote() {
 
 // ── 图标 ──────────────────────────────────────────────────────────────────
 
-/** 顶栏返回键的 `#i-back`（symbol L309-311）：`M15.5 5 8.5 12l7 7`，描边 1.8、圆头圆角。 */
-@Composable
-private fun BackIcon(modifier: Modifier, color: Color = FtColor.white70) {
-    Canvas(modifier = modifier) {
-        val k = size.minDimension / ICON_VIEW
-        val path = Path().apply {
-            moveTo(15.5f * k, 5f * k)
-            lineTo(8.5f * k, 12f * k)
-            lineTo(15.5f * k, 19f * k)
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(1.8f * k, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
-}
-
 // ── 浮层提示（形态对齐同仓 `SettingsScreen` / `LibraryScreen` 的 `ScreenToast`） ──
 
 /** `.st-toast` L267-285：底部居中胶囊，180ms 淡入 + 上移 10px；文本 13px（L278）/ `line-height: 1.4`（L279）。 */
@@ -461,7 +423,6 @@ private fun PrefToast(message: String?, modifier: Modifier = Modifier) {
                 .widthIn(max = 320.dp) // `max-width: 320px`（L272）
                 .clip(FtShape.pill) // `border-radius: 999px`（L274）
                 .background(ToastFill) // `background: rgba(13,17,23,.94)`（L276）
-                .border(1.dp, FtColor.line10, FtShape.pill) // `border: 1px solid rgba(255,255,255,.10)`（L275）
                 .padding(horizontal = 16.dp, vertical = 10.dp), // `padding: 10px 16px`（L273）
         ) {
             Text(
@@ -493,10 +454,7 @@ private data class PrefToastState(val seq: Int, val text: String) {
 private const val ICON_VIEW = 24f
 
 /** `.sub-card` 底 `rgba(255,255,255,.031)`（L215）：AA = round(7.905) = 8 = 0x08 → `0x08FFFFFF`。 */
-private val CardFill = Color(0x08FFFFFF)
-
-/** `.st-back` 底 `rgba(255,255,255,.047)`（L188）：AA = round(11.985) = 12 = 0x0C → `0x0CFFFFFF`。 */
-private val BackBtnFill = Color(0x0CFFFFFF)
+private val CardFill = FtColor.levelCard // v2 卡级面
 
 /** `.chip` 底 `rgba(255,255,255,.04)`（L231）：AA = round(10.2) = 10 = 0x0A → `0x0AFFFFFF`。 */
 private val ChipFill = Color(0x0AFFFFFF)

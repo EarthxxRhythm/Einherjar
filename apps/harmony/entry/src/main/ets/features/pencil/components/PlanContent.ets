@@ -2,7 +2,7 @@
 
 import { DOCK_INSET } from '../../../common/utils/NavBarGeometry'
 import { AppRoutes } from '../../../app/AppRoutes'
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import { window } from '@kit.ArkUI'
 import {
   PlanDayItem,
@@ -236,9 +236,8 @@ export struct PlanContent {
     // Card Surface v1（白系玻璃）：底 rgba(255,255,255,.031) + 描边 rgba(255,255,255,.102)。
     // 注意：冻结原型 fittracker-plan.html 的 .master-card 写的是绿系（rgba(80,236,167,.06)/.22），
     // 与原型参考图及 cards.md「不要把所有卡都染绿」相悖，此处按参考图/设计规范取中性。
-    .backgroundColor(PrototypeTokens.WHITE_A03)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(24)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: 14 })
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
@@ -247,7 +246,7 @@ export struct PlanContent {
         this.masterPressed = false
       }
     })
-    .scale({ x: this.masterPressed ? MotionTokens.PRESS_ICON : 1, y: this.masterPressed ? MotionTokens.PRESS_ICON : 1 })
+    .scale({ x: this.masterPressed ? 1.015 : 1, y: this.masterPressed ? 1.03 : 1 })
     .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
     .onClick(() => {
       this.getUIContext().getRouter().pushUrl({ url: AppRoutes.PLANS })
@@ -265,7 +264,7 @@ export struct PlanContent {
         .width('100%')
         .height('100%')
         .borderRadius(24)
-        .backgroundColor('#13171A')
+        .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
 
       Column() {
         Column({ space: 14 }) {
@@ -283,7 +282,6 @@ export struct PlanContent {
               .padding({ left: 9, right: 9, top: 4, bottom: 4 })
               .backgroundColor(day.today ? PrototypeTokens.ACCENT : PrototypeTokens.WHITE_A06)
               .borderRadius(999)
-              .border({ width: 1, color: day.today ? PrototypeTokens.WHITE_A00 : PrototypeTokens.WHITE_A06 })
             Blank()
             Stack({ alignContent: Alignment.Center }) {
               Image($rawfile('pencil-lucide-dumbbell.svg'))
@@ -295,7 +293,6 @@ export struct PlanContent {
             .height(40)
             .borderRadius(12)
             .backgroundColor(PrototypeTokens.ACCENT_A10)
-            .border({ width: 1, color: '#4050ECA7' })
           }
           .width('100%')
 
@@ -383,7 +380,6 @@ export struct PlanContent {
     .height('100%')
     // 卡面底色改由卡内首层 Column 承担（叠放场景需用不透明合成色，见 deckCard 顶部注释）。
     .borderRadius(24)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .shadow({ radius: 36, color: '#52000000', offsetX: 0, offsetY: 18 })
     .position({ x: PLAN_DECK_CARD_OFFSET_X, y: 0 })
     .translate({ x: this.rel(index) * PLAN_DECK_STEP_X, y: 16 * Math.abs(this.rel(index)) })

@@ -1,9 +1,6 @@
 package com.fittracker.app.ui.screens.legal
 
 import android.content.Context
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,16 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -42,9 +31,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.fittracker.app.R
 import com.fittracker.app.data.service.currentLanguageTag
-import com.fittracker.app.ui.components.clickableNoRipple
+import com.fittracker.app.ui.components.FtBackButton
 import com.fittracker.app.ui.theme.FtColor
-import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtType
 
 /**
@@ -125,16 +113,9 @@ private fun readAsset(context: Context, path: String): String? =
         null
     }
 
-/** 顶栏（`topBar()`）：返回键 + 居中标题 + 右侧平衡占位；返回键带按压缩放（`PRESS_BACK` 口径）。 */
+/** 顶栏（`topBar()`）：统一返回键（[FtBackButton]）+ 居中标题 + 右侧平衡占位。 */
 @Composable
 private fun LegalTopBar(title: String, onBack: () -> Unit) {
-    var pressed by remember { mutableStateOf(false) }
-    val backScale by animateFloatAsState(
-        targetValue = if (pressed) FtMotion.PRESS_SCALE_ICON_BTN else 1f,
-        animationSpec = tween(durationMillis = FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
-        label = "legalBackPress",
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -153,21 +134,7 @@ private fun LegalTopBar(title: String, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .scale(backScale)
-                .clip(RoundedCornerShape(14.dp))
-                .clickableNoRipple(onClick = onBack)
-                .alpha(1f),
-            contentAlignment = Alignment.Center,
-        ) {
-            // 返回斜杠 chevron（原型 `pencil-plan-nav-chevron-left.svg`，22×22、opacity 0.7）
-            BackChevronIcon(
-                modifier = Modifier.size(22.dp).alpha(0.7f),
-                color = Color(0xFFF7FBF8),
-            )
-        }
+        FtBackButton(onClick = onBack)
 
         Text(
             text = title,
@@ -204,29 +171,6 @@ private fun LegalEmptyState(modifier: Modifier = Modifier) {
             style = FtType.ft(13f, 400),
             color = Color(0x9EFFFFFF),
             modifier = Modifier.padding(top = 10.dp),
-        )
-    }
-}
-
-/** chevron-left 描边图标（`M15 18 L9 12 L15 6`，24 viewBox、描边 2、圆帽圆角）。 */
-@Composable
-private fun BackChevronIcon(modifier: Modifier = Modifier, color: Color) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            moveTo(w * 15f / 24f, h * 18f / 24f)
-            lineTo(w * 9f / 24f, h * 12f / 24f)
-            lineTo(w * 15f / 24f, h * 6f / 24f)
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(
-                width = 2f / 24f * w,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
         )
     }
 }

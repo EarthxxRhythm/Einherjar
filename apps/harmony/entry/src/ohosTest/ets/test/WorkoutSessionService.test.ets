@@ -11,8 +11,15 @@ import WorkoutSessionService, {
   WeeklyStats,
   countDistinctPlanDays
 } from '../../../main/ets/common/services/WorkoutSessionService'
+import WorkoutSessionPersistenceBridgeService from
+  '../../../main/ets/features/workout/services/WorkoutSessionPersistenceBridgeService'
+import { createWorkoutSession, createWorkoutSet, WorkoutSet } from '../../../main/ets/shared/models/TrainingModels'
+import { WorkoutSession as SharedWorkoutSession } from '../../../main/ets/shared/models/TrainingModels'
 
 const KEY_SESSIONS = 'sessions'
+let beforeEachRuns: number = 0
+const KEY_SESSIONS_SCHEMA = 'sessions_schema'
+const KEY_SESSIONS_BACKUP = 'sessions_backup_v1'
 
 /** ArkTS 禁止嵌套函数：构造器提升到模块顶层，供 countDistinctPlanDays 用例复用。 */
 function makePlanDaySession(id: string, planId: string, dayLabel: string, createdAt: string): WorkoutSession {
@@ -34,30 +41,53 @@ function makePlanDaySession(id: string, planId: string, dayLabel: string, create
 }
 
 class FakePreferencesStore extends SessionPreferencesStore {
-  private sessionsJson: string = '[]'
+  private data: Map<string, string> = new Map()
+  private putCount: number = 0
 
   async get(key: string, defaultValue: string): Promise<string> {
-    if (key === KEY_SESSIONS) {
-      return this.sessionsJson
-    }
-    return defaultValue
+    const value: string | undefined = this.data.get(key)
+    return value === undefined ? defaultValue : value
   }
 
   async put(key: string, value: string): Promise<void> {
-    if (key === KEY_SESSIONS) {
-      this.sessionsJson = value
-    }
+    this.putCount = this.putCount + 1
+    this.data.set(key, value)
   }
 
   async flush(): Promise<void> {
   }
 
   setSessions(sessions: WorkoutSession[]): void {
-    this.sessionsJson = JSON.stringify(sessions)
+    this.data.set(KEY_SESSIONS, JSON.stringify(sessions))
   }
 
   setRawJson(json: string): void {
-    this.sessionsJson = json
+    this.data.set(KEY_SESSIONS, json)
+  }
+
+  rawSessions(): string {
+    const value: string | undefined = this.data.get(KEY_SESSIONS)
+    return value === undefined ? '[]' : value
+  }
+
+  rawBackup(): string {
+    const value: string | undefined = this.data.get(KEY_SESSIONS_BACKUP)
+    return value === undefined ? '' : value
+  }
+
+  schema(): string {
+    const value: string | undefined = this.data.get(KEY_SESSIONS_SCHEMA)
+    return value === undefined ? '' : value
+  }
+
+  writes(): number {
+    return this.putCount
+  }
+
+  reset(): void {
+    // 用重新赋值而不是 clear()：clear() 在本环境下的行为没能被证实，重新赋值语义更硬。
+    this.data = new Map<string, string>()
+    this.putCount = 0
   }
 }
 
@@ -118,6 +148,31 @@ function findRecord(records: ExerciseRecord[], exerciseName: string): ExerciseRe
   return null
 }
 
+// ============================================================
+// 门槛第 ⑤ 行共用的测试数据
+//
+// ArkTS 禁止嵌套函数，以下构造器必须放在模块顶层，不能写在 describe 内。
+// ============================================================
+
+/** 能被当成旧形状前缀、但 parse 必然失败的磁盘内容（模拟 JSON 被截断）。 */
+const P0_BROKEN_JSON: string =
+  '[{"id":"s1","planId":"p1","exercises":[{"name":"bench","targetMuscle":"chest"'
+
+function createP0Record(): WorkoutSession {
+  return createSession('s_new', '2026-11-20', 1, 60, 'p0', 'bench', 60, 3)
+}
+
+function createP0OnlyRecord(): WorkoutSession {
+  return createSession('s1', '2026-11-01', 1, 60, 'keep', 'bench', 60, 3)
+}
+
+function createP0SharedRecord(): SharedWorkoutSession {
+  const sets: WorkoutSet[] = [createWorkoutSet('session_bridge_set_0_0', 'bench', 60, 3, 0, false)]
+  return createWorkoutSession(
+    'session_bridge', 'plan_p', 'day_1', 1000, 2000, 1000, 1, 180, 0, 'p0', sets
+  )
+}
+
 function createLegacyWarmupSession(id: string, createdAt: string): WorkoutSession {
   const session: WorkoutSession = {
     id,
@@ -153,6 +208,9 @@ export default function workoutSessionLogicTest(): void {
     })
 
     beforeEach(() => {
+      // 备份键与版本键也必须在用例间清掉，否则上一个用例的 schema=v2 会让下一个用例跳过迁移。
+      beforeEachRuns = beforeEachRuns + 1
+      fakeStore.reset()
       fakeStore.setSessions([])
     })
 
@@ -391,6 +449,91 @@ export default function workoutSessionLogicTest(): void {
         const emptyLabels: string[] = []
         expect(countDistinctPlanDays(sessions, '', dayLabels, weekStart, weekEnd)).assertEqual(0)
         expect(countDistinctPlanDays(sessions, 'p1', emptyLabels, weekStart, weekEnd)).assertEqual(0)
+      })
+    })
+
+    // ============================================================
+    // 门槛第 ⑤ 行：迁移失败不得清零
+    //
+    // 锁住的是一条真实链：readSessions 的 `catch → []` 让「读失败」与「无数据」同值，
+    // 桥接层再把「update 返回 false」翻译成「saveSession 写单条」，历史即被压成 1 条。
+    // 断言：失败必须抛，且磁盘原文逐字节不变。
+    // ============================================================
+    describe('P0 迁移失败不得清零（门槛第 ⑤ 行）', () => {
+      it('DIAG beforeEach 确实清空了 store', 0, () => {
+        expect(beforeEachRuns).assertEqual(999)
+      })
+      it('迁移解析失败时 saveSession 抛错，且磁盘原文逐字节未变', 0, async () => {
+        fakeStore.setRawJson(P0_BROKEN_JSON)
+        let threw: boolean = false
+        try {
+          await WorkoutSessionService.saveSession(testContext, createP0Record())
+        } catch (error) {
+          threw = true
+        }
+        expect(threw).assertTrue()
+        expect(fakeStore.rawSessions()).assertEqual(P0_BROKEN_JSON)
+      })
+
+      it('迁移解析失败时 updateSession 抛错，不再「找不到就回落写单条」', 0, async () => {
+        fakeStore.setRawJson(P0_BROKEN_JSON)
+        let threw: boolean = false
+        try {
+          await WorkoutSessionService.updateSession(testContext, createP0Record())
+        } catch (error) {
+          threw = true
+        }
+        expect(threw).assertTrue()
+        expect(fakeStore.rawSessions()).assertEqual(P0_BROKEN_JSON)
+      })
+
+      it('桥接层 saveOrUpdateSession 在迁移失败时不写单条，异常向上抛', 0, async () => {
+        fakeStore.setRawJson(P0_BROKEN_JSON)
+        let threw: boolean = false
+        try {
+          await WorkoutSessionPersistenceBridgeService.saveOrUpdateSession(testContext, createP0SharedRecord())
+        } catch (error) {
+          threw = true
+        }
+        expect(threw).assertTrue()
+        expect(fakeStore.rawSessions()).assertEqual(P0_BROKEN_JSON)
+      })
+
+      it('迁移成功时备份键存的是迁移前原文，版本键写为 v2', 0, async () => {
+        const originalJson: string = JSON.stringify([createP0OnlyRecord()])
+        fakeStore.setRawJson(originalJson)
+        await WorkoutSessionService.getSessions(testContext)
+        expect(fakeStore.rawBackup()).assertEqual(originalJson)
+        expect(fakeStore.schema()).assertEqual('2')
+      })
+
+      it('迁移后 schema=v2，再读不重复迁移也不再写盘（幂等）', 0, async () => {
+        fakeStore.setRawJson(JSON.stringify([createP0OnlyRecord()]))
+        await WorkoutSessionService.getSessions(testContext)
+        const writesAfterMigration: number = fakeStore.writes()
+        await WorkoutSessionService.getSessions(testContext)
+        expect(fakeStore.writes()).assertEqual(writesAfterMigration)
+      })
+
+      it('非 allowClear 的空集合覆写被拒，磁盘原文未变', 0, async () => {
+        fakeStore.setSessions([createP0OnlyRecord()])
+        const before: string = fakeStore.rawSessions()
+        let threw: boolean = false
+        try {
+          await WorkoutSessionService.writeForTesting(testContext, [], false)
+        } catch (error) {
+          threw = true
+        }
+        expect(threw).assertTrue()
+        expect(fakeStore.rawSessions()).assertEqual(before)
+      })
+
+      it('删除最后一条记录仍可落盘（显式清空不被守卫拦住）', 0, async () => {
+        fakeStore.setSessions([createP0OnlyRecord()])
+        const removed: WorkoutSession | null = await WorkoutSessionService.removeSession(testContext, 's1')
+        expect(removed !== null).assertTrue()
+        const stored: WorkoutSession[] = JSON.parse(fakeStore.rawSessions()) as WorkoutSession[]
+        expect(stored.length).assertEqual(0)
       })
     })
   })

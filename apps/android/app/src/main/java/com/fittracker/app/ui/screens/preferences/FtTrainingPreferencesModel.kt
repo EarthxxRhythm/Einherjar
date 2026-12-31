@@ -61,10 +61,6 @@ object FtTrainingPreferencesModel {
     @StringRes
     val TITLE = R.string.preferences_title
 
-    /** `.st-back` 的 `aria-label="返回个人页"`（L338）。 */
-    @StringRes
-    val BACK_A11Y = R.string.preferences_a11y_back
-
     /** 入口在个人页（原型 footer L448 明示）；直达无栈可退时的回退目标——**非文案**，故不进资源。 */
     const val BACK_ROUTE = "profile"
 

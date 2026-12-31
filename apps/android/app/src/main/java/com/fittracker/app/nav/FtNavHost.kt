@@ -1,11 +1,9 @@
 package com.fittracker.app.nav
 
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -14,12 +12,11 @@ import androidx.navigation.navDeepLink
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.fittracker.app.ui.screens.FtScreen
-import com.fittracker.app.ui.screens.exercise.ExerciseDetailScreen
 import com.fittracker.app.ui.screens.legal.LegalDocScreen
 import com.fittracker.app.ui.screens.plangroup.PlanGroupScreen
 
 /**
- * 导航宿主：原型 15 路由 + 鸿蒙独有 3 条（splash / exerciseDetail / legal）。
+ * 导航宿主：原型 15 路由 + 原型外 4 条（splash / legal / trainingPreferences / profileEdit）。
  *
  * 注册来源是 [FtRoutes.navigable]；`legal` 因带 `kind` 查询参数单独注册（对齐鸿蒙
  * `LegalDocParams` 的缺失回退语义）。其余路由与原型 `fittracker-webapp.html` 的
@@ -33,6 +30,9 @@ fun FtNavHost(
     navController: NavHostController,
     onOpenPreview: () -> Unit = {},
     onStartWorkout: () -> Unit = {},
+    // 系统减动效（壳层 FtApp 读 rememberReduceMotion 后传入）：tab↔tab 交叉淡入
+    // 在减动效下直接落位。其余转场不读它——推进动画的减动效不在本轮范围。
+    reduceMotion: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     // 修复（真机启动崩溃 "No NavigationEventDispatcher was provided via LocalNavigationEventDispatcherOwner"）：
@@ -66,16 +66,27 @@ fun FtNavHost(
         navController = navController,
         startDestination = FtRoutes.START,
         modifier = modifier,
-        // 三态转场（W2-4）：方向由 [FtNavTransitions.navDir] 判定——
-        // forward 推入 / back 镜像 / instant 静止。导航库对所有跳转默认套
-        // fadeIn/fadeOut(tween(700))，必须显式覆盖：Tab 切换（instant）若继承默认淡入，
-        // 两端底栏会重影，与原型 `.wa-frame[data-nav="instant"]` 的「无位移无淡入」相悖。
-        enterTransition = { FtNavTransitions.enter(transitionDirection()) },
-        exitTransition = { FtNavTransitions.exit(transitionDirection()) },
-        popEnterTransition = { FtNavTransitions.enter(transitionDirection()) },
-        popExitTransition = { FtNavTransitions.exit(transitionDirection()) },
+        // 转场：方向由 [FtNavTransitions.navDir] 判定——forward 推入 / back 镜像 /
+        // instant 无层级。导航库对所有跳转默认套 fadeIn/fadeOut(tween(700))，必须
+        // 显式覆盖。instant 再分一层：tab↔tab 走 FlClash 口径 220ms easeInOut 纯
+        // 交叉淡入（新旧页同时淡入淡出、无位移缩放；底栏是壳层浮层不参与，不重影；
+        // 减动效直接落位），其余 instant（splash/login 分流等）仍静止。pop 同口径：
+        // 返回键 tab→tab 同样交叉淡入，子页→父页仍是 back 镜像。
+        // initialState 是退出屏、targetState 是进入屏（push/pop 皆然）。
+        enterTransition = {
+            FtNavTransitions.enter(initialState.ftRouteId(), targetState.ftRouteId(), reduceMotion)
+        },
+        exitTransition = {
+            FtNavTransitions.exit(initialState.ftRouteId(), targetState.ftRouteId(), reduceMotion)
+        },
+        popEnterTransition = {
+            FtNavTransitions.enter(initialState.ftRouteId(), targetState.ftRouteId(), reduceMotion)
+        },
+        popExitTransition = {
+            FtNavTransitions.exit(initialState.ftRouteId(), targetState.ftRouteId(), reduceMotion)
+        },
     ) {
-        FtRoutes.navigable.filter { it.id != "legal" && it.id != "exerciseDetail" && it.id != "planGroup" }.forEach { route ->
+        FtRoutes.navigable.filter { it.id != "legal" && it.id != "planGroup" }.forEach { route ->
             composable(
                 route = route.id,
                 deepLinks = listOf(navDeepLink { uriPattern = "${FtRoutes.DEEP_LINK_SCHEME}://${route.id}" }),
@@ -117,41 +128,12 @@ fun FtNavHost(
         ) { backStackEntry ->
             PlanGroupScreen(
                 planId = backStackEntry.arguments?.getString("planId") ?: "",
-                onNavigate = navigate,
                 onBack = { navController.ftBack("planGroup") },
-            )
-        }
-
-        // exerciseDetail 特判：带 `exerciseId` 查询参数（缺失回退空串 → 屏内渲染「未找到动作」空态）。        // 入口说明：源 `ExerciseLibraryPage.ets:5` ——「卡片点击打开底部弹层（不再跳转
-        // ExerciseDetailPage）」——本页在源侧为**保留可达页**（Library 的卡片走弹层）；
-        // 安卓侧同理：Library 保持弹层，本页经深链 / 未来入口可达。
-        composable(
-            route = "exerciseDetail?exerciseId={exerciseId}",
-            arguments = listOf(navArgument("exerciseId") { defaultValue = "" }),
-            deepLinks = listOf(
-                navDeepLink { uriPattern = "${FtRoutes.DEEP_LINK_SCHEME}://exerciseDetail" },
-                navDeepLink { uriPattern = "${FtRoutes.DEEP_LINK_SCHEME}://exerciseDetail?exerciseId={exerciseId}" },
-            ),
-        ) { backStackEntry ->
-            ExerciseDetailScreen(
-                exerciseId = backStackEntry.arguments?.getString("exerciseId") ?: "",
-                onBack = { navController.ftBack("exerciseDetail") },
             )
         }
     }
     }
 }
-
-/**
- * 本次换屏的方向：由「退出屏 → 进入屏」的路由 id 判定。
- *
- * push 时 `initialState` 是旧屏、`targetState` 是新屏；pop 时 `initialState` 是退出
- * 的子屏、`targetState` 是进入的父屏——两种情形共用同一判定即可自然落到 back
- * （层级返回）/ instant（Tab 间的 pop），无需额外 flag（原型 `navDir` 的 `isBack`
- * 参数由本函数取代）。
- */
-private fun AnimatedContentTransitionScope<NavBackStackEntry>.transitionDirection(): FtNavDirection =
-    FtNavTransitions.navDir(initialState.ftRouteId(), targetState.ftRouteId())
 
 /**
  * 返回上一屏：优先出栈（与系统返回键行为一致）；栈内无可退（深链直达 / 唯一屏）时

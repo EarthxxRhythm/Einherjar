@@ -1,34 +1,35 @@
 package com.fittracker.app.ui.screens.splash
 
+import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fittracker.app.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import com.fittracker.app.data.auth.AuthService
 import com.fittracker.app.data.persist.JsonStore
@@ -36,36 +37,79 @@ import com.fittracker.app.data.persist.appDataStore
 import com.fittracker.app.data.service.AvatarImageService
 import com.fittracker.app.data.sync.SyncOrchestrator
 import com.fittracker.app.ui.components.FtBrandMark
+import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtType
 
 /**
- * 启动页（规格源：鸿蒙 `features/pencil/pages/PencilSplashPage.ets`——无原型 HTML 帧，逐值移植）。
+ * 启动页 A「极简环标」（2026-12-29 用户拍板；候选参数 390×844）。
  *
- * 390×844 直绘，画布由 `FtCanvas` 施加；本文件 px 值 1:1 映射为 dp。
- * 启动分流（对齐鸿蒙 `PencilSplashPage.aboutToAppear` + `StartupDecision.getInitialRoute`）：
- * 未登录 → login（强制登录门槛）；已登录 → home（主壳）。跳转采用 replace 语义
- * （splash 出栈）——由 `FtNavHost` 对「从 splash 出发」的跳转统一清栈实现。
+ * 版式：纯色底 `#0F0F0F`（设计系统 v2 页级 [FtColor.levelPage]），整体垂直居中后上移 7.5
+ * （390×844 候选图环心 y=368；纯居中时品牌块高 201、环心 y=375.5，差 7.5）——
+ * 环标外径 108 → 间隔 30 →「菲特」36 Bold / 行高 43 / `#F5F7FA`
+ * → 间隔 7 →「FITTRACKER」11 Bold / 行高 13 / 字距 3.2 / `#6F7C87`。
+ * 无标语、副标语、页脚、CTA、光晕与同心圆。
  *
- * 版式结构（源 `.ets build()`）：
- * - 底色 `#090C11` + 纵向渐变 `#0B0F13 → #0D1117(50%) → #090C11`（angle 180）；
- * - 全屏径向光晕（中心 195,202.56 / 半径 280：#1850ECA7 → 透明）；
- * - 204×204 圆光晕 @(113,184)（径向 #0D50ECA7 → 透明）；
- * - 品牌三同心圆 @(155,226)：120（#0F50ECA7 底 + 2px #50ECA7 边）→ 72（#1A50ECA7 + 1px #8850ECA7）→ 24 实心；
- * - 文案块 @(40,382) 宽 350；页脚彩蛋 @(40,786) 宽 350。
+ * 动效 2 级（750ms 封顶，时间线见 [FtSplashTimeline]）：环 0 → 270° 描绘约 550ms，
+ * 圆点随后弹出（过冲落回），品名（主名 + 辅名）淡入，750ms 到终帧（与静态版逐值一致）。
+ * 登录检查与动画并行，跳转取较晚者（最短展示约 750ms）；检查更慢时停终帧等待、不循环。
+ * 减动效（系统动画缩放为 0）直接终帧且不强制等待，检查出结果即按原逻辑跳转。
+ *
+ * 环标外径算法：[FtBrandMark] 以 108 视口绘制，环外半径 26、环外径仅 52
+ * （画布 108 时外径 52）。故布局占位保持 108×108，绘制层以
+ * `graphicsLayer` 放大 `108 / 52 ≈ 2.0769` 倍（等效画布约 224.3），
+ * 渲染环外径 = 52 × 108 / 52 = 108，环心与占位盒中心重合；
+ * 缺口圆点随之同比放大（点径 21.6、点心距环心 48.6，与候选图比例一致），
+ * 点顶高出环外缘约 5.4，属标志本身形状，不计入占位。
+ *
+ * 启动分流：未登录 → login（强制登录门槛）；已登录 → home（主壳）。
+ * 跳转采用 replace 语义（splash 出栈）——由 `FtNavHost` 对
+ * 「从 splash 出发」的跳转统一清栈实现。
  */
 @Composable
 fun SplashScreen(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val density = LocalDensity.current
     val context = LocalContext.current
     val store = remember { JsonStore(context.appDataStore) }
+
+    // 减动效：系统动画缩放为 0 时直接终帧（与底栏 isReduceMotion 同口径）
+    val reduceMotion = remember(context) {
+        val scale = runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }.getOrDefault(1f)
+        FtSplashTimeline.isReduceMotion(scale)
+    }
+    var elapsedMs by remember(reduceMotion) {
+        mutableLongStateOf(if (reduceMotion) FtSplashTimeline.TOTAL_MS else 0L)
+    }
+    val frame = FtSplashTimeline.frameAt(elapsedMs, reduceMotion)
 
     // 启动分流（`StartupDecision.getInitialRoute`）：未登录 → login；已登录 → home。
     // 鸿蒙侧为 replaceUrl（替换当前页）；安卓侧由 FtNavHost 对 splash 出发的跳转清栈等效。
     LaunchedEffect(Unit) {
-        val loggedIn: Boolean = AuthService.isLoggedIn(store)
+        // 登录检查与描绘动画并行启动，跳转取较晚者（门控见 FtSplashTimeline.shouldNavigate）：
+        // 检查先完也要等满 750ms 最短展示；检查更慢则停在终帧等它，不循环重播。
+        // 减动效时动画侧立即完成，不强制等待。
+        val loginCheck = async { AuthService.isLoggedIn(store) }
+        val animation = async {
+            if (!reduceMotion) {
+                var startFrameMs = -1L
+                while (elapsedMs < FtSplashTimeline.TOTAL_MS) {
+                    withFrameMillis { frameMs ->
+                        if (startFrameMs < 0L) startFrameMs = frameMs
+                        elapsedMs = (frameMs - startFrameMs)
+                            .coerceIn(0L, FtSplashTimeline.TOTAL_MS)
+                    }
+                }
+            }
+        }
+        val loggedIn: Boolean = loginCheck.await()
+        animation.await()
         if (loggedIn) {
             // 冷启动已登录：后台静默同步（源 `requestBackgroundSync`——自动同步开启时生效，
             // 失败不抛出；隐私政策第五节「冷启动已登录」上行时机的实现点）
@@ -84,134 +128,54 @@ fun SplashScreen(
         }
     }
 
-    Box(modifier.fillMaxSize().background(Color(0xFF090C11))) {
-        // 纵向渐变底（angle 180：顶 → 底）
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0f to Color(0xFF0B0F13),
-                        0.5f to Color(0xFF0D1117),
-                        1f to Color(0xFF090C11),
-                    ),
-                ),
-            ),
-        )
-
-        // 全屏径向光晕：中心 [195, 202.56]、半径 280（`radialGradient` 中心径向）
-        val haloCenter = with(density) { Offset(195.dp.toPx(), 202.56.dp.toPx()) }
-        val haloRadius = with(density) { 280.dp.toPx() }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.radialGradient(
-                    colorStops = arrayOf(0f to Color(0x1850ECA7), 1f to Color(0x0050ECA7)),
-                    center = haloCenter,
-                    radius = haloRadius,
-                ),
-            ),
-        )
-
-        // 204×204 圆光晕 @(113,184)：中心 [102,102]、半径 102
-        val orbCenter = with(density) { Offset(102.dp.toPx(), 102.dp.toPx()) }
-        val orbRadius = with(density) { 102.dp.toPx() }
-        Box(
-            Modifier
-                .offset(x = 113.dp, y = 184.dp)
-                .size(204.dp)
-                .background(
-                    Brush.radialGradient(
-                        colorStops = arrayOf(0f to Color(0x0D50ECA7), 1f to Color(0x0050ECA7)),
-                        center = orbCenter,
-                        radius = orbRadius,
-                    ),
-                    CircleShape,
-                ),
-        )
-
-        BrandMark(
-            modifier = Modifier.offset(x = 155.dp, y = 226.dp),
-        )
-
-        WelcomeBlock(
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(FtColor.levelPage)
+            // 候选图（390×844）环心 y=368；品牌块高 108+30+43+7+13=201，
+            // 纯垂直居中时环心 y=(844-201)/2+54=375.5，需整体上移 7.5。
+            // 底部 padding 15 使居中区高减 15、中心上移 7.5（等效 offset -7.5），
+            // 但不移背景（padding 在 background 之后，底色仍铺满全屏），
+            // 也不改子项布局/触控语义；无交互元素，触控不受影响。
+            .padding(bottom = 15.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        // 环标：占位 108×108，绘制放大 108/52 使环外径恰为 108（算法见类注释）
+        FtBrandMark(
             modifier = Modifier
-                .offset(x = 40.dp, y = 382.dp)
-                .width(350.dp),
+                .size(108.dp)
+                .graphicsLayer {
+                    scaleX = 108f / 52f
+                    scaleY = 108f / 52f
+                },
+            ringProgress = frame.ringProgress,
+            dotProgress = frame.dotScale,
         )
 
-        // 页脚彩蛋（Geist Mono 10px；本工程未内嵌 Geist Mono，回落 Monospace）
+        Spacer(modifier = Modifier.height(30.dp))
+
+        // 品名主名：36 Bold / 行高 43；与辅名共用淡入 alpha（终帧 1）
         Text(
-            text = stringResource(R.string.splash_footer),
-            style = FtType.natural(10f, family = FtType.mono),
+            text = stringResource(R.string.splash_brand),
+            style = FtType.ft(36f, 700, lineHeight = 43f),
+            color = Color(0xFFF5F7FA),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.graphicsLayer { alpha = frame.nameAlpha },
+        )
+
+        Spacer(modifier = Modifier.height(7.dp))
+
+        // 品名辅名：11 Bold / 行高 13 / 字距 3.2。
+        // letterSpacing 对行尾字符也生效，右移半个字距（1.6）使字形视觉居中。
+        Text(
+            text = stringResource(R.string.splash_brand_aux),
+            style = FtType.ft(11f, 700, lineHeight = 13f).copy(letterSpacing = 3.2.sp),
             color = Color(0xFF6F7C87),
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .offset(x = 40.dp, y = 786.dp)
-                .width(350.dp),
-        )
-    }
-}
-
-/** 品牌三同心圆：120 外圆 → 72 中圆 → 24 实心（`buildBrandMark`）。 */
-@Composable
-private fun BrandMark(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(120.dp)
-            .background(Color(0x0F50ECA7), CircleShape)
-            .border(width = 2.dp, color = Color(0xFF50ECA7), shape = CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(72.dp)
-                .background(Color(0x1A50ECA7), CircleShape)
-                .border(width = 1.dp, color = Color(0x8850ECA7), shape = CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            // 品牌标志（2026-10-09 用户设计稿）：C 形环 + 缺口中央圆点（替代原 24dp 实心圆）；
-            // 保留原彩色光晕（原型 `shadow(radius:18, color:#8850ECA7)` 的 spot/ambient 近似）。
-            FtBrandMark(
-                modifier = Modifier
-                    .size(44.dp)
-                    .shadow(
-                        elevation = 12.dp,
-                        shape = CircleShape,
-                        ambientColor = Color(0x8850ECA7),
-                        spotColor = Color(0x8850ECA7),
-                    ),
-            )
-        }
-    }
-}
-
-/** 文案块：标语（Geist Mono 10 / 1.4 字距）→ 品名（Inter 34 Bold）→ 副标语（Inter 15 / 行高 1.45）。 */
-@Composable
-private fun WelcomeBlock(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.splash_tagline),
-            style = FtType.natural(10f, 500, family = FtType.mono).copy(letterSpacing = 1.4.sp),
-            color = Color(0xFF50ECA7),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = stringResource(R.string.splash_brand),
-            style = FtType.ft(34f, 700),
-            color = Color(0xFFF5F7FA),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            text = stringResource(R.string.splash_sub),
-            style = FtType.ft(15f, 400, lineHeight = 21.75f), // 1.45 × 15
-            color = Color(0xFFAAB4BF),
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
+                .offset(x = 1.6.dp)
+                .graphicsLayer { alpha = frame.nameAlpha },
         )
     }
 }

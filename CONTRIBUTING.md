@@ -88,7 +88,7 @@
 
 | 事项 | 约定 |
 |---|---|
-| 提交前 | 在 `apps/harmony` 下跑 `node tools/check-gates.mjs`；CI 只跑 `--skip-build` 版，真实编译需本地 DevEco |
+| 提交前 | 在 `apps/harmony` 下跑 `node tools/check-gates.mjs`（不带 `--skip-build`）并附退出码与产物字节数；`--skip-build` 仅限明确不含鸿蒙代码（`apps/harmony/**/*.ets`）的改动，PR 描述须写明本次未编译 |
 | 无法上 CI 的部分 | 鸿蒙构建、真机回归。PR 里附本地命令与输出摘要即可 |
 | 数据契约改动 | 先改 `contracts/README.md`，再同步两端；两端实现必须同一次 PR 到齐 |
 | 新增第三方依赖或资源 | 同一次提交更新 `THIRD-PARTY-NOTICES.md` 或 `ASSETS.md` |

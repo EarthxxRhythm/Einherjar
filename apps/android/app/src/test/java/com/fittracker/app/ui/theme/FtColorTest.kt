@@ -46,12 +46,19 @@ class FtColorTest {
         assertEquals(0xFF0F0F0FL, FtColor.ink1.value.toLong() ushr 32)
         assertEquals(0xFF0F0F0FL, FtColor.bg.value.toLong() ushr 32)
         assertEquals(0xFF171717L, FtColor.surface.value.toLong() ushr 32)
-        assertEquals(0xFF1C1C1CL, FtColor.surface2.value.toLong() ushr 32)
+        // v2（docs/ui/design-system-v2.md）：surface2 指向块级 #1F1F1F，覆盖原型 #1C1C1C。
+        assertEquals(0xFF1F1F1FL, FtColor.surface2.value.toLong() ushr 32)
+        assertEquals(0xFF0F0F0FL, FtColor.levelPage.value.toLong() ushr 32)
+        assertEquals(0xFF171717L, FtColor.levelCard.value.toLong() ushr 32)
+        assertEquals(0xFF1F1F1FL, FtColor.levelBlock.value.toLong() ushr 32)
+        assertEquals(0xFF242424L, FtColor.levelInset.value.toLong() ushr 32)
         assertEquals(0xFFF7FBF8L, FtColor.txtHi.value.toLong() ushr 32)
         assertEquals(0xFFEDF6F2L, FtColor.txtBody.value.toLong() ushr 32)
-        assertEquals(0xFFF3FBF7L, FtColor.navActive.value.toLong() ushr 32)
-        assertEquals(0xFF1E1E1EL, FtColor.visualA.value.toLong() ushr 32)
-        assertEquals(0xFF141414L, FtColor.visualB.value.toLong() ushr 32)
+        // F1（docs/ui/bottom-nav.md）覆盖原型：选中图标纯白，绿色只给训练圆钮。
+        assertEquals(0xFFF7FBF8L, FtColor.navActive.value.toLong() ushr 32)
+        // v2：visualA/B 指向内嵌/卡级。
+        assertEquals(0xFF242424L, FtColor.visualA.value.toLong() ushr 32)
+        assertEquals(0xFF171717L, FtColor.visualB.value.toLong() ushr 32)
         assertEquals(0xFF47D994L, FtColor.ctaA.value.toLong() ushr 32)
         assertEquals(0xFF53E7A5L, FtColor.ctaB.value.toLong() ushr 32)
     }
@@ -62,13 +69,17 @@ class FtColorTest {
         assertEquals(0x8AFFFFFFL, FtColor.white54.value.toLong() ushr 32)
         assertEquals(0x66FFFFFFL, FtColor.white40.value.toLong() ushr 32)
         assertEquals(0x52FFFFFFL, FtColor.white32.value.toLong() ushr 32)
+        // v2：结构边框退化为发丝分隔（6%/6%/6%/10% 白），覆盖原型描边值。
         assertEquals(0x0FFFFFFFL, FtColor.hairline.value.toLong() ushr 32)
-        assertEquals(0x1AFFFFFFL, FtColor.line10.value.toLong() ushr 32)
-        assertEquals(0x14FFFFFFL, FtColor.line14.value.toLong() ushr 32)
-        assertEquals(0x29FFFFFFL, FtColor.line16.value.toLong() ushr 32)
+        assertEquals(0x0FFFFFFFL, FtColor.line10.value.toLong() ushr 32)
+        assertEquals(0x0FFFFFFFL, FtColor.line14.value.toLong() ushr 32)
+        assertEquals(0x1AFFFFFFL, FtColor.line16.value.toLong() ushr 32)
         assertEquals(0x1F50ECA7L, FtColor.accent12.value.toLong() ushr 32)
         assertEquals(0x3350ECA7L, FtColor.accent20.value.toLong() ushr 32)
         assertEquals(0x6650ECA7L, FtColor.accent40.value.toLong() ushr 32)
-        assertEquals(0x8FF3FBF7L, FtColor.navInactive.value.toLong() ushr 32)
+        // 2026-12-27 可见性反馈：未选中图标 72% 白（alpha = round(0.72*255) = 184 = 0xB8）。
+        assertEquals(0xB8FFFFFFL, FtColor.navInactive.value.toLong() ushr 32)
+        // 2026-12-27 可见性反馈：胶囊不透明度 0.82（alpha = round(0.82*255) = 209 = 0xD1）。
+        assertEquals(0xD1282E34L, FtColor.navCapsuleFill.value.toLong() ushr 32)
     }
 }

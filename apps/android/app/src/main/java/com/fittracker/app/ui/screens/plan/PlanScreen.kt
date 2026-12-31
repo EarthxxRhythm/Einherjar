@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.fittracker.app.ui.LocalDockInset
 import com.fittracker.app.R
 import com.fittracker.app.ui.components.FtDumbbellIcon
 import com.fittracker.app.ui.components.clickableNoRipple
@@ -116,7 +117,9 @@ fun PlanScreen(
             .fillMaxSize()
             // 原型 `.appshell` 底为 var(--ink-0)（#0B0F13），不是 FtCanvas 默认的 --bg（#07090B）
             .background(FtColor.ink0)
-            .padding(start = 16.dp, end = 16.dp, top = 53.dp, bottom = 24.dp),
+            // 计划页是固定布局（不滚动），底栏浮层会压在卡片上 → 把 dock 高度加进底内边距，
+            // 让卡片始终落在胶囊之上（与首页/回顾的「滚动留白」不是同一套做法，理由不同）。
+            .padding(start = 16.dp, end = 16.dp, top = 53.dp, bottom = 24.dp + LocalDockInset.current),
     ) {
         // `.current-plan { flex: 2 }` / `.today-plan { flex: 8 }`——按 2:8 分配剩余高度
         MasterPlanCard(
@@ -163,7 +166,6 @@ private fun MasterPlanCard(
             // elevation 阴影会产生可测暗带（home 判例）——按原型剖面移除
             .clip(shape)
             .background(MasterFill)
-            .border(1.dp, MasterBorder, shape)
             .clickableNoRipple(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
@@ -390,7 +392,6 @@ private fun DeckCard(
             // 观感（页面底 + 3.1% 白）不变，下层卡片不再可见。
             .background(FtColor.ink0)
             .background(DeckCardFill)
-            .border(1.dp, DeckCardBorder, shape)
             .padding(18.dp)
             // 卡片高度由 deck 舞台锁定；内容超出时在**卡内**滚动——动作清单因此完整可达。
             // 此前没有滚动容器，副标题写着「N 个动作」而多余的行被 clip 直接裁掉、无法查看。
@@ -413,8 +414,7 @@ private fun DeckCard(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(FtColor.accent10)
-                        .border(1.dp, IconBorder, RoundedCornerShape(12.dp)),
+                        .background(FtColor.accent10),
                     contentAlignment = Alignment.Center,
                 ) {
                     FtDumbbellIcon(modifier = Modifier.size(20.dp), color = FtColor.accent)
@@ -469,13 +469,6 @@ private fun DayBadge(
         modifier = Modifier
             .clip(FtShape.pill)
             .background(if (isToday) FtColor.accent else FtColor.glass6)
-            .then(
-                if (isToday) {
-                    Modifier
-                } else {
-                    Modifier.border(1.dp, FtColor.hairline, FtShape.pill)
-                },
-            )
             .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
         Text(
@@ -569,7 +562,7 @@ private const val SNAPBACK_DURATION_MS = 260
 // 换算规则 AA = round(alpha × 255)
 
 /** `.master-card` 底：OD 新版「卡片统一（Card Surface v1）」末尾覆盖为 `rgba(255,255,255,.031)` → round(7.9) = 8 = 0x08（主定义 `.06` 翡翠已被覆盖替换）。 */
-private val MasterFill = Color(0x08FFFFFF)
+private val MasterFill = FtColor.levelCard // v2 卡级面
 
 /** `.master-card` 描边：OD 新版「卡片统一」覆盖为 `var(--line-10)` → round(25.5) = 26 = 0x1A（主定义 `.22` 翡翠已被覆盖替换）。 */
 private val MasterBorder = Color(0x1AFFFFFF)
@@ -581,7 +574,7 @@ private val TrackFill = Color(0x2450ECA7)
 private val IconBorder = Color(0x4050ECA7)
 
 /** `.deck-card` 底：OD 新版「卡片统一」覆盖为 `rgba(255,255,255,.031)` → 0x08（主定义 `#151B20` 已被覆盖替换）。 */
-private val DeckCardFill = Color(0x08FFFFFF)
+private val DeckCardFill = FtColor.levelCard // v2 卡级面（不透明，叠放遮挡）
 
 /** `.deck-card` 描边：OD 新版「卡片统一」覆盖为 `var(--line-10)` → round(25.5) = 26 = 0x1A（主定义 `.09` 已被覆盖替换）。 */
 private val DeckCardBorder = Color(0x1AFFFFFF)

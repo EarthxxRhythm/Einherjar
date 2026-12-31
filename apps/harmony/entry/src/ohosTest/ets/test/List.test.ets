@@ -25,6 +25,7 @@ import trainingDayLabelServiceTest from './TrainingDayLabelService.test'
 import reviewDashboardServiceTest from './ReviewDashboardService.test'
 import reviewInsightsServiceTest from './ReviewInsightsService.test'
 import reviewServiceTest from './ReviewService.test'
+import reviewV2ServiceTest from './ReviewV2Service.test'
 import userProfileServiceTest from './UserProfileService.test'
 import settingsServiceTest from './SettingsService.test'
 import weekUtilsTest from './WeekUtils.test'
@@ -53,6 +54,8 @@ import supabaseCloudSnapshotStoreTest from './SupabaseCloudSnapshotStore.test'
 import streakUtilsTest from './StreakUtils.test'
 import firstWorkoutPlanServiceTest from './FirstWorkoutPlanService.test'
 import telemetryServiceTest from './TelemetryService.test'
+import planGroupFModelTest from './PlanGroupFModel.test'
+import splashRingTimelineTest from './SplashRingTimeline.test'
 
 export default function testsuite(): void {
   abilityTest()
@@ -82,6 +85,7 @@ export default function testsuite(): void {
   reviewDashboardServiceTest()
   reviewInsightsServiceTest()
   reviewServiceTest()
+  reviewV2ServiceTest()
   userProfileServiceTest()
   settingsServiceTest()
   weekUtilsTest()
@@ -110,4 +114,6 @@ export default function testsuite(): void {
   streakUtilsTest()
   firstWorkoutPlanServiceTest()
   telemetryServiceTest()
+  planGroupFModelTest()
+  splashRingTimelineTest()
 }

@@ -343,6 +343,70 @@ object TrainingPlanRepository {
     fun getTodayLabel(todayOfWeek: Int = currentDayOfWeek()): String =
         TODAY_LABELS[todayOfWeek] // :438
 
+    /**
+     * 预览日解析结果：[dayIndex] 为 `plan.days` 下标，[dayOffset] 为距今天数
+     * （0=今天，1=明天，…；无星期信息计划的循环口径下为循环步数）。
+     */
+    data class PreviewDayResolution(val dayIndex: Int, val dayOffset: Int)
+
+    /**
+     * 训练预览要展示的训练日（纯函数，`todayOfWeek` 可注入以便单测）。
+     *
+     * 口径（预览与开始训练共用，绝不回落写死清单）：
+     * - 只考虑**有动作**的训练日；计划所有训练日都无动作 → `null`（调用方空态）；
+     * - 有星期信息：从今天起向后逐日找（含跨周，最多 7 天）最近的排期训练日——
+     *   今日命中即今日（offset 0，与 [getTodayTraining] 同一匹配顺序：先 `dayOfWeek`、
+     *   后 `dayLabel` 的「周X」），今日休息则顺延到下一个排期日；
+     *   星期信息只落在无动作日上、有动作日无星期信息时，退到首个有动作日（offset 0），
+     *   不因信息不全把有动作的计划显示成空态；
+     * - 无任何星期信息：沿用 [getTodayTrainingIndexForPlan] 的启用日循环口径，
+     *   循环命中的日子无动作时在循环内顺延到下一个有动作日；
+     *   无启用时间（`enabledAt <= 0`）循环不可用时取首个有动作日。
+     */
+    fun resolvePreviewDay(plan: UserPlan, todayOfWeek: Int = currentDayOfWeek()): PreviewDayResolution? {
+        val firstWithExercises = plan.days.indexOfFirst { it.exercises.isNotEmpty() }
+        if (firstWithExercises < 0) {
+            return null
+        }
+        if (planHasAnyWeekdayInfo(plan.days)) {
+            for (offset in 0..6) {
+                val weekday = (todayOfWeek + offset) % 7
+                val index = resolveWeekdayIndex(plan.days, weekday)
+                if (index >= 0) {
+                    return PreviewDayResolution(dayIndex = index, dayOffset = offset)
+                }
+            }
+            return PreviewDayResolution(dayIndex = firstWithExercises, dayOffset = 0)
+        }
+        val cyclicIndex = getTodayTrainingIndexForPlan(plan, todayOfWeek)
+        if (cyclicIndex < 0) {
+            return PreviewDayResolution(dayIndex = firstWithExercises, dayOffset = 0)
+        }
+        for (step in plan.days.indices) {
+            val index = (cyclicIndex + step) % plan.days.size
+            if (plan.days[index].exercises.isNotEmpty()) {
+                return PreviewDayResolution(dayIndex = index, dayOffset = step)
+            }
+        }
+        return null // 不可达：firstWithExercises 已保证至少一个有动作日
+    }
+
+    /** 某星期（0=周日）命中的首个**有动作**训练日下标；匹配顺序同 [resolveTodayTrainingIndex]。 */
+    private fun resolveWeekdayIndex(days: List<TrainingDay>, weekday: Int): Int {
+        for ((index, day) in days.withIndex()) {
+            val dayOfWeek: List<Int>? = day.dayOfWeek
+            if (day.exercises.isNotEmpty() && !dayOfWeek.isNullOrEmpty() && weekday in dayOfWeek) {
+                return index
+            }
+        }
+        for ((index, day) in days.withIndex()) {
+            if (day.exercises.isNotEmpty() && getDayNumberFromLabel(day.dayLabel) == weekday) {
+                return index
+            }
+        }
+        return -1
+    }
+
     // --- 内部：拷贝 / 辅助 ---------------------------------------------------
 
     /**
@@ -436,8 +500,8 @@ object TrainingPlanRepository {
         else -> -1
     }
 
-    /** 当前星期（JS `Date.getDay()` 口径：0=周日…6=周六）。 */
-    private fun currentDayOfWeek(): Int {
+    /** 当前星期（JS `Date.getDay()` 口径：0=周日…6=周六）。`internal` 供预览组装取同一口径。 */
+    internal fun currentDayOfWeek(): Int {
         val calendar: Calendar = Calendar.getInstance()
         return calendar.get(Calendar.DAY_OF_WEEK) - 1 // Calendar 周日=1 → 0=周日
     }

@@ -1,6 +1,7 @@
 package com.fittracker.app.ui.screens.library
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.fittracker.app.R
 import com.fittracker.app.data.model.ExerciseContent
 import com.fittracker.app.data.service.ContentRepository
@@ -20,6 +21,8 @@ import com.fittracker.app.data.service.ContentRepository
  * 展示名（[part] / [equipment] / [muscles] / [name]）来自内容库
  * （`ContentRepository`，按当前语言取 `nameZh` / `nameEn`），屏内不硬编码部位 / 器械名。
  */
+// @Immutable：字段全 val 且 muscleIds 构造后不再变更，标注后卡片参数可判等跳过重组。
+@Immutable
 data class FtLibraryExercise(
     /** 原型 `id`（同时用作演示 GIF 资源名 `${id}.gif`，L705）。 */
     val id: String,
@@ -51,6 +54,7 @@ data class FtLibraryExercise(
 )
 
 /** 按器械归并后的一个分组（原型 `.eq-group`，渲染见 L755-763）。 */
+@Immutable
 data class FtLibraryGroup(
     val equipment: String,
     val items: List<FtLibraryExercise>,

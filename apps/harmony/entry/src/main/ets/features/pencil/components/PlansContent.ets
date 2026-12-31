@@ -1,50 +1,39 @@
-/** PlansContent —— 计划组列表页界面体（对应 plan-detail.html · screen-plan-detail）。
- *  数据源：TrainingPlanService 的预置计划（按分化数成套：二/三/四/五分化）；
- *  顶部「当前计划」由宿主页在 onPageShow 时读取 getCurrentPlan 后经 @Prop 注入。 */
+/**
+ * PlansContent —— 计划组列表页（F 大图封面列表卡）。
+ *
+ * 规格真源：F-deep-spec.md。列表卡高 156 圆角 20，封面条 92（同详情混色公式，
+ * 无水印），标题 16.5 bold 逐字用模板 name，当前使用徽标 accent 底深字
+ * 高 26 圆角 13，信息区 meta 12（targetAudience）+ 代表动作 11.5，右箭头。
+ * 数据源：TrainingPlanService 预置计划；当前计划由宿主页 onPageShow 读取后注入
+ * （currentPresetId 为预置身份，徽标按 id 判定，不按显示名）。
+ */
 import { AppRoutes } from '../../../app/AppRoutes'
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+import { BackButton } from '../../../components/BackButton'
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import TrainingPlanService, { PresetPlan } from '../../../common/services/TrainingPlanService'
+import { resolveEffectiveAppLanguage } from '../../../common/services/SettingsService'
 import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
-import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
+import { PlanCoverArt, audienceResource, planNameResource } from './PlanGroupFComponents'
+
+const PLAN_TEXT_PRIMARY: string = '#F5F5F5'
+const PLAN_TEXT_SECONDARY: string = '#969696'
 
 interface GroupCard {
   planId: string
   name: string
-  audience: string
-  freq: string
-  days: number
+  coverColor: string
   examples: string
-  icon: string
 }
 
-/** 计划 id → 封面 icon 键（与 `coverIcon` 内的分支一一对应）。 */
-function iconForPlan(planId: string): string {
-  if (planId === 'preset_upper_lower') {
-    return 'layers'
-  }
-  if (planId === 'preset_ppl') {
-    return 'activity'
-  }
-  if (planId === 'preset_split_4') {
-    return 'target'
-  }
-  if (planId === 'preset_bro_split') {
-    return 'dumbbell'
-  }
-  return 'layers'
-}
-
-/** 取首个训练日前 3 个动作名，作为卡片上的「示例」行。 */
+/** 代表动作：前 3 个训练日各自的首个动作（与 F 列表图逐套一致）。 */
 function buildExamples(plan: PresetPlan): string {
-  if (plan.days.length === 0) {
-    return ''
-  }
-  const exercises = plan.days[0].exercises
   const names: string[] = []
-  const limit: number = exercises.length < 3 ? exercises.length : 3
+  const limit: number = plan.days.length < 3 ? plan.days.length : 3
   for (let index = 0; index < limit; index++) {
-    names.push(exercises[index].name)
+    if (plan.days[index].exercises.length > 0) {
+      names.push(plan.days[index].exercises[0].name)
+    }
   }
   return names.join(' · ')
 }
@@ -53,11 +42,8 @@ function createGroupCard(plan: PresetPlan): GroupCard {
   const card: GroupCard = {
     planId: plan.id,
     name: plan.name,
-    audience: plan.targetAudience,
-    freq: plan.weeklyFrequency,
-    days: plan.days.length,
-    examples: buildExamples(plan),
-    icon: iconForPlan(plan.id)
+    coverColor: plan.coverColor,
+    examples: buildExamples(plan)
   }
   return card
 }
@@ -77,18 +63,19 @@ export struct PlansContent {
   @Prop currentPlanName: string = ''
   @Prop currentPlanMeta: string = ''
   @Prop hasCurrentPlan: boolean = false
+  /** 当前计划的预置 id（徽标判定真源；空串 = 无当前预置计划）。 */
+  @Prop currentPresetId: string = ''
 
-  @State private backPressed: boolean = false
   @State private pressedCardKey: string = ''
   @State private groups: GroupCard[] = []
-  // 系统状态栏高度（vp）。页面区本身落在状态栏之下，原型顶距须扣掉它才不会双计。
+  // 系统状态栏高度（vp）。页面区本身落在状态栏之下，规格坐标须扣掉它才不会双计。
   @State private topInsetVp: number = 0
+  @State private screenWidth: number = 414
+  @State private isEnglish: boolean = false
 
   aboutToAppear(): void {
     // 列表数据先就绪（首帧不闪空列表），安全区异步到达后仅重算顶栏 padding。
-    // 原型 .pd-top 的 padding-top: 52px 以屏幕顶为原点（已把状态栏含在内）；设备侧页面区本身
-    // 落在状态栏之下，若原样使用 52 就与系统避让重复计数，顶栏下移一个状态栏高度（同
-    // PlanGroupDetailContent / PencilPreviewPage 的局部补偿口径）。
+    this.isEnglish = resolveEffectiveAppLanguage() === 'en-US'
     this.groups = buildGroupCards()
     this.resolveTopInset()
   }
@@ -103,7 +90,7 @@ export struct PlansContent {
       const avoidArea: window.AvoidArea = mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM)
       this.topInsetVp = this.getUIContext().px2vp(avoidArea.topRect.height)
     } catch (e) {
-      // 取不到安全区时按 0 处理，顶距回退为原型的 52vp
+      // 取不到安全区时按 0 处理，顶距回退为规格的 44vp。
       this.topInsetVp = 0
     }
   }
@@ -112,200 +99,143 @@ export struct PlansContent {
     this.getUIContext().getRouter().back()
   }
 
+  private isCurrentGroup(group: GroupCard): boolean {
+    return this.hasCurrentPlan && this.currentPresetId.length > 0 && this.currentPresetId === group.planId
+  }
+
+  private cardWidth(): number {
+    return Math.max(this.screenWidth - 32, 0)
+  }
+
+  private toVp(value: Length): number {
+    if (typeof value === 'number') {
+      return value
+    }
+    if (typeof value === 'string') {
+      return parseFloat(value as string)
+    }
+    return 0
+  }
+
   build() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .linearGradient({ angle: 180, colors: [[PrototypeTokens.BG_INK, 0], ['#0A0D12', 1]] })
-
-      Column() {
-        Row({ space: 8 }) {
-          Row() {
-            // 不用 ArkUI Path——其 commands 坐标按物理像素解释（width/height 却是 vp），
-            // 在 3.38 密度下 22vp 的箭头只画出约 4.4×6.5vp 且贴在容器左上；改用 SVG 资源。
-            Image($rawfile('pencil-plan-nav-chevron-left.svg'))
-              .width(22)
-              .height(22)
-              .opacity(0.7)
-          }
-          .width(40)
-          .height(40)
-          .borderRadius(12)
-          .justifyContent(FlexAlign.Center)
-          .scale({ x: this.backPressed ? MotionTokens.PRESS_BACK : 1, y: this.backPressed ? MotionTokens.PRESS_BACK : 1 })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-          .onTouch((event: TouchEvent) => {
-            if (event.type === TouchType.Down) {
-              this.backPressed = true
-            } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-              this.backPressed = false
-            }
-          })
-          .onClick(() => {
-            this.handleBack()
-          })
-          Text('计划组')
-            .fontFamily('Noto Sans SC')
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(PrototypeTokens.TEXT_HI)
-            .layoutWeight(1)
-            .textAlign(TextAlign.Center)
-          Row()
-            .width(40)
-            .height(40)
-        }
-        .width('100%')
-        .padding({ top: Math.max(52 - this.topInsetVp, 0), bottom: 10, left: 12, right: 12 })
-        .alignItems(VerticalAlign.Center)
-        .backgroundColor(PrototypeTokens.SCRIM_DEEP)
-        .border({ width: { bottom: 1 }, color: PrototypeTokens.WHITE_A06 })
-
-        Scroll() {
-          Column({ space: 20 }) {
-            this.currentCard()
-
-            Column() {
-              Text('计划组')
-                .fontFamily('Noto Sans SC')
-                .fontSize(16)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(PrototypeTokens.WHITE_A54)
-                .width('100%')
-              Column({ space: 10 }) {
-                ForEach(this.groups, (group: GroupCard) => {
-                  this.groupCard(group)
-                }, (group: GroupCard) => group.planId)
-              }
-              .width('100%')
-            }
-            .width('100%')
-          }
-          .width('100%')
-          .padding({ left: 16, right: 16, top: 16, bottom: 28 })
-        }
-        .width('100%')
-        .layoutWeight(1)
-        // Scroll 一旦设了 layoutWeight（高度受限），内容不足一屏时会居中排布（HarmonyOS FAQ
-        // faqs-arkui-725），把首张卡片推到屏幕中部、顶栏标题与正文之间空出一大块；align(Top)
-        // 强制内容从顶部排布，内容超长时仍正常滚动。
-        .align(Alignment.Top)
-        .scrollBar(BarState.Off)
+    Column() {
+      // 顶栏：返回钮左 16 顶 44（扣状态栏），标题居中（中心 y66）。
+      Row({ space: 8 }) {
+        BackButton({ onBack: () => { this.handleBack() } })
+        Text($r('app.string.plan_group_title'))
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+          .fontSize(16)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PLAN_TEXT_PRIMARY)
+          .layoutWeight(1)
+          .textAlign(TextAlign.Center)
+        Row()
+          .width(44)
+          .height(44)
       }
       .width('100%')
-      .height('100%')
+      .padding({ top: Math.max(44 - this.topInsetVp, 0), left: 16, right: 16 })
+      .alignItems(VerticalAlign.Center)
+
+      Scroll() {
+        Column({ space: 10 }) {
+          ForEach(this.groups, (group: GroupCard) => {
+            this.groupCard(group)
+          }, (group: GroupCard) => group.planId)
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 16, bottom: 28 })
+      }
+      .width('100%')
+      .layoutWeight(1)
+      // Scroll 一旦设了 layoutWeight（高度受限），内容不足一屏时会居中排布，
+      // align(Top) 强制内容从顶部排布，内容超长时仍正常滚动。
+      .align(Alignment.Top)
+      .scrollBar(BarState.Off)
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(PrototypeTokens.BG_INK)
-  }
-
-  @Builder
-  private currentCard() {
-    Stack({ alignContent: Alignment.TopEnd }) {
-      Column({ space: 0 }) {
-        Text('当前计划')
-          .fontFamily('Noto Sans SC')
-          .fontSize(11)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.ACCENT)
-        Text(this.hasCurrentPlan ? this.currentPlanName : '尚未启用计划')
-          .fontFamily('Noto Sans SC')
-          .fontSize(20)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.TEXT_HI)
-          .lineHeight(23)
-          .margin({ top: 9 })
-          .padding({ right: 76 })
-        Text(this.hasCurrentPlan ? this.currentPlanMeta : '从下方选择一个训练计划开始')
-          .fontFamily('Noto Sans SC')
-          .fontSize(12)
-          .fontColor(PrototypeTokens.WHITE_A62)
-          .margin({ top: 6 })
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_PAGE)
+    .onAreaChange((oldArea: Area, newArea: Area) => {
+      const width: number = this.toVp(newArea.width)
+      if (width > 0 && width !== this.screenWidth) {
+        this.screenWidth = width
       }
-      .width('100%')
-      .padding({ top: 16, right: 16, bottom: 15, left: 16 })
-      .alignItems(HorizontalAlign.Start)
-
-      if (this.hasCurrentPlan) {
-        Text('当前使用')
-          .fontFamily('Noto Sans SC')
-          .fontSize(10)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-          .padding({ left: 10, right: 10, top: 4, bottom: 4 })
-          .backgroundColor(PrototypeTokens.ACCENT)
-          .borderRadius(999)
-          .margin({ top: 14, right: 14 })
-      }
-    }
-    .width('100%')
-    .backgroundColor('#1450ECA7')
-    .border({ width: 1, color: '#6650ECA7' })
-    .borderRadius(20)
-    .shadow({ radius: 28, color: '#33000000', offsetX: 0, offsetY: 14 })
+    })
   }
 
   @Builder
   private groupCard(group: GroupCard) {
-    Row({ space: 13 }) {
-      Row() {
-        this.coverIcon(group.icon)
-      }
-      .width(52)
-      .height(52)
-      .borderRadius(14)
-      .backgroundColor(PrototypeTokens.ACCENT_A10)
-      .border({ width: 1, color: '#3850ECA7' })
-      .justifyContent(FlexAlign.Center)
-      .alignItems(VerticalAlign.Center)
-      Column({ space: 5 }) {
-        Text(group.name)
-          .fontFamily('Noto Sans SC')
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.TEXT_HI)
-        Row({ space: 8 }) {
-          Text(group.audience)
-            .fontFamily('Noto Sans SC')
-            .fontSize(11)
-            .fontColor(PrototypeTokens.WHITE_A62)
-            .padding({ left: 9, right: 9, top: 3, bottom: 3 })
-            .backgroundColor(PrototypeTokens.WHITE_A06)
-            .border({ width: 1, color: PrototypeTokens.WHITE_A06 })
-            .borderRadius(999)
-          Text(group.freq)
-            .fontFamily('Noto Sans SC')
-            .fontSize(11)
-            .fontColor(PrototypeTokens.WHITE_A54)
-          Text(group.days.toString() + ' 个训练日')
-            .fontFamily('Inter')
-            .fontSize(11)
-            .fontColor(PrototypeTokens.WHITE_A54)
-        }
-        Text('示例 ' + group.examples)
-          .fontFamily('Noto Sans SC')
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 封面条 92：同详情混色渐变 + 杠铃片（圆心卡右 −56 / y40，环按 0.42 缩放），无水印。
+      PlanCoverArt({
+        coverColor: group.coverColor,
+        artHeight: 92,
+        ringCenterX: this.cardWidth() - 56,
+        ringCenterY: 40,
+        ringRadiusOuter: 36,
+        ringRadiusMid: 27,
+        ringRadiusInner: 18.5,
+        ringStroke: 3.8,
+        ringDotRadius: 5.5,
+        ringOpacity: 1
+      })
+      if (this.isCurrentGroup(group)) {
+        Text($r('app.string.plan_group_current_badge'))
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
           .fontSize(11)
-          .fontColor(PrototypeTokens.WHITE_A54)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontWeight(FontWeight.Bold)
+          .fontColor(ColorTokens.BUTTON_ON_PRIMARY)
+          .textAlign(TextAlign.Center)
+          .width(72)
+          .height(26)
+          .lineHeight(26)
+          .backgroundColor(ColorTokens.ACCENT_PRIMARY)
+          .borderRadius(13)
+          .offset({ x: 20, y: 14 })
       }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
+      Text(planNameResource(group.planId))
+        .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+        .fontSize(16.5)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(PLAN_TEXT_PRIMARY)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width(this.cardWidth() - 40)
+        .offset({ x: 20, y: 58 })
+      Text(audienceResource(group.planId))
+        .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+        .fontSize(12)
+        .fontColor(PLAN_TEXT_SECONDARY)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width(this.cardWidth() - 76)
+        .offset({ x: 20, y: 104 })
+      Text(group.examples)
+        .fontFamily('Noto Sans SC')
+        .fontSize(11.5)
+        .fontColor(PLAN_TEXT_SECONDARY)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width(this.cardWidth() - 76)
+        .offset({ x: 20, y: 126 })
       Image($rawfile('pencil-plan-nav-chevron-right.svg'))
         .width(20)
         .height(20)
         .opacity(0.4)
+        .offset({ x: this.cardWidth() - 30, y: 116 })
     }
     .width('100%')
-    .padding({ top: 13, right: 14, bottom: 13, left: 14 })
-    .backgroundColor('#151B20')
-    .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-    .borderRadius(18)
-    .constraintSize({ minHeight: 92 })
-    .scale({ x: this.pressedCardKey === group.planId ? MotionTokens.PRESS_PRIMARY : 1, y: this.pressedCardKey === group.planId ? MotionTokens.PRESS_PRIMARY : 1 })
+    .height(156)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(20)
+    .clip(true)
+    .scale({
+      x: this.pressedCardKey === group.planId ? MotionTokens.PRESS_PRIMARY : 1,
+      y: this.pressedCardKey === group.planId ? MotionTokens.PRESS_PRIMARY : 1
+    })
     .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+    .accessibilityText(group.name + (this.isCurrentGroup(group) ? (this.isEnglish ? ', current' : '，当前使用') : ''))
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.pressedCardKey = group.planId
@@ -321,79 +251,5 @@ export struct PlansContent {
         }
       })
     })
-  }
-
-  @Builder
-  private coverIcon(icon: string) {
-    if (icon === 'layers') {
-      Image($rawfile('pencil-plan-cover-layers.svg'))
-        .width(24)
-        .height(24)
-    } else if (icon === 'activity') {
-      Image($rawfile('pencil-plan-cover-activity.svg'))
-        .width(24)
-        .height(24)
-    } else if (icon === 'zap') {
-      Image($rawfile('pencil-plan-cover-zap.svg'))
-        .width(24)
-        .height(24)
-    } else if (icon === 'dumbbell') {
-      Image($rawfile('pencil-plan-cover-dumbbell.svg'))
-        .width(24)
-        .height(24)
-    } else if (icon === 'target') {
-      Stack({ alignContent: Alignment.Center }) {
-        Circle()
-          .width(16)
-          .height(16)
-          .fillOpacity(0)
-          .stroke(PrototypeTokens.ACCENT)
-          .strokeWidth(1.8)
-        Circle()
-          .width(6)
-          .height(6)
-          .fillOpacity(0)
-          .stroke(PrototypeTokens.ACCENT)
-          .strokeWidth(1.8)
-        Circle()
-          .width(1.2)
-          .height(1.2)
-          .fill(PrototypeTokens.ACCENT)
-      }
-      .width(24)
-      .height(24)
-    } else if (icon === 'chevrons-up') {
-      Image($rawfile('pencil-plan-cover-chevrons-up.svg'))
-        .width(24)
-        .height(24)
-    } else if (icon === 'chevrons-down') {
-      Image($rawfile('pencil-plan-cover-chevrons-down.svg'))
-        .width(24)
-        .height(24)
-    } else if (icon === 'core') {
-      Stack({ alignContent: Alignment.Center }) {
-        Circle()
-          .width(16)
-          .height(16)
-          .fillOpacity(0)
-          .stroke(PrototypeTokens.ACCENT)
-          .strokeWidth(1.8)
-        Circle()
-          .width(4.8)
-          .height(4.8)
-          .fill(PrototypeTokens.ACCENT)
-      }
-      .width(24)
-      .height(24)
-    } else if (icon === 'home') {
-      Image($rawfile('pencil-plan-cover-home.svg'))
-        .width(24)
-        .height(24)
-    } else {
-      // heart（HTML i-heart 的绝对坐标近似）
-      Image($rawfile('pencil-plan-cover-heart.svg'))
-        .width(24)
-        .height(24)
-    }
   }
 }

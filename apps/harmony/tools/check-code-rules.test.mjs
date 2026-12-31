@@ -17,6 +17,7 @@ import {
   checkServiceSingles,
   checkLayering,
   collectInlineColors,
+  collectLegacyButtonDepth,
   diffAgainstBaseline,
   toBaselineEntries,
   setEtsRoot,
@@ -253,4 +254,30 @@ test('DS-01 基线计数：同文件同色值多出一处即报', function () {
 
   assert.equal(findings.length, 1, '基线允许 1 处，实际 2 处 → 报第 2 处')
   assert.equal(findings[0].line, 2)
+})
+
+// ── PB-01 ───────────────────────────────────────────────────────────────
+
+test('PB-01 红：厚度令牌 / 底边厚度 / 内容避让 padding 都报', function () {
+  const files = [
+    { path: 'features/x/Page.ets', text: '.border({ width: { bottom: this.pressed ? 0 : DuTokens.PRESS_DEPTH }, color: { bottom: ACCENT_DEEP } })' },
+    { path: 'features/x/Other.ets', text: '.border({ width: { bottom: 4 }, color: { bottom: ACCENT_DEEP } })' },
+    { path: 'features/x/Third.ets', text: '.padding(bottom = depth)' },
+    { path: 'ui/Foo.kt', text: 'val depth = if (pressed) 0.dp else DuTokens.PRESS_DEPTH' }
+  ]
+  const findings = collectLegacyButtonDepth(files)
+
+  assert.equal(findings.length, 4)
+  for (const finding of findings) assert.equal(finding.rule, 'PB-01')
+  assert.match(findings[0].message, /docs\/ui\/buttons\.md/)
+})
+
+test('PB-01 绿：平面按压、1px hairline、注释里的旧写法都不报', function () {
+  const files = [
+    { path: 'features/x/Page.ets', text: '.scale({ x: ButtonPress.scale(ButtonVariant.Primary, this.pressed), y: ButtonPress.scale(ButtonVariant.Primary, this.pressed) })' },
+    { path: 'features/x/Hairline.ets', text: '.border({ width: { bottom: 1 }, color: { bottom: WHITE_A10 } })' },
+    { path: 'features/x/Doc.ets', text: '// 旧方案是 border-bottom: 4px solid（已废弃）' }
+  ]
+
+  assert.deepEqual(collectLegacyButtonDepth(files), [])
 })

@@ -13,6 +13,9 @@ import {
 import { AppRoutes } from '../../common/AppRoutes'
 import {
   ExerciseRef,
+  planHasAnyWeekdayInfo,
+  resolveDayDistance,
+  resolveTodayTrainingIndexForPlan,
   TrainingDay,
   UserPlan
 } from '../../common/services/TrainingPlanService'
@@ -45,6 +48,63 @@ export interface WorkoutPreviewSummary {
   fallbackNote: string
 }
 
+/**
+ * 预览训练日解析（纯函数，可测）：有当前计划时预览动作必须来自该计划。
+ *
+ * 口径：今日命中且有动作 → 今日；今日休息（或今日训练日无动作）→ 按 dayOfWeek
+ * （缺失时 dayLabel「周X」，与 resolveDayDistance 同源）向后最近的有动作训练日，
+ * 含跨周（周日休息 → 下周一）；计划无任何星期信息 → 现有启用日循环口径
+ * （resolveTodayTrainingIndexForPlan），循环落点无动作时沿循环向后找首个有动作日，
+ * enabledAt<=0 时取首个有动作日。计划无任何有动作训练日 → -1（诚实空态，
+ * 绝不回落写死/样例清单）。同距多日取计划顺序靠前者。
+ */
+export function resolvePreviewTrainingIndex(
+  days: TrainingDay[],
+  todayWeekday: number,
+  enabledAt: number
+): number {
+  if (planHasAnyWeekdayInfo(days)) {
+    let bestIndex: number = -1
+    let bestDistance: number = 7
+    for (let index = 0; index < days.length; index++) {
+      if (days[index].exercises.length === 0) {
+        continue
+      }
+      const distance: number = resolveDayDistance(days[index], todayWeekday)
+      if (distance >= 0 && distance < bestDistance) {
+        bestDistance = distance
+        bestIndex = index
+      }
+    }
+    if (bestIndex >= 0) {
+      return bestIndex
+    }
+    // 有星期信息但有动作的日子都解析不出星期（如仅空日带星期）：落到下方首个有动作日，
+    // 仍只取本计划动作，不串其它计划。
+  }
+  const cycleIndex: number = resolveTodayTrainingIndexForPlan(days, todayWeekday, enabledAt)
+  const startIndex: number = cycleIndex >= 0 ? cycleIndex : 0
+  for (let offset = 0; offset < days.length; offset++) {
+    const index: number = (startIndex + offset) % days.length
+    if (days[index].exercises.length > 0) {
+      return index
+    }
+  }
+  return -1
+}
+
+/** todayLabel（星期X）→ 星期数（0=周日）；解析不出返回 -1。旧调用方未传星期数时兜底。 */
+function weekdayFromTodayLabel(todayLabel: string): number {
+  if (todayLabel.includes('星期日') || todayLabel.includes('周日')) return 0
+  if (todayLabel.includes('星期一') || todayLabel.includes('周一')) return 1
+  if (todayLabel.includes('星期二') || todayLabel.includes('周二')) return 2
+  if (todayLabel.includes('星期三') || todayLabel.includes('周三')) return 3
+  if (todayLabel.includes('星期四') || todayLabel.includes('周四')) return 4
+  if (todayLabel.includes('星期五') || todayLabel.includes('周五')) return 5
+  if (todayLabel.includes('星期六') || todayLabel.includes('周六')) return 6
+  return -1
+}
+
 class WorkoutPreviewService {
   createPreview(plan: TrainingPlan, daySeed: number): WorkoutPreviewSummary {
     return this.createPreviewWithGoal(undefined, plan, daySeed)
@@ -58,26 +118,47 @@ class WorkoutPreviewService {
     plan: UserPlan,
     dayId: string,
     todayLabel: string,
-    todayTraining: TrainingDay | null
+    todayTraining: TrainingDay | null,
+    todayWeekday?: number
   ): WorkoutPreviewSummary {
     let resolvedTraining: TrainingDay | null = todayTraining
+    let explicitDay: boolean = false
     if (dayId.length > 0) {
       const matchedTraining: TrainingDay | null = this.findCurrentPlanTrainingByDayId(plan.days, dayId)
       if (matchedTraining !== null) {
         resolvedTraining = matchedTraining
+        explicitDay = true
+      }
+    }
+    // 今日休息（todayTraining 为 null）或今日训练日无动作时，不再给空预览：
+    // 解析本计划下一个排期训练日（见 resolvePreviewTrainingIndex）。
+    // 显式 dayId 命中的日子不改道（路由指定日 / 首练日语义不变），无动作走下方诚实空态。
+    let isNextTrainingDay: boolean = false
+    if (!explicitDay && (resolvedTraining === null || resolvedTraining.exercises.length === 0)) {
+      let weekday: number = todayWeekday !== undefined ? todayWeekday : weekdayFromTodayLabel(todayLabel)
+      if (weekday < 0 || weekday > 6) {
+        weekday = new Date().getDay()
+      }
+      const previewIndex: number = resolvePreviewTrainingIndex(plan.days, weekday, plan.enabledAt)
+      if (previewIndex >= 0) {
+        isNextTrainingDay = resolvedTraining === null ||
+          plan.days[previewIndex].dayLabel !== resolvedTraining.dayLabel
+        resolvedTraining = plan.days[previewIndex]
+      } else {
+        resolvedTraining = null
       }
     }
 
-    if (resolvedTraining === null) {
+    if (resolvedTraining === null || resolvedTraining.exercises.length === 0) {
       const emptyExercises: WorkoutPreviewExercise[] = []
       const emptySummary: WorkoutPreviewSummary = {
         hasWorkout: false,
         planId: plan.id,
         planName: plan.name,
         dayId: '',
-        title: '休息日',
+        title: plan.name,
         goalSummary: '当前已启用预置训练计划',
-        scheduleSummary: todayLabel + ' | 今日休息',
+        scheduleSummary: plan.name + ' | ' + todayLabel + ' | 该计划暂无可训练动作',
         exerciseCount: 0,
         exercises: emptyExercises,
         hasFallback: false,
@@ -99,7 +180,11 @@ class WorkoutPreviewService {
       dayId: resolvedDayId,
       title: resolvedTraining.dayLabel,
       goalSummary: '当前已启用预置训练计划 | ' + plan.targetAudience,
-      scheduleSummary: todayLabel + ' | ' + resolvedTraining.dayLabel + ' | ' + exercises.length.toString() + ' 个动作',
+      scheduleSummary: isNextTrainingDay
+        ? plan.name + ' | ' + todayLabel + '今日休息，下一个训练日 ' + resolvedTraining.dayLabel +
+          ' | ' + exercises.length.toString() + ' 个动作'
+        : plan.name + ' | ' + todayLabel + ' | ' + resolvedTraining.dayLabel + ' | ' +
+          exercises.length.toString() + ' 个动作',
       exerciseCount: exercises.length,
       exercises: exercises,
       hasFallback: this.hasFallback(exercises),

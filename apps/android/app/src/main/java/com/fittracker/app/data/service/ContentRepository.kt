@@ -6,6 +6,10 @@ import com.fittracker.app.data.model.ExerciseContent
 import com.fittracker.app.data.model.MuscleGroup
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * 内容库资产（`assets/exercise-content.json`）的顶层 schema。
@@ -48,7 +52,8 @@ object ContentRepository {
     private var equipmentIndex: Map<String, EquipmentItem> = emptyMap()
     private var exerciseIndex: Map<String, ExerciseContent> = emptyMap()
 
-    /** 是否已成功装载过一次（`load` 幂等，重复调用会重建索引）。 */
+    /** 是否已成功装载过一次（`load` 幂等，重复调用会重建索引）。跨线程读写（IO 装载/主线程查询），故 @Volatile。 */
+    @Volatile
     var isLoaded: Boolean = false
         private set
 
@@ -59,8 +64,12 @@ object ContentRepository {
      * 时保持原状态不变——由调用方决定是否降级。
      */
     suspend fun load(context: Context) {
-        val text = context.assets.open(ASSET_NAME).bufferedReader().use { it.readText() }
-        val bundle = json.decodeFromString(ExerciseContentBundle.serializer(), text)
+        // 读资产 + 解析 JSON 是 IO/CPU 活：此前无调度器切换，调用方在主线程
+        // （MainActivity 预热、动作库 LaunchedEffect）即在主线程同步解析整份内容库。
+        val bundle = withContext(Dispatchers.IO) {
+            val text = context.assets.open(ASSET_NAME).bufferedReader().use { it.readText() }
+            json.decodeFromString(ExerciseContentBundle.serializer(), text)
+        }
 
         orderedMuscles = bundle.muscles
         orderedEquipment = bundle.equipment
@@ -78,9 +87,14 @@ object ContentRepository {
      * 内容库消费方（计划生成、内容检索等）在依赖内容前调用——此前只有 Library / ExerciseDetail
      * 屏会主动 load，导致「未打开过动作库就生成计划 → 动作全空」（真机验收 2026-10-12 发现）。
      */
+    private val loadMutex = Mutex()
+
     suspend fun ensureLoaded(context: Context) {
         if (isLoaded) return
-        load(context)
+        // 并发守卫：启动预热与首个消费屏可能同时触发，只装载一次。
+        loadMutex.withLock {
+            if (!isLoaded) load(context)
+        }
     }
 
     /** 全部肌群（种子顺序）。 */

@@ -85,10 +85,6 @@ data class FtSettingsSection(
  */
 object FtSettingsModel {
 
-    /** `.st-back` 的 `aria-label`（L374），中文值逐字取自源码。 */
-    @StringRes
-    val BACK_A11Y_RES = R.string.settings_a11y_back
-
     /** `.st-title`（L377）。 */
     @StringRes
     val TITLE_RES = R.string.settings_title

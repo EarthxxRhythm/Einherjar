@@ -2,19 +2,17 @@
  * NavBarGeometry —— 底部导航（胶囊轨道 + 右侧训练键）的几何与手势纯函数层。
  *
  * ── 为什么单独成文件 ───────────────────────────────────────────
- * v3 底栏要同时满足四件事：①两端（ArkUI / Compose）几何逐值一致；②393dp 参考屏与 Mimo
- * 实测吻合；③窄屏 320dp 压格子不裁切；④拖动/甩动/形变的行为可断言。前三条都不该藏在组件的
+ * F1 底栏要同时满足四件事：①两端（ArkUI / Compose）几何逐值一致；②390dp 参考屏与 F1
+ * 规格吻合；③窄屏 320dp 压格子不裁切；④拖动/甩动/形变的行为可断言。前三条都不该藏在组件的
  * build 里——组件只管「把值画出来」。Android 侧 `FtNavGeometry.kt` 是逐行同构实现，
  * `tools/check-nav-parity.test.mjs` 直接比对两份源码里的常量字面量与布局规则。
  *
- * ── v3 的来源（2026-12-05）────────────────────────────────────
- * 用户口径：「位置、大小、间距按 DJI Mimo 来」。参考值取自
- * design/research/dji-mimo/dji-mimo-navigation-spec.md（Mimo @ 393pt 实测），
- * 规格 design/specs/fittracker-nav-v3-mimo.md。与 v2 的差别是「整组居中 + 节距 65.5」，
- * 不再「轨道贴左、训练键贴右」。
- *
- * 关键自洽：`272 + 9 + 63 = 344`，`(393 − 344) / 2 = 24.5` —— 与 Mimo 实测两侧留白
- * 完全一致，说明这组数不是拼出来的。
+ * ── F1 的来源（Cindy 规格，2026-12-22 用户批准实施）────────────
+ * DJI 式悬浮毛玻璃胶囊：格 62×48、轨道 262×60、图标 22、训练键 60、间距 10。
+ * 关键自洽：`262 + 10 + 60 = 332`；390 参考宽整组居中，两侧各 29。
+ * 注：F1 渲染图里胶囊是 flex 撑满左右 16，格子靠 space-around 分布；本实现保留既有
+ * 「整组居中 + 窄屏压格子」求解器，故 390 时两侧为 29 而非 16（格宽/轨道/键径按 F1）。
+ * 此前的 2026-12-10 紧凑口径（格 52 / 轨道 218 / 键 63）与 v3/Mimo 口径均不再使用。
  *
  * ── 坐标约定 ─────────────────────────────────────────────────
  * 「内容坐标」= 轨道内部、已扣掉 BORDER + CAPSULE_PAD 的坐标（0 = 第一格左边缘）。
@@ -26,35 +24,47 @@
  */
 
 /**
- * 参考几何常量（393dp 屏，Mimo 实测）。两端必须逐值相同。
+ * 参考几何常量（390dp 屏，F1 规格）。两端必须逐值相同。
  *
- * 注意 `SLOT_WIDTH` 是**参考值**：320dp 窄屏会压到 51.5（见 `resolveNavLayout`），
+ * 注意 `SLOT_WIDTH` 是**参考值**：320dp 窄屏会压到 51（见 `resolveNavLayout`），
  * 所以任何用到格宽的公式都必须从 `NavLayout.slotWidth` 取，不要直接读这个常量。
  */
 export class NavMetrics {
-  /** 轨道描边宽（算在组件尺寸内，两端都是）。 */
-  static readonly BORDER: number = 1
+  /** 轨道描边宽：2026-12-26 真机反馈去描边、柔阴影（覆盖 F1 1px 描边），恒为 0。原描边占的 1vp 并入内边距，外尺寸不变。 */
+  static readonly BORDER: number = 0
 
-  /** 滑块与轨道内壁的缝。 */
-  static readonly CAPSULE_PAD: number = 4
+  /** 胶囊左右内边距：F1 为 6，去描边后并入原描边 1 → 7（内容区原点与轨道宽不变）。 */
+  static readonly CAPSULE_PAD: number = 7
 
-  /** 参考格宽 = 节距（393dp 屏）。 */
-  static readonly SLOT_WIDTH: number = 65.5
+  /** 胶囊上下内边距：(60 − 48) / 2 = 6（去描边后），使内容高恰为 48。 */
+  static readonly CAPSULE_PAD_VERTICAL: number = 6
 
-  /** 轨道高（Mimo 条高 13.3% × 393 ≈ 52–54，取 54）。 */
-  static readonly TRACK_HEIGHT: number = 54
+  /**
+   * 参考格宽 = 节距（F1：单 Tab 62×48）。轨道 262，组 332，390 时两侧各 29。
+   * 320 窄屏压到 51（见 resolveNavLayout），仍 ≥ 44 触控下限。
+   */
+  static readonly SLOT_WIDTH: number = 62
 
-  /** 选中滑块：48 正圆（Mimo 选中圆 12.3%）。比内容高 44 还大 4，靠居中溢出到内边距里。 */
+  /** 轨道高（F1：60，与训练圆钮同高、底部对齐）。 */
+  static readonly TRACK_HEIGHT: number = 60
+
+  /** 选中滑块：48 正圆（F1 单 Tab 高 48 / 圆角 24），在 62 格内居中。 */
   static readonly INDICATOR_SIZE: number = 48
 
-  /** 图标边长（Mimo 图标 4.94% ≈ 19.4，取 20）。 */
-  static readonly TAB_ICON_SIZE: number = 20
+  /** Tab 图标边长（F1：22）。 */
+  static readonly TAB_ICON_SIZE: number = 22
 
-  /** 训练键直径（Mimo FAB 16.0%），比轨道高 9。 */
-  static readonly WORKOUT_SIZE: number = 63
+  /** 训练圆钮图标边长（2026-12-26 用户要求 26→32，覆盖 F1 26；圆钮 60 不变，每边留白 14）。 */
+  static readonly WORKOUT_ICON_SIZE: number = 32
 
-  /** 轨道与训练键的间距：**固定 9**，不再弹性拉伸。 */
-  static readonly MIN_GAP: number = 9
+  /** 底栏距屏幕底（F1：22，外加系统手势条安全区由壳层处理）。 */
+  static readonly BOTTOM_INSET: number = 22
+
+  /** 训练圆钮直径（F1：60×60，与胶囊同高）。 */
+  static readonly WORKOUT_SIZE: number = 60
+
+  /** 轨道与训练键的间距（F1：**固定 10**，不弹性拉伸）。 */
+  static readonly MIN_GAP: number = 10
 
   /** 组（轨道+间距+训练键）贴屏幕左右的最小留白。 */
   static readonly SIDE_PADDING: number = 16
@@ -104,10 +114,10 @@ export class NavMetrics {
   static readonly HIGHLIGHT_HOLD_MAX: number = 400
 
   /**
-   * 参考轨道宽 = 65.5×4 + 4×2 + 1×2 = 272（**不含**间距与训练键）。
-   * 由 `resolveNavLayout` 按屏宽重算；这条常量只在 393dp 参考屏下成立。
+   * 参考轨道宽 = 62×4 + 6×2 + 1×2 = 262（**不含**间距与训练键）。
+   * 由 `resolveNavLayout` 按屏宽重算；这条常量只在参考屏下成立。
    */
-  static readonly TRACK_WIDTH: number = 272
+  static readonly TRACK_WIDTH: number = 262
 }
 
 /**
@@ -117,19 +127,19 @@ export class NavMetrics {
  * ②<376dp 时压格子保不裁切。把结果对象传下去，组件只读不算。
  */
 export class NavLayout {
-  /** 实际格宽（节距）。320dp 时为 51.5，393dp 时为 65.5。 */
+  /** 实际格宽（节距）。320dp 时为 51，390dp 及以上为 62。 */
   slotWidth: number = NavMetrics.SLOT_WIDTH
   /** 轨道宽 = slotWidth×4 + 内边距 + 描边。 */
   trackWidth: number = NavMetrics.TRACK_WIDTH
-  /** 轨道高，恒定 54。 */
+  /** 轨道高，恒定 60。 */
   trackHeight: number = NavMetrics.TRACK_HEIGHT
   /** 滑块直径，恒定 48。 */
   indicatorSize: number = NavMetrics.INDICATOR_SIZE
-  /** 图标边长，恒定 20。 */
+  /** Tab 图标边长，恒定 22。 */
   iconSize: number = NavMetrics.TAB_ICON_SIZE
-  /** 训练键直径，恒定 63。 */
+  /** 训练圆钮直径，恒定 60。 */
   workoutSize: number = NavMetrics.WORKOUT_SIZE
-  /** 轨道与训练键的间距，恒定 9。 */
+  /** 轨道与训练键的间距，恒定 10。 */
   gap: number = NavMetrics.MIN_GAP
   /** 组左侧（=右侧）的屏幕留白。 */
   sideInset: number = NavMetrics.SIDE_PADDING
@@ -139,29 +149,29 @@ export class NavLayout {
     return this.trackWidth - NavMetrics.BORDER * 2 - NavMetrics.CAPSULE_PAD * 2
   }
 
-  /** 轨道内容高（扣描边与内边距）：54 − 2 − 8 = 44，滑块 48 上下各溢出 2。 */
+  /** 轨道内容高（扣描边与竖向内边距）：60 − 2 − 10 = 48，恰为单 Tab 高。 */
   contentHeight(): number {
-    return this.trackHeight - NavMetrics.BORDER * 2 - NavMetrics.CAPSULE_PAD * 2
+    return this.trackHeight - NavMetrics.BORDER * 2 - NavMetrics.CAPSULE_PAD_VERTICAL * 2
   }
 
-  /** 组总宽 = 轨道 + 间距 + 训练键（393dp 时为 344）。 */
+  /** 组总宽 = 轨道 + 间距 + 训练键（参考屏为 332）。 */
   groupWidth(): number {
     return this.trackWidth + this.gap + this.workoutSize
   }
 }
 
 /**
- * 按可用宽度求解布局（v3 核心，两端同式）。
+ * 按可用宽度求解布局（两端同式，F1 数值）。
  *
  * ```
  * W'      = min(W, 440)                       // 超宽屏组不再变宽
- * group   = 272 + 9 + 63 = 344                // 参考组宽
- * 若 W' − 2×16 ≥ group：  slot = 65.5，sideInset = max(16, (W' − group) / 2)
- * 否则（窄屏）：          slot = (W − 32 − 9 − 63 − 8 − 2) / 4，sideInset = 16
+ * group   = 262 + 10 + 60 = 332               // 参考组宽
+ * 若 W' − 2×16 ≥ group：  slot = 62，sideInset = max(16, (W' − group) / 2)
+ * 否则（窄屏）：          slot = (W − 32 − 10 − 60 − 12 − 2) / 4，sideInset = 16
  * ```
  *
- * 320dp：slot 51.5、轨道 216、组 288、两侧 16（320 − 288 = 32 ✓ 不裁切）。
- * 393dp：slot 65.5、轨道 272、组 344、两侧 24.5（与 Mimo 实测一致）。
+ * 320dp：slot 51、轨道 218、组 288、两侧 16（恰好占满，不裁切；51 ≥ 44）。
+ * 390dp：slot 62、轨道 262、组 332、两侧 29（整组居中）。
  */
 export function resolveNavLayout(availableWidth: number): NavLayout {
   const layout: NavLayout = new NavLayout()
@@ -233,8 +243,8 @@ export function jellyStretch(velocityInSlots: number, brakingInSlots: number): n
 /**
  * 横向形变上限：滑块（含 lift 放大后）不得超出格宽。
  *
- * 393vp：`65.5 / (48 × 1.06) − 1 = 0.287` > `JELLY_MAX`，上限不生效；
- * 320vp：`51.5 / (48 × 1.06) − 1 = 0.012`，拉伸几乎被压平（窄屏不能顶到相邻格）。
+ * 390vp：`62 / (48 × 1.06) − 1 = 0.218` > `JELLY_MAX`，上限不生效（形变夹在 0.20）；
+ * 320vp：`51 / (48 × 1.06) − 1 = 0.002`，拉伸几乎被压平（窄屏不能顶到相邻格）。
  */
 export function maxStretch(lift: number, indicatorSize: number, slotWidth: number): number {
   if (lift <= 0 || indicatorSize <= 0) {
@@ -279,7 +289,7 @@ export function indicatorOffsetX(position: number, slotWidth: number): number {
 /**
  * 滑块位置（槽位坐标）→ **应该染成主色的那一格**。
  *
- * 「选中态只由滑块表达」（FlClash 路线：镜片内副本染色、镜片外全灰）：颜色跟滑块中心落在
+ * 「选中态只由滑块表达」（F1：滑块下图标纯白、其余 62% 白）：颜色跟滑块中心落在
  * 哪一格，不跟 `currentKey`——后者会在拖动中读出两个选中。越界时夹回两端。
  */
 export function litTabIndex(position: number): number {
@@ -355,16 +365,16 @@ export function projectThrow(fingerPosition: number, velocityInSlots: number): n
 /**
  * 底部 dock（胶囊浮层）给**可滚动内容**让出的高度。
  *
- * v5 起底栏是浮层、内容穿到屏幕底；各内容组件在列表末尾补这段留白，
+ * 底栏是浮层、内容穿到屏幕底；各内容组件在列表末尾补这段留白，
  * 保证最后一张卡片能滚到胶囊上方（注意：留白要**随内容滚动**，不是把整页上推）。
  *
- * = 训练键 63 + 上下内边距 8×2 + 8 呼吸 = 87（393vp 参考屏；窄屏同样 87，与格宽无关）。
+ * F1：= 距底 22 + 胶囊高 60 + 14 呼吸 = 96（与格宽无关，窄屏同样 96）。
  */
-export const DOCK_INSET: number = NavMetrics.WORKOUT_SIZE + 16 + 8
+export const DOCK_INSET: number = NavMetrics.BOTTOM_INSET + NavMetrics.WORKOUT_SIZE + 14
 
-/** 参考屏（393dp）下的整行占宽：组 344 + 两侧各 24.5 = 393。 */
+/** 参考屏（390dp）下的整行占宽：组 332 + 两侧各 29 = 390。 */
 export function referenceRowWidth(): number {
-  const layout: NavLayout = resolveNavLayout(393)
+  const layout: NavLayout = resolveNavLayout(390)
   return layout.groupWidth() + layout.sideInset * 2
 }
 

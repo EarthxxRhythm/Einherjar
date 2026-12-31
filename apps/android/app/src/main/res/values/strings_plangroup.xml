@@ -14,8 +14,6 @@
 <resources>
 
     <!-- 顶栏 / 返回 -->
-    <!-- `.pgd-back` 的 `aria-label`（OD 新版 L390） -->
-    <string name="plangroup_a11y_back">返回计划组</string>
 
     <!-- 概要卡（`.pgd-summary`，OD 新版 L172-193） -->
     <string name="plangroup_summary_label">计划组</string>
@@ -107,7 +105,7 @@
     <!-- 底部 CTA（`.pgd-cta`，OD 新版 L299-321） -->
     <string name="plangroup_cta_use">使用此计划</string>
     <!-- 当前计划文案（真实落盘并回读校验通过后置灰，不再自动复原） -->
-    <string name="plangroup_cta_used">已切换到此计划</string>
+    <string name="plangroup_cta_used">已启用</string>
 
     <!-- 浮层（`.pgd-toast`，OD 新版 L324-342）：`%1$s` 动作名 -->
     <string name="plangroup_toast_exercise">原型：查看「%1$s」详情</string>
@@ -117,4 +115,54 @@
     <string name="plangroup_toast_switch_failed">切换未完成，请重试</string>
 
     <string name="plangroup_not_found">未找到该计划</string>
+
+    <!-- F 封面 / E2 选择器（2026-12-27） -->
+    <string name="plangroup_heading_day">%1$s · %2$s</string>
+    <string name="plangroup_heading_next">下个训练日 · %1$s %2$s</string>
+    <string name="plangroup_weekday_short_mon">周一</string>
+    <string name="plangroup_weekday_short_tue">周二</string>
+    <string name="plangroup_weekday_short_wed">周三</string>
+    <string name="plangroup_weekday_short_thu">周四</string>
+    <string name="plangroup_weekday_short_fri">周五</string>
+    <string name="plangroup_weekday_short_sat">周六</string>
+    <string name="plangroup_weekday_short_sun">周日</string>
+    <string name="plangroup_weekday_full_mon">周一</string>
+    <string name="plangroup_weekday_full_tue">周二</string>
+    <string name="plangroup_weekday_full_wed">周三</string>
+    <string name="plangroup_weekday_full_thu">周四</string>
+    <string name="plangroup_weekday_full_fri">周五</string>
+    <string name="plangroup_weekday_full_sat">周六</string>
+    <string name="plangroup_weekday_full_sun">周日</string>
+    <string name="plangroup_picker_a11y_rest">%1$s 休息</string>
+    <string name="plangroup_picker_a11y_training">%1$s %2$s %3$s%4$s</string>
+    <string name="plangroup_picker_a11y_selected">已选中</string>
+    <string name="plangroup_picker_a11y_unselected">未选中</string>
+    <string name="plangroup_picker_a11y_today">，今天</string>
+    <string name="plangroup_exercise_a11y_clickable">%1$s，%2$s</string>
+    <string name="plangroup_exercise_a11y_static">%1$s，%2$s</string>
+    <string name="plangroup_exercise_view_detail">查看动作详情</string>
+    <string name="plangroup_plan_name_upper_lower">二分化（上下肢）</string>
+    <string name="plangroup_plan_name_ppl">三分化</string>
+    <string name="plangroup_plan_name_split_4">四分化</string>
+    <string name="plangroup_plan_name_split_5">五分化</string>
+    <string name="plangroup_audience_upper_lower">初中级健身者</string>
+    <string name="plangroup_audience_ppl">新手与进阶爱好者</string>
+    <string name="plangroup_audience_split_4">中高级健身者</string>
+    <string name="plangroup_audience_split_5">中高级健身者</string>
+    <string name="plangroup_day_label_upper_lower_0">上肢A</string>
+    <string name="plangroup_day_label_upper_lower_1">下肢A</string>
+    <string name="plangroup_day_label_upper_lower_2">上肢B</string>
+    <string name="plangroup_day_label_upper_lower_3">下肢B</string>
+    <string name="plangroup_day_label_ppl_0">胸肩三头</string>
+    <string name="plangroup_day_label_ppl_1">背后束二头</string>
+    <string name="plangroup_day_label_ppl_2">腿（后侧为主）</string>
+    <string name="plangroup_day_label_split_4_0">胸 + 三头</string>
+    <string name="plangroup_day_label_split_4_1">背 + 二头</string>
+    <string name="plangroup_day_label_split_4_2">腿</string>
+    <string name="plangroup_day_label_split_4_3">肩 + 臂</string>
+    <string name="plangroup_day_label_split_5_0">胸部</string>
+    <string name="plangroup_day_label_split_5_1">背部</string>
+    <string name="plangroup_day_label_split_5_2">腿部</string>
+    <string name="plangroup_day_label_split_5_3">肩部</string>
+    <string name="plangroup_day_label_split_5_4">手臂</string>
 </resources>

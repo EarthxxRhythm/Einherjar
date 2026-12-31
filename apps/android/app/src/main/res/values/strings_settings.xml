@@ -11,8 +11,6 @@
 
     <!-- 顶栏 / 页脚 -->
     <string name="settings_title">设置</string>
-    <!-- `.st-back` 的 `aria-label`（原型 L374） -->
-    <string name="settings_a11y_back">返回个人页</string>
     <!-- `.st-foot-note`（原型 L465） -->
     <string name="settings_foot_note">训练数据与身体数据保存在本机；登录后自动同步。</string>
 

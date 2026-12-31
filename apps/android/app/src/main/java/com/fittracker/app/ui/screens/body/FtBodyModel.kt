@@ -84,10 +84,6 @@ object FtBodyModel {
 
     // ── 顶栏与卡片文案资源（L301-422） ────────────────────────────
 
-    /** `.bd-back` 的 `aria-label`（L301）。 */
-    @StringRes
-    val BACK_A11Y_RES = R.string.body_a11y_back
-
     /** `.bd-title`（L304）。 */
     @StringRes
     val TITLE_RES = R.string.body_title

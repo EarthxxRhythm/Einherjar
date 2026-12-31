@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.fittracker.app.ui.LocalDockInset
 import com.fittracker.app.R
 import com.fittracker.app.data.persist.JsonStore
 import com.fittracker.app.data.persist.appDataStore
@@ -174,12 +175,27 @@ fun ProfileScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .background(FtColor.ink0) // `.appshell` 底 var(--ink-0) = #0B0F13（L206）
-            // 与鸿蒙 ProfileContent.ets:75 对齐：53/30。
-            // 安卓是 edge-to-edge，内容从屏幕物理顶端起算，故直接写 53；鸿蒙那边是 53 - topInset。
-            .padding(start = 16.dp, end = 16.dp, top = 53.dp, bottom = 30.dp),
+            // 与鸿蒙 ProfileContent.ets:75 对齐：53/30；底部再补 `LocalDockInset`（底栏是浮层）。
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = 53.dp,
+                bottom = 30.dp + LocalDockInset.current,
+            ),
         // 与鸿蒙 `Column({ space: 16 })` 对齐。
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // 身份英雄卡（v2 重新设计）：头像/目标/编辑/经验/设置收进一张卡，
+        // 不再是浮在页面底上的散件。
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(FtColor.levelCard)
+                .padding(18.dp)
+                .enterFromBelow(headIn),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
         ProfileHead(
             name = name,
             avatarInitial = avatarInitial,
@@ -202,6 +218,7 @@ fun ProfileScreen(
             if (vm.experienceLabel.isNotEmpty()) {
                 ExperienceBadge(label = vm.experienceLabel)
             }
+        }
         }
         WeekOverviewCard(
             value = weekValue,
@@ -320,7 +337,6 @@ private fun ExperienceBadge(label: String, modifier: Modifier = Modifier) {
         modifier = modifier
             .clip(FtShape.pill)
             .background(ExperienceBadgeFill)
-            .border(1.dp, FtColor.line10, FtShape.pill)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
         Text(
@@ -350,7 +366,6 @@ private fun EditChip(onClick: () -> Unit) {
             }
             .clip(FtShape.pill)
             .background(EditChipFill)
-            .border(1.dp, FtColor.line10, FtShape.pill)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
@@ -388,7 +403,6 @@ private fun SettingsButton(onClick: () -> Unit) {
             }
             .clip(CircleShape)
             .background(IconButtonFill)
-            .border(1.dp, FtColor.glass8, CircleShape)
             .semantics { contentDescription = a11yLabel }
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -417,7 +431,6 @@ private fun WeekOverviewCard(
             // elevation 阴影会产生可测暗带（home 判例）——按原型剖面移除
             .clip(FocusShape)
             .background(CardFill) // 末尾覆盖层 L1229-1232：rgba(255,255,255,.031)
-            .border(1.dp, FtColor.line10, FocusShape)
             .padding(18.dp), // 与鸿蒙 ProfileContent.ets 对齐：18
         // 弹性撑满：卡片被拉伸时多出的高度摊到内部各组之间，而不是堆在卡片末尾。
         verticalArrangement = Arrangement.SpaceBetween,
@@ -549,7 +562,6 @@ private fun AchievementsCard(
             .fillMaxWidth()
             .clip(FtShape.panel)
             .background(CardFill)
-            .border(1.dp, FtColor.line10, FtShape.panel)
             .padding(16.dp), // 与鸿蒙 ProfileContent.ets 对齐：16
         // 弹性撑满：多出的高度摊到标题与各成就行之间。
         verticalArrangement = Arrangement.SpaceBetween,
@@ -656,15 +668,26 @@ private fun AchievementRow(
 /** `.shortcuts { display:flex; gap:8px }`（L423）。 */
 @Composable
 private fun Shortcuts(onNavigate: (String) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    // 快捷入口改分组列表（v2）：一张卡、行间发丝分隔，替代并排小按钮。
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(FtColor.levelCard)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        FtProfileModel.SHORTCUTS.forEach { shortcut ->
+        FtProfileModel.SHORTCUTS.forEachIndexed { index, shortcut ->
+            if (index > 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(FtColor.divider),
+                )
+            }
             ShortcutButton(
                 shortcut = shortcut,
-                // 弹性撑满：卡片被拉伸时按钮一起长高（fillMaxHeight），空白不落在卡片内。
-                modifier = Modifier.weight(1f).fillMaxHeight(), // `.shortcut { flex:1 1 0 }`（L425）
+                modifier = Modifier.fillMaxWidth(),
                 onClick = { onNavigate(shortcut.route) },
             )
         }
@@ -692,14 +715,13 @@ private fun ShortcutButton(
 
     Row(
         modifier = modifier
-            .height(46.dp) // `height: 46px`（L427）
+            .height(52.dp) // 列表行高（v2）
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .clip(ShortcutShape) // `border-radius: 16px`（L433）
-            .background(ShortcutFill) // `background: rgba(255,255,255,.047)`（L431）
-            .border(1.dp, FtColor.line10, ShortcutShape) // `border: 1px solid var(--line-10)`（L432）
+            .background(Color.Transparent) // 分组列表行，面由卡承担
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp), // `padding: 0 12px`（L434）
         verticalAlignment = Alignment.CenterVertically, // align-items: center（L429）
@@ -742,24 +764,27 @@ private fun ProfileIcon(kind: FtProfileIcon, modifier: Modifier, color: Color) {
     }
 }
 
-/** `#i-settings`（L1255-1258）：圆心 r3 + 八根辐条，描边 1.8，圆头。 */
+/**
+ * 设置图标 tune（2026-12-27 用户选定，双端统一）：24 viewBox，三杆 y=7/12/17、x 3–21，
+ * 空心旋钮 r2.8 位于 x=16/8/14，描边 2、圆头；杆线在旋钮边缘断开（旋钮内不穿线）。
+ * 与鸿蒙 rawfile pencil-tune-settings.svg 同几何同色（白 70%）。
+ */
 @Composable
 private fun SettingsIcon(modifier: Modifier, color: Color) {
     Canvas(modifier = modifier) {
         val k = size.minDimension / VIEW
-        val w = STROKE_ICON * k
-        drawCircle(color, radius = 3f * k, center = Offset(12f * k, 12f * k), style = Stroke(w))
-        val spokes = Path().apply {
-            moveTo(12f * k, 2.8f * k); lineTo(12f * k, 5.2f * k)
-            moveTo(12f * k, 18.8f * k); lineTo(12f * k, 21.2f * k)
-            moveTo(4.9f * k, 4.9f * k); lineTo(6.6f * k, 6.6f * k)
-            moveTo(17.4f * k, 17.4f * k); lineTo(19.1f * k, 19.1f * k)
-            moveTo(2.8f * k, 12f * k); lineTo(5.2f * k, 12f * k)
-            moveTo(18.8f * k, 12f * k); lineTo(21.2f * k, 12f * k)
-            moveTo(4.9f * k, 19.1f * k); lineTo(6.6f * k, 17.4f * k)
-            moveTo(17.4f * k, 6.6f * k); lineTo(19.1f * k, 4.9f * k)
+        val w = 2f * k
+        val rows = listOf(7f to 16f, 12f to 8f, 17f to 14f) // y to 旋钮 cx
+        val lines = Path().apply {
+            for ((y, cx) in rows) {
+                moveTo(3f * k, y * k); lineTo((cx - 2.8f) * k, y * k)
+                moveTo((cx + 2.8f) * k, y * k); lineTo(21f * k, y * k)
+            }
         }
-        drawPath(spokes, color, style = Stroke(w, cap = StrokeCap.Round))
+        drawPath(lines, color, style = Stroke(w, cap = StrokeCap.Round))
+        for ((y, cx) in rows) {
+            drawCircle(color, radius = 2.8f * k, center = Offset(cx * k, y * k), style = Stroke(w))
+        }
     }
 }
 
@@ -918,7 +943,7 @@ private fun ChevronIcon(modifier: Modifier, color: Color) {
  * `.card` / `.card.focus` 的统一底色（末尾覆盖层 L1229-1232）：`rgba(255,255,255,.031)`。
  * AA = round(.031 × 255) = round(7.905) = 8 = 0x08 → `0x08FFFFFF`。
  */
-private val CardFill = Color(0x08FFFFFF)
+private val CardFill = FtColor.levelCard // v2 卡级面
 
 /** `.p-settings` 底 `rgba(255,255,255,.047)`（L263）：AA = round(11.985) = 12 = 0x0C → `0x0CFFFFFF`。 */
 private val IconButtonFill = Color(0x0CFFFFFF)

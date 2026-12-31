@@ -63,6 +63,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -115,6 +116,7 @@ import com.fittracker.app.data.service.WorkoutDraftService
 import com.fittracker.app.data.service.WorkoutDraftSnapshot
 import com.fittracker.app.notifications.checkAndNotifyAchievement
 import com.fittracker.app.data.service.hasWorkoutDraftProgress
+import com.fittracker.app.ui.components.buttonFocusRing
 import com.fittracker.app.ui.components.clickableNoRipple
 import com.fittracker.app.ui.components.elapsedSecondsSince
 import com.fittracker.app.ui.screens.library.ExerciseGif
@@ -126,7 +128,6 @@ import com.fittracker.app.ui.screens.workout.draftToActiveState
 import com.fittracker.app.ui.screens.workout.finalizeRecordedWorkout
 import com.fittracker.app.ui.screens.workout.isRecordedDraftResidue
 import com.fittracker.app.ui.screens.workout.loadTodayWorkoutPreview
-import com.fittracker.app.ui.theme.DuTokens
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtShape
@@ -359,6 +360,8 @@ fun ActiveScreen(
             if (draft != null) {
                 WorkoutDraftService.clearDraft(store)
             }
+            // 与预览屏同一口径：有当前计划取预览训练日（今日休息顺延下一个排期日），
+            // 无计划走首练，皆不可用为空态——开始训练练的即预览那套，不回落写死清单。
             val summary = loadTodayWorkoutPreview(store)
             startedAt = System.currentTimeMillis()
             target = summary.exercises.sumOf { it.targetSets }.takeIf { it > 0 } ?: FtActiveModel.TARGET
@@ -369,7 +372,10 @@ fun ActiveScreen(
             records = state.exercises.getOrNull(selectedIndex)
                 ?.let { FtActiveModel.recordsFor(state.exercises, it.plannedExerciseId) }
                 .orEmpty()
-            persistDraft(activeStateToDraft(state, startedAt))
+            // 空态不落草稿：预览 CTA 已禁用，绕过预览直达此处也不留幽灵草稿。
+            if (state.exercises.isNotEmpty()) {
+                persistDraft(activeStateToDraft(state, startedAt))
+            }
         }
     }
 
@@ -1048,7 +1054,6 @@ private fun ExerciseSwitcher(
             // 与同屏体重面板（#13161A + 16dp + 1px white10）不是一套东西。
             shape = FtShape.xl,
             containerColor = FtColor.menuSurface,
-            border = BorderStroke(1.dp, FtColor.white10),
             modifier = Modifier.widthIn(max = maxMenuWidth),
         ) {
             exercises.forEachIndexed { index, exercise ->
@@ -1327,7 +1332,6 @@ private fun DemoCard(workout: ActiveWorkoutState?, selectedIndex: Int, flipAngle
             .height(230.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(DemoCardFill)
-            .border(1.dp, FtColor.line10, RoundedCornerShape(28.dp))
             // 切换动作时沿 Y 轴翻面：中段（侧对屏幕时）换素材
             .graphicsLayer {
                 rotationY = flipAngle
@@ -1335,6 +1339,8 @@ private fun DemoCard(workout: ActiveWorkoutState?, selectedIndex: Int, flipAngle
             },
     ) {
         // 当前动作有 GIF 素材 → 播放真实动作演示（Coil；素材映射见 FtLibraryModel）；无素材/加载失败 → 回落矢量示意
+        // 底部预留 caption 区（caption 高约 42 + 底距 14），Fit 主体不被 overlay 遮挡。
+        Box(modifier = Modifier.fillMaxSize().padding(bottom = 64.dp)) {
         ExerciseGif(
             gifAsset = demoGif,
             iconSize = 40.dp,
@@ -1349,6 +1355,7 @@ private fun DemoCard(workout: ActiveWorkoutState?, selectedIndex: Int, flipAngle
                 )
             },
         )
+        }
 
         Row(
             modifier = Modifier
@@ -1356,7 +1363,6 @@ private fun DemoCard(workout: ActiveWorkoutState?, selectedIndex: Int, flipAngle
                 .padding(start = 14.dp, top = 14.dp) // `.demo-position { top:14px; left:14px }`
                 .clip(FtShape.pill)
                 .background(OverlayBadgeFill)
-                .border(1.dp, FtColor.line10, FtShape.pill)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1380,7 +1386,6 @@ private fun DemoCard(workout: ActiveWorkoutState?, selectedIndex: Int, flipAngle
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(OverlayBadgeFill)
-                .border(1.dp, FtColor.glass8, RoundedCornerShape(16.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1525,7 +1530,8 @@ private fun SetList(records: List<FtSetRecord>, weightUnit: WeightUnit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, FtColor.line10, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(FtColor.levelCard)
                     .padding(16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1564,7 +1570,6 @@ private fun SetRecordRow(record: FtSetRecord, weightUnit: WeightUnit) {
             }
             .height(44.dp) // `min-height: 44px`
             .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, FtColor.glass8, RoundedCornerShape(12.dp))
             .padding(horizontal = 12.dp), // `padding: 10px 12px`
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1675,9 +1680,24 @@ private fun PrimaryButton(
 ) {
     val shape = RoundedCornerShape(16.dp)
     var pressed by remember { mutableStateOf(false) }
-    // Duolingo 硬边厚底：主按钮只用「厚底收平 + 下沉」，不参与缩放。
-    val depth = if (enabled && !pressed) DuTokens.PRESS_DEPTH else 0.dp
-    val shift = if (enabled && pressed) DuTokens.PRESS_SHIFT else 0.dp
+    var focused by remember { mutableStateOf(false) }
+    // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99，时长 120ms。
+    val pressScale by animateFloatAsState(
+        targetValue = if (enabled && pressed) FtMotion.PRESS_CTA_SCALE else 1f,
+        animationSpec = tween(FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
+        label = "active-primary-press-scale",
+    )
+    val faceColor by animateColorAsState(
+        targetValue = if (!enabled) {
+            FtColor.glass6
+        } else if (pressed) {
+            FtColor.accentDeep
+        } else {
+            FtColor.accent
+        },
+        animationSpec = tween(FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
+        label = "active-primary-press-bg",
+    )
     val scope = rememberCoroutineScope()
     var holdTriggered by remember { mutableStateOf(false) }
     var holdEngaged by remember { mutableStateOf(false) }
@@ -1686,25 +1706,15 @@ private fun PrimaryButton(
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp)
+            .buttonFocusRing(shape, focused)
             .graphicsLayer {
-                translationY = shift.toPx()
+                scaleX = pressScale
+                scaleY = pressScale
             }
-            // 有硬边厚底时不再叠模糊阴影——硬边 + 软影两套深度线索同时出现会显脏
             .clip(shape)
-            .background(if (enabled) FtColor.accent else FtColor.glass6)
-            // 硬边厚底（零模糊）：画在按钮面之上，由 clip 收进圆角
-            .drawBehind {
-                if (depth.value > 0f) {
-                    val thickness = depth.toPx()
-                    drawRect(
-                        color = FtColor.accentDeep,
-                        topLeft = Offset(0f, size.height - thickness),
-                        size = Size(size.width, thickness),
-                    )
-                }
-            }
-            // 内容避让厚底，按钮总高不变
-            .padding(bottom = depth)
+            .background(faceColor)
+            .focusable(enabled)
+            .onFocusChanged { focused = it.isFocused }
             // 长按替代 click：按住累计进度，抬起时若未触发才算单击。
             // clickable 与 pointerInput 会互相抢手势，这里只保留后者。
             .pointerInput(enabled) {
@@ -1824,7 +1834,7 @@ private fun RecordModal(
     }
 }
 
-/** `.modal-card` L380-395：342 上限、圆角 28、`modalIn .22s`入场。 */
+/** `.modal-card`：342 上限、圆角 28；入场为 v2 临界弹簧形变（见下）。 */
 @Composable
 private fun ModalCard(
     setNumber: Int,
@@ -1837,22 +1847,27 @@ private fun ModalCard(
     onClose: () -> Unit,
     onComplete: () -> Unit,
 ) {
+    // 入场形变（设计系统 v2 弹窗试点）：临界弹簧 scale 1.06→1 + fade，
+    // 不上移。训练中高频弹窗不用规格的 1.2（那是低频 alert 的量级）。
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { progress.animateTo(1f, tween(FtMotion.DURATION_OVERLAY, easing = FtMotion.EASE_MOTION)) }
+    LaunchedEffect(Unit) {
+        progress.animateTo(
+            1f,
+            spring(FtMotion.ALERT_SPRING_DAMPING, FtMotion.ALERT_SPRING_STIFFNESS),
+        )
+    }
     val closeA11y = stringResource(R.string.active_a11y_close_modal)
 
     Box(
         modifier = Modifier
             .graphicsLayer {
                 alpha = progress.value
-                val s = 0.98f + 0.02f * progress.value
+                val s = 1.06f - 0.06f * progress.value
                 scaleX = s
                 scaleY = s
-                translationY = (1f - progress.value) * 12.dp.toPx()
             }
             .clip(RoundedCornerShape(28.dp))
             .background(ModalCardFill)
-            .border(1.dp, FtColor.line10, RoundedCornerShape(28.dp))
             .shadow(0.dp, RoundedCornerShape(28.dp))
             .padding(20.dp), // `.modal-card { padding: 20px }`
     ) {
@@ -1887,7 +1902,6 @@ private fun ModalCard(
                         .requiredSize(36.dp)
                         .clip(FtShape.pill)
                         .background(FtColor.glass4)
-                        .border(1.dp, FtColor.glass8, FtShape.pill)
                         .semantics { contentDescription = closeA11y } // 原型 `aria-label`（L634）
                         .clickableNoRipple(onClick = onClose),
                     contentAlignment = Alignment.Center,
@@ -1946,7 +1960,6 @@ private fun StepperBox(
         modifier = modifier
             .clip(RoundedCornerShape(17.dp))
             .background(InputBoxFill) // rgba(255,255,255,.0235)
-            .border(1.dp, FtColor.hairline, RoundedCornerShape(17.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp), // `.input-box { gap: 8px }`
     ) {
@@ -1965,51 +1978,16 @@ private fun StepperBox(
                 color = FtColor.accent,
             )
         }
-        Row(
+        // 共享步进器形态（v2）：胶囊轨 + 44 圆键，数值保持 24 突出。
+        com.fittracker.app.ui.components.FtStepper(
+            valueLabel = "$value",
+            onMinus = { onDelta(-1) },
+            onPlus = { onDelta(1) },
+            minusDescription = stringResource(R.string.active_a11y_decrease, label),
+            plusDescription = stringResource(R.string.active_a11y_increase, label),
+            valueFontSize = 24f,
+            expandValue = true,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            StepButton(
-                glyph = "−",
-                contentDescription = stringResource(R.string.active_a11y_decrease, label),
-                onClick = { onDelta(-1) },
-            )
-            Text(
-                text = "$value",
-                color = FtColor.txtHi,
-                fontSize = 24.sp,
-                lineHeight = 24.sp, // 1 × 24px（原型显式声明）
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            )
-            StepButton(
-                glyph = "+",
-                contentDescription = stringResource(R.string.active_a11y_increase, label),
-                onClick = { onDelta(1) },
-            )
-        }
-    }
-}
-
-/** `.stepper .step` L439-452：36×36、圆角 10。 */
-@Composable
-private fun StepButton(glyph: String, contentDescription: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .requiredSize(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(StepFill) // rgba(255,255,255,.031)
-            .border(1.dp, FtColor.hairline, RoundedCornerShape(10.dp))
-            .semantics { this.contentDescription = contentDescription }
-            .clickableNoRipple(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = glyph,
-            color = FtColor.white60,
-            fontSize = 16.sp,
-            lineHeight = 16.sp,
         )
     }
 }
@@ -2193,7 +2171,7 @@ private val SegCurrentBorder = Color(0x8050ECA7)
 private val SegCurrentRing = Color(0x1F50ECA7)
 
 /** 末尾覆盖层 `.demo-card` 底 `rgba(255,255,255,.031)` → round(7.905) = 8 = 0x08 */
-private val DemoCardFill = Color(0x08FFFFFF)
+private val DemoCardFill = FtColor.levelCard // v2 卡级面
 
 /** `.demo-position` / `.demo-caption` 底 `rgba(8,13,17,.82)` → round(209.1) = 209 = 0xD1 */
 private val OverlayBadgeFill = Color(0xD1080D11)
@@ -2202,13 +2180,13 @@ private val OverlayBadgeFill = Color(0xD1080D11)
 private val ModalScrim = Color(0xB8030606)
 
 /** `.modal-card` 底 `#101816` */
-private val ModalCardFill = Color(0xFF101816)
+private val ModalCardFill = FtColor.levelFloating // v2 悬浮级面
 
 /** `.input-box` 底 `rgba(255,255,255,.0235)` → round(5.99) = 6 = 0x06 */
-private val InputBoxFill = Color(0x06FFFFFF)
+private val InputBoxFill = FtColor.levelBlock // v2 块级面（弹窗内嵌）
 
 /** `.stepper .step` 底 `rgba(255,255,255,.031)` → round(7.905) = 8 = 0x08 */
-private val StepFill = Color(0x08FFFFFF)
+private val StepFill = Color.White.copy(alpha = 0.10f) // 与共享步进器键同值
 
 /** `.celebrate` 遮罩 `rgba(11,15,19,.55)` → round(140.25) = 140 = 0x8C */
 private val CelebrateScrim = Color(0x8C0B0F13)

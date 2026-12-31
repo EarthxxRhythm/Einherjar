@@ -1,6 +1,7 @@
 package com.fittracker.app.ui.screens.workout
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -10,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fittracker.app.R
+import com.fittracker.app.ui.components.buttonFocusRing
 import com.fittracker.app.data.model.UserPlan
 import com.fittracker.app.data.model.WorkoutSession
 import com.fittracker.app.data.persist.JsonStore
@@ -73,7 +77,6 @@ import com.fittracker.app.data.service.WorkoutPreviewExercise
 import com.fittracker.app.data.service.WorkoutPreviewSummary
 import com.fittracker.app.data.service.WorkoutSetDraft
 import com.fittracker.app.data.service.hasWorkoutDraftProgress
-import com.fittracker.app.ui.theme.DuTokens
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtShape
@@ -118,15 +121,18 @@ fun WorkoutPreviewScreen(
     val scope = rememberCoroutineScope()
     var workout by remember { mutableStateOf<ActiveWorkoutState?>(null) }
     var planName by remember { mutableStateOf("") }
-    val fallbackPlanName = stringResource(R.string.workout_fallback_plan_name)
+    // 加载完成前列表区留空、CTA 禁用：不拿写死清单或空态文案冒充已加载结果。
+    var loaded by remember { mutableStateOf(false) }
 
-    // 训练域接线：进入时读「当前计划 → 今日训练」，编译为活跃训练预览态
+    // 训练域接线：进入时读「当前计划 → 预览训练日」（今日命中取今日，今日休息取
+    // 该计划下一个排期训练日；无当前计划走首练预览），编译为活跃训练预览态
     // （`ActiveWorkoutService.createState` 的输入契约 `WorkoutPreviewSummary`）。
-    // 无当前计划 / 今日非训练日 → 回落 [fallbackWorkoutPreview]（原型默认「Day 01 · 上肢力量」）。
+    // 无可练动作时 summary 为空态（hasWorkout=false、空列表），绝不回落写死清单。
     LaunchedEffect(Unit) {
         val summary = loadTodayWorkoutPreview(store)
         planName = summary.title
         workout = ActiveWorkoutService.createState(summary)
+        loaded = true
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -139,7 +145,7 @@ fun WorkoutPreviewScreen(
             TopBar(onClose = onBack) // 原型 FT_APP.routes：父屏 home；现在由右上角 × 触发
 
             Text(
-                text = workout?.dayId?.takeIf { it.isNotEmpty() } ?: "Day 01",
+                text = workout?.dayId.orEmpty(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 16.dp),
@@ -160,7 +166,7 @@ fun WorkoutPreviewScreen(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = planName.ifEmpty { fallbackPlanName },
+                text = planName,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp),
@@ -184,8 +190,8 @@ fun WorkoutPreviewScreen(
                     .fillMaxWidth()
                     .padding(top = 16.dp),
             ) {
-                // 训练域接线：有计划时渲染今日计划的真实动作清单（版式仍用 `.pv-group` / `.pv-item`）；
-                // 无计划 / 休息日回落原型默认清单，保持无数据视野与原型一致。
+                // 训练域接线：只渲染预览训练日的真实动作清单（版式仍用 `.pv-group` / `.pv-item`）；
+                // 加载完成仍无动作 → 诚实空态，不再回落原型写死清单。
                 val exercises = workout?.exercises.orEmpty()
                 if (exercises.isNotEmpty()) {
                     ExerciseGroup(label = stringResource(R.string.workout_group_main)) {
@@ -197,22 +203,28 @@ fun WorkoutPreviewScreen(
                             )
                         }
                     }
-                } else {
-                    ExerciseGroup(label = stringResource(R.string.workout_group_warmup)) {
-                        PreviewItem(name = stringResource(R.string.workout_fallback_ex_band_shoulder), meta = "2 × 15")
-                        PreviewItem(name = stringResource(R.string.workout_fallback_ex_scapular_pushup), meta = "2 × 12")
-                    }
-                    ExerciseGroup(label = stringResource(R.string.workout_group_main), modifier = Modifier.padding(top = 18.dp)) {
-                        PreviewItem(name = stringResource(R.string.workout_fallback_ex_bench_press), meta = "4 × 6", current = true)
-                        PreviewItem(name = stringResource(R.string.workout_fallback_ex_incline_db_press), meta = "3 × 8")
-                        PreviewItem(name = stringResource(R.string.workout_fallback_ex_seated_shoulder_press), meta = "3 × 10")
-                        PreviewItem(name = stringResource(R.string.workout_fallback_ex_triceps_pushdown), meta = "3 × 12")
-                    }
+                } else if (loaded) {
+                    Text(
+                        text = stringResource(R.string.workout_empty_title),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 24.dp),
+                        color = FtColor.white54,
+                        fontSize = 15.sp,
+                        lineHeight = 22.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
 
+            // 无可练动作时 CTA 禁用：不带着空清单（更不带着假动作）进训练页。
+            val canStart = loaded && workout?.exercises?.isNotEmpty() == true
+
             Text(
-                text = stringResource(R.string.workout_note),
+                text = stringResource(
+                    if (loaded && !canStart) R.string.workout_empty_note else R.string.workout_note,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 16.dp),
@@ -224,24 +236,43 @@ fun WorkoutPreviewScreen(
             )
 
             val ctaShape = RoundedCornerShape(26.dp) // `.pv-btn-primary` border-radius: 26px
-            // 与鸿蒙 `PencilPreviewPage` 对齐：原来的 elevation 阴影换成 Duolingo 硬边厚底。
-            // 外层是全高的深色底（=厚底），内层亮色块在按下时撑满、厚底被压平并整体下移
-            // （鸿蒙：`border.bottom` 4→0 且 `translate y` +2）。
+            // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99，与鸿蒙
+            // `PencilPreviewPage` 同参。旧版的「外层厚底 + 内层亮块撑满」双层结构已删除。
             val ctaInteraction = remember { MutableInteractionSource() }
             val ctaPressed by ctaInteraction.collectIsPressedAsState()
+            var ctaFocused by remember { mutableStateOf(false) }
+            val ctaScale by animateFloatAsState(
+                targetValue = if (ctaPressed) FtMotion.PRESS_CTA_SCALE else 1f,
+                animationSpec = tween(FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
+                label = "preview-cta-press-scale",
+            )
+            val ctaFace by animateColorAsState(
+                targetValue = when {
+                    !canStart -> FtColor.accent.copy(alpha = 0.35f)
+                    ctaPressed -> FtColor.accentDeep
+                    else -> FtColor.accent
+                },
+                animationSpec = tween(FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
+                label = "preview-cta-press-bg",
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp)
                     .height(52.dp)
+                    .buttonFocusRing(ctaShape, ctaFocused)
                     .graphicsLayer {
-                        translationY = if (ctaPressed) DuTokens.PRESS_SHIFT.toPx() else 0f
+                        scaleX = ctaScale
+                        scaleY = ctaScale
                     }
                     .clip(ctaShape)
-                    .background(FtColor.accentDeep)
+                    .background(ctaFace)
+                    .focusable()
+                    .onFocusChanged { ctaFocused = it.isFocused }
                     .clickable(
                         interactionSource = ctaInteraction,
                         indication = null,
+                        enabled = canStart,
                         onClick = {
                             scope.launch {
                                 // 训练域接线：开工前把活跃训练态落草稿（active 屏据此重入恢复）；
@@ -250,7 +281,7 @@ fun WorkoutPreviewScreen(
                                 // 零进度快照——那是盘上「草稿无进度」这一边缘态的唯一写入点
                                 // （恢复分支拿它没用、hasWorkoutDraftProgress 也判否，纯残留）。
                                 // 不写它，「盘上草稿必有进度」在写入侧即成立；真正开练后
-                                // active 屏进入时会按今日训练落一份带 startedAt 的草稿。
+                                // active 屏进入时会按同一预览口径落一份带 startedAt 的草稿。
                                 val state = workout
                                 val snapshot = if (state != null && state.exercises.isNotEmpty()) {
                                     activeStateToDraft(state, System.currentTimeMillis())
@@ -266,21 +297,13 @@ fun WorkoutPreviewScreen(
                             }
                         },
                     ),
-                contentAlignment = Alignment.TopCenter,
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(if (ctaPressed) 52.dp else 52.dp - DuTokens.PRESS_DEPTH)
-                        .background(FtColor.accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.workout_cta_start),
-                        style = FtType.natural(16f, 700),
-                        color = FtColor.onAccent,
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.workout_cta_start),
+                    style = FtType.natural(16f, 700),
+                    color = if (canStart) FtColor.onAccent else FtColor.onAccent.copy(alpha = 0.6f),
+                )
             }
 
             // `.pv-home-indicator`（原型画布内的 mock home 条）——**明确不复刻**：
@@ -485,42 +508,63 @@ private val EmblemRing = Color(0x4D50ECA7)
 // ── 训练域接线共享件（workout / active 两屏共用；工单 scope 限定 3 屏文件，故不另建文件） ──
 
 /**
- * 由「当前计划 + 今日训练」编译 [WorkoutPreviewSummary]
- * （`ActiveWorkoutService.createState` 的输入契约）。
+ * 编译训练预览 [WorkoutPreviewSummary]（`ActiveWorkoutService.createState` 的输入契约）。
+ * 预览屏与 active 屏新建分支共用本函数，开始训练练的即预览那套。
  *
- * - 有当前计划且今日命中训练日 → 逐动作映射（`plannedExerciseId` = `计划id#日标签#序号`，
- *   `exerciseId` 经 [resolveExerciseId] 由动作名解析，`targetMuscle` 落在 `intensityNote`，
- *   与 [activeStateToDraft] / [draftToActiveState] 的往返口径一致）；
- * - 无当前计划 / 今日非训练日 / 计划日无动作 → [fallbackWorkoutPreview]。
+ * - 有当前计划 → [previewSummaryForPlan]：今日命中取今日，今日休息取该计划下一个
+ *   排期训练日（[TrainingPlanRepository.resolvePreviewDay]），标题=计划名、
+ *   `dayId`=该训练日 `dayLabel`；所有训练日无动作 → 空态摘要；
+ * - 无当前计划 → 首练预览 [firstWorkoutPreview]；首练不可用（有目标 / 解析不足）
+ *   → 空态摘要。任何分支都不回落写死清单。
  *
  * 注：`WorkoutPreviewService`（鸿蒙 Feature #9）尚未移植，故此处就地构造**消费子集**输入，
  * 待其移植后以之替换（字段为本文所用字段的超集，可直接兼容）。
  */
 internal suspend fun loadTodayWorkoutPreview(store: JsonStore): WorkoutPreviewSummary {
     val plan: UserPlan = TrainingPlanRepository.getCurrentPlan(store)
-        ?: return firstWorkoutPreview(store) ?: fallbackWorkoutPreview()
-    val day = TrainingPlanRepository.getTodayTraining(plan) ?: return fallbackWorkoutPreview()
-    val exercises = day.exercises.mapIndexed { index, ref ->
-        WorkoutPreviewExercise(
-            plannedExerciseId = "${plan.id}#${day.dayLabel}#$index",
-            exerciseId = resolveExerciseId(ref.name),
-            name = ref.name,
-            targetSets = ref.sets,
-            targetReps = ref.reps,
-            intensityNote = ref.targetMuscle,
-        )
-    }
-    if (exercises.isEmpty()) {
-        return fallbackWorkoutPreview()
-    }
+        ?: return firstWorkoutPreview(store) ?: emptyWorkoutPreview()
+    return previewSummaryForPlan(plan, TrainingPlanRepository.currentDayOfWeek())
+}
+
+/**
+ * 当前计划 → 预览摘要（纯函数，`todayOfWeek` 可注入以便单测；0=周日…6=周六）。
+ *
+ * 逐动作映射（`plannedExerciseId` = `计划id#日标签#序号`，`exerciseId` 经
+ * [resolveExerciseId] 由动作名解析，`targetMuscle` 落在 `intensityNote`，与
+ * [activeStateToDraft] / [draftToActiveState] 的往返口径一致）。
+ * 计划所有训练日无动作时返回空态：`hasWorkout=false`、空列表，标题仍为计划名。
+ */
+internal fun previewSummaryForPlan(plan: UserPlan, todayOfWeek: Int): WorkoutPreviewSummary {
+    val resolution = TrainingPlanRepository.resolvePreviewDay(plan, todayOfWeek)
+        ?: return emptyWorkoutPreview(planId = plan.id, title = plan.name)
+    val day = plan.days[resolution.dayIndex]
     return WorkoutPreviewSummary(
         hasWorkout = true,
         planId = plan.id,
         dayId = day.dayLabel,
         title = plan.name,
-        exercises = exercises,
+        exercises = day.exercises.mapIndexed { index, ref ->
+            WorkoutPreviewExercise(
+                plannedExerciseId = "${plan.id}#${day.dayLabel}#$index",
+                exerciseId = resolveExerciseId(ref.name),
+                name = ref.name,
+                targetSets = ref.sets,
+                targetReps = ref.reps,
+                intensityNote = ref.targetMuscle,
+            )
+        },
     )
 }
+
+/** 空态摘要：无可练动作时的诚实结果（屏内空态文案 + CTA 禁用），不带任何假动作。 */
+internal fun emptyWorkoutPreview(planId: String = "", title: String = ""): WorkoutPreviewSummary =
+    WorkoutPreviewSummary(
+        hasWorkout = false,
+        planId = planId,
+        dayId = "",
+        title = title,
+        exercises = emptyList(),
+    )
 
 /**
  * 无当前计划时的首练预览（PRD D5 的另一半）。
@@ -531,7 +575,7 @@ internal suspend fun loadTodayWorkoutPreview(store: JsonStore): WorkoutPreviewSu
  * 首页周进度（按 planId + dayId 去重）才能数到这一场。
  *
  * 有目标（未启用计划）的用户不进这一支：目标用户的训练由目标计划承担，启用首练计划会把首页从
- * 目标分支拽到计划分支；他们继续走原有的降级预览。
+ * 目标分支拽到计划分支；他们走空态摘要，不再有写死降级清单。
  */
 private suspend fun firstWorkoutPreview(store: JsonStore): WorkoutPreviewSummary? {
     if (GoalRepository.hasSavedGoal(store)) return null
@@ -556,28 +600,6 @@ private suspend fun firstWorkoutPreview(store: JsonStore): WorkoutPreviewSummary
         exercises = exercises,
     )
 }
-
-/**
- * 无计划时的降级预览——动作取自原型 `fittracker-training-preview.html` 的默认清单首项
- * （「杠铃卧推」），组数对齐 active 屏原型的 6 段进度条（`FtActiveModel.TARGET`）。
- * `dayId` / `title` 留空，由屏内分别回落「Day 01」/「第 1 天 · 上肢力量」文案模板。
- */
-internal fun fallbackWorkoutPreview(): WorkoutPreviewSummary = WorkoutPreviewSummary(
-    hasWorkout = true,
-    planId = "",
-    dayId = "Day 01",
-    title = "",
-    exercises = listOf(
-        WorkoutPreviewExercise(
-            plannedExerciseId = "day01_main_1",
-            exerciseId = resolveExerciseId("杠铃卧推"),
-            name = "杠铃卧推",
-            targetSets = 6,
-            targetReps = "6",
-            intensityNote = "",
-        ),
-    ),
-)
 
 /**
  * 动作名 → 内容库 `exerciseId`：先精确匹配 `nameZh`，再双向子串匹配

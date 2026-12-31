@@ -15,8 +15,6 @@
 
     <!-- 顶栏（`.st-top` L149-173） -->
     <string name="library_title">动作库</string>
-    <!-- `.st-back` 的 `aria-label`（原型 L564） -->
-    <string name="library_a11y_back">返回个人页</string>
     <!-- `.lib-fav-filter` 的 `aria-label`（原型 L568） -->
     <string name="library_a11y_fav_filter">只看收藏</string>
 
@@ -58,6 +56,8 @@
     <!-- `.lib-sheet-media-tag`（原型 L610） -->
     <string name="library_sheet_media_tag">动作演示</string>
     <string name="library_a11y_close">关闭</string>
+    <!-- 计划详情行点击时 exerciseId 解析不到的弹层空态（ExerciseDetailSheet 按 id 重载） -->
+    <string name="library_sheet_not_found">未找到动作</string>
     <!-- 三行键值标签（`.lib-sheet-row .k`，L618-620） -->
     <string name="library_sheet_row_muscles">目标肌群</string>
     <string name="library_sheet_row_equipment">器械</string>

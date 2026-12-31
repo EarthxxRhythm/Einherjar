@@ -1,9 +1,11 @@
 //
 // exercise-photo-sources / build-exercise-gifs-photo 的回归测试。
 //
-// 背景：内容库 102 条动作中原本只有 42 条有演示素材（自制线稿），其余在训练执行页
-// 回退到默认卧推演示。本管线用 free-exercise-db 实拍照补齐缺口，产物为
-// rawfile/exercise-gifs-photo/*.gif，由 ExerciseGifCatalog 的实拍组消费。
+// 背景：内容库 119 条动作，演示素材为 AI 生成原创插画 GIF（深色背景、目标肌红色、
+// 姿势三档画幅），产物在 rawfile/exercise-gifs-photo/*.gif（目录名沿用旧实拍套系，
+// 免改 catalog/同步脚本路径），由 ExerciseGifCatalog 消费。旧 free-exercise-db
+// 实拍套系（101 条）已整体替换；exercise-photo-sources.json 映射表保留作历史来源登记，
+// 不再是素材全集（鸟狗式等旧缺口已由 AI 素材补齐）。
 //
 // 为什么这么测：映射表是人工核对的**数据契约**，素材是**离线产物**——两者都容易在
 // 后续维护中悄悄漂移（改了映射忘了重跑、删了素材忘了改映射）。因此断言落在
@@ -106,21 +108,21 @@ test('映射表的每条可用条目都能在内容库里找到，且互不重�
   assert.ok(usable.length >= 101, '可用映射条目数异常偏少: ' + usable.length)
 })
 
-test('每条映射对应一个真实存在的素材文件（无缺口、无孤儿）', function () {
+test('每条映射对应一个真实存在的素材文件，素材目录共 119 个', function () {
   const missing = usable.filter((s) => !photoFiles.has(gifIdOf(s.exerciseId))).map((s) => gifIdOf(s.exerciseId))
   assert.deepEqual(missing, [], '映射有、素材文件缺失: ' + missing.join(', '))
-
-  const expected = new Set(usable.map((s) => gifIdOf(s.exerciseId)))
-  const orphan = [...photoFiles].filter((f) => !expected.has(f))
-  assert.deepEqual(orphan, [], '素材目录有、映射表无（孤儿文件）: ' + orphan.join(', '))
+  // AI 素材全集 119 个，旧映射表（101 条）只是其子集，不再要求一一对应。
+  assert.equal(photoFiles.size, 119, '素材目录应有 119 个 GIF，实际 ' + photoFiles.size)
 })
 
-test('catalog 的实拍组与映射表逐一对应，不多不少', function () {
-  assert.equal(photoGroups.length, usable.length,
-    `catalog 实拍组 ${photoGroups.length} 条 vs 映射表 ${usable.length} 条——改了映射须重新生成 catalog`)
-  const catalogIds = photoGroups.map((g) => g.gifId).sort()
-  const mapIds = usable.map((s) => gifIdOf(s.exerciseId)).sort()
-  assert.deepEqual(catalogIds, mapIds, 'catalog 实拍组的 gifId 集合与映射表不一致')
+test('catalog 共 119 条且覆盖旧映射表全部条目', function () {
+  assert.equal(photoGroups.length, 119,
+    `catalog 应有 119 条，实际 ${photoGroups.length} 条`)
+  const catalogIds = new Set(photoGroups.map((g) => g.gifId))
+  const missing = usable.map((s) => gifIdOf(s.exerciseId)).filter((id) => !catalogIds.has(id))
+  assert.deepEqual(missing, [], 'catalog 缺旧映射表条目: ' + missing.join(', '))
+  const noFile = [...catalogIds].filter((id) => !photoFiles.has(id))
+  assert.deepEqual(noFile, [], 'catalog 指向不存在的素材文件: ' + noFile.join(', '))
 })
 
 test('catalog 实拍组的每个条目都至少有一个中文名', function () {
@@ -157,7 +159,7 @@ test('未命中与空串回退到默认演示素材（且该文件必须真实�
     'catalog 的 DEFAULT_EXERCISE_GIF_ID 在 photo 目录中不存在，回退会失效')
 })
 
-test('内容库覆盖率不低于 101/102（本管线的核心收益）', function () {
+test('内容库覆盖率 119/119 全覆盖', function () {
   let hit = 0
   const miss = []
   for (const e of lib) {
@@ -165,11 +167,10 @@ test('内容库覆盖率不低于 101/102（本管线的核心收益）', functi
     if (findIn(photoGroups, n)) hit++
     else miss.push(e.exerciseId + '/' + e.nameZh)
   }
-  assert.equal(hit, 101,
-    `覆盖率 ${hit}/102；未覆盖: ${miss.join(', ')}`)
-  // 唯一允许的缺口必须是源库确实没有的动作。
-  assert.deepEqual(miss, ['ex_bird_dog/鸟狗式'],
-    '未覆盖集合与预期不符（源库无鸟狗式，其余应全部覆盖）')
+  assert.equal(lib.length, 119, '内容库应有 119 条，实际 ' + lib.length)
+  assert.equal(hit, 119,
+    `覆盖率 ${hit}/119；未覆盖: ${miss.join(', ')}`)
+  assert.deepEqual(miss, [], '应全覆盖（含旧缺口鸟狗式），未覆盖: ' + miss.join(', '))
 })
 
 test('素材目录常量与磁盘内容一致', function () {
@@ -200,36 +201,46 @@ test('映射表声明了素材来源与授权口径', function () {
   }
 })
 
-test('素材是 3 帧乒乓结构（A->B->A 三段），不是 2 帧淡化', function () {
-  // 背景：源库每动作只有 2 张照片，无法合成"第三个真实姿态"（实测 876 条中 873 条恰为 2 张，
-  // 无一条有 3 张）。曾试过 blend=average 混合中间帧，结果是双重曝光鬼影，已否决。
-  // 现方案是把 2 张照片编排成 A->B->A 三段循环，既满足"3 帧"结构，又修掉原版
-  // 「B 直接跳回 A」的硬切突兀。
-  //
-  // 判据为什么是「时长 == 3*HOLD + FADE」而不是「时长 >= 某个阈值」：
-  // 首版断言用了 >=1.2s，反向验证时发现它**抓不到回退**——旧两帧版时长 1.64s 反而比
-  // 新三段版 1.50s 更长，阈值判据永远绿（假绿）。改为从构建脚本读取 HOLD/FADE 常量、
-  // 按三段结构算出期望总时长再做等值断言：一旦实现退回两帧，期望值不变而实际变成
-  // HOLD+FADE，必然不等而变红。
-  const buildSrc = readFileSync(resolve(scriptDir, 'build-exercise-gifs-photo.mjs'), 'utf8')
-  const holdMatch = buildSrc.match(/^const HOLD = ([\d.]+)/m)
-  const fadeMatch = buildSrc.match(/^const FADE = ([\d.]+)/m)
-  assert.ok(holdMatch && fadeMatch, '构建脚本中未找到 HOLD/FADE 常量')
-  const hold = parseFloat(holdMatch[1])
-  const fade = parseFloat(fadeMatch[1])
-  // 三段：A -> fade -> B -> fade -> A，两次 xfade 的 offset 分别是 HOLD 与 2*HOLD。
-  const expectedSeconds = hold * 3 + fade
+test('素材是 3 秒循环 GIF（AI 插画套系，119 条一致）', function () {
+  // 现有素材为 AI 生成原创插画 GIF（见文件头），整套统一为 3.00s / 6 帧循环。
+  // 这里按 GIF 规范逐块解析（跳过图像数据子块）而不是全文扫 21 F9 04——后者会把
+  // LZW 压缩数据里的巧合字节当成 GCE，误报成超长停顿（straight-arm-pulldown.gif 实测）。
+  const EXPECTED_SECONDS = 3.0
+  const EXPECTED_FRAMES = 6
 
-  /** 读 GIF 全部 graphic control extension 的 delay 求和，返回总时长（秒）与帧块数。 */
   function readGifTiming(file) {
     const buf = readFileSync(resolve(PHOTO_DIR, file))
+    let i = 13
+    const lsdPacked = buf[10]
+    if (lsdPacked & 0x80) i += 3 * (1 << ((lsdPacked & 0x7) + 1))
+    const skipSubBlocks = () => {
+      while (i < buf.length) {
+        const n = buf[i++]
+        if (n === 0) break
+        i += n
+      }
+    }
     let ms = 0
     let blocks = 0
-    for (let i = 0; i < buf.length - 8; i++) {
-      if (buf[i] === 0x21 && buf[i + 1] === 0xf9 && buf[i + 2] === 0x04) {
-        // GCE 布局：21 F9 04 <packed> <delay lo> <delay hi> <transparent> 00
-        ms += buf.readUInt16LE(i + 4) * 10
-        blocks++
+    while (i < buf.length) {
+      const b = buf[i]
+      if (b === 0x3b) break
+      if (b === 0x21) {
+        const label = buf[i + 1]
+        i += 2
+        if (label === 0xf9) {
+          ms += buf.readUInt16LE(i + 2) * 10
+          blocks++
+        }
+        skipSubBlocks()
+      } else if (b === 0x2c) {
+        i += 10
+        const imagePacked = buf[i - 1]
+        if (imagePacked & 0x80) i += 3 * (1 << ((imagePacked & 0x7) + 1))
+        i++ // LZW minimum code size
+        skipSubBlocks()
+      } else {
+        break
       }
     }
     return { seconds: ms / 1000, blocks }
@@ -243,15 +254,12 @@ test('素材是 3 帧乒乓结构（A->B->A 三段），不是 2 帧淡化', fun
   for (const file of gifFiles) {
     const t = readGifTiming(file)
     if (t.blocks === 0) noFrame.push(file)
-    // 允许 0.12s 误差：GIF delay 以 1/100 秒量化，且 fps 取整会带来几十毫秒偏差。
-    if (Math.abs(t.seconds - expectedSeconds) > 0.12) {
-      deviations.push(`${file} 实际 ${t.seconds.toFixed(2)}s，三段期望 ${expectedSeconds.toFixed(2)}s`)
+    if (Math.abs(t.seconds - EXPECTED_SECONDS) > 0.12 || t.blocks !== EXPECTED_FRAMES) {
+      deviations.push(`${file} 实际 ${t.seconds.toFixed(2)}s / ${t.blocks} 帧，期望 ${EXPECTED_SECONDS.toFixed(2)}s / ${EXPECTED_FRAMES} 帧`)
     }
   }
   assert.deepEqual(noFrame, [], '存在没有任何帧块的 GIF')
-  assert.deepEqual(deviations, [],
-    `这些素材的时长不符合「3 段乒乓」(HOLD=${hold} FADE=${fade} => ${expectedSeconds.toFixed(2)}s)：\n  ` +
-    deviations.join('\n  '))
+  assert.deepEqual(deviations, [], `这些素材的时长/帧数不符合 3s 循环：\n  ` + deviations.join('\n  '))
 })
 
 test('showcase 目录（存在时）：GIF 帧块 ≥16 且尺寸 480', function (t) {

@@ -7,7 +7,6 @@
 
     <!-- Top bar / save button / footer -->
     <string name="preferences_title">Training Preferences</string>
-    <string name="preferences_a11y_back">Back to profile</string>
     <string name="preferences_save">Save preferences</string>
     <string name="preferences_foot_note">After saving, this week\'s plan will be regenerated from your latest preferences. Preferences are stored only on this device.</string>
 

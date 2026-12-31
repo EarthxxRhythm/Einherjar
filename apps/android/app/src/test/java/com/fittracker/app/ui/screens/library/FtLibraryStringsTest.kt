@@ -29,7 +29,6 @@ class FtLibraryStringsTest {
     fun `动作库域文案中文逐字对齐原型`() {
         val expectations = listOf(
             R.string.library_title to "动作库",
-            R.string.library_a11y_back to "返回个人页",
             R.string.library_a11y_fav_filter to "只看收藏",
             R.string.library_search_hint to "搜索动作、肌群或器械",
             R.string.library_a11y_search to "搜索动作",
@@ -49,6 +48,7 @@ class FtLibraryStringsTest {
             R.string.library_a11y_sheet to "动作详情",
             R.string.library_sheet_media_tag to "动作演示",
             R.string.library_a11y_close to "关闭",
+            R.string.library_sheet_not_found to "未找到动作",
             R.string.library_sheet_row_muscles to "目标肌群",
             R.string.library_sheet_row_equipment to "器械",
             R.string.library_sheet_row_level to "难度",
@@ -60,6 +60,8 @@ class FtLibraryStringsTest {
             R.string.library_level_advanced to "熟练",
         )
 
+        // library_a11y_back 已并入 common_a11y_back（统一返回按钮），30 → 29；
+        // 动作详情弹层共享化新增 library_sheet_not_found，29 → 30
         assertEquals("动作库域 zh 文案应为 30 条", 30, expectations.size)
         expectations.forEach { (id, expected) ->
             assertEquals("资源 id=$id 与原型中文不一致", expected, context.getString(id))

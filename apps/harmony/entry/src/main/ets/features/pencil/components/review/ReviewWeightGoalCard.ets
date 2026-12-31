@@ -8,7 +8,7 @@
  * 与拆分前 `drawWeightChart()` 的调用点一一对应；绘制坐标与量程公式一行未改。
  */
 import { LengthMetricsUnit } from '@kit.ArkUI'
-import { MotionTokens, ColorTokens } from '../../../../common/styles/DesignTokens'
+import { MotionTokens, ColorTokens, RadiusTokens } from '../../../../common/styles/DesignTokens'
 import { PrototypeTokens } from '../../../../common/styles/PrototypeTokens'
 import { REVIEW_LABEL3, REVIEW_MODAL_SURFACE, REVIEW_INPUT_SURFACE } from './ReviewChartPalette'
 
@@ -139,7 +139,6 @@ export struct ReviewWeightGoalCard {
           .padding({ left: 14, right: 14 })
           .backgroundColor(PrototypeTokens.ACCENT_A10)
           .borderRadius(999)
-          .border({ width: 1, color: '#6150ECA7' })
           .onClick(() => {
             this.onOpenGoal()
           })
@@ -195,9 +194,9 @@ export struct ReviewWeightGoalCard {
     }
     .width('100%')
     .padding(16.3)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .borderRadius(25.4)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    // v2 表面：卡级面 + 圆角 24，结构不描边。
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(RadiusTokens.CARD_MD)
   }
 }
 
@@ -240,12 +239,6 @@ export struct ReviewWeightGoalModal {
           .fontWeight(FontWeight.Bold)
           .fontColor(PrototypeTokens.TEXT_HI)
           .width('100%')
-        Text('输入你的目标体重，更新曲线上的目标线。')
-          .fontFamily('Noto Sans SC')
-          .fontSize(12)
-          .fontColor(PrototypeTokens.WHITE_A54)
-          .margin({ top: 6 })
-          .width('100%')
         Row({ space: 10 }) {
           TextInput({ text: this.inputText, placeholder: '例 65' })
             .type(InputType.NUMBER_DECIMAL)
@@ -271,8 +264,12 @@ export struct ReviewWeightGoalModal {
         // 这里 TextInput 已固定 40，故再补 4+4。
         .padding({ left: 14, right: 14, top: 4, bottom: 4 })
         .backgroundColor(this.errorText.length > 0 ? ColorTokens.FIELD_ERROR_FILL : REVIEW_INPUT_SURFACE)
-        .borderRadius(14)
-        .border({ width: 1, color: this.errorText.length > 0 ? ColorTokens.FIELD_ERROR_BORDER : PrototypeTokens.WHITE_A10 })
+        .borderRadius(RadiusTokens.LG)
+        // v2：结构不描边；错误态边是状态色边，属例外保留。
+        .border({
+          width: this.errorText.length > 0 ? 1 : 0,
+          color: ColorTokens.FIELD_ERROR_BORDER
+        })
         .translate({ x: this.shakeOffset })
         if (this.errorText.length > 0) {
           Text(this.errorText)
@@ -321,8 +318,7 @@ export struct ReviewWeightGoalModal {
       .constraintSize({ maxWidth: 272 })
       .padding(20)
       .backgroundColor(REVIEW_MODAL_SURFACE)
-      .borderRadius(22)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+      .borderRadius(RadiusTokens.PANEL)
       // 弹层进场：遮罩先淡入（160ms），卡片 200ms 从 0.96 缩放到 1 落位。
       // 此前这里是条件挂载的硬切——打开/关闭都是瞬间出现与消失。
       .transition(

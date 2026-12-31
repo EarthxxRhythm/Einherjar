@@ -91,7 +91,7 @@ class FtPreviews {
     fun pPlanGroup() {
         FtTheme {
             FtCanvas(kind = FtCanvasKind.Direct) {
-                PlanGroupScreen(onNavigate = {}, onBack = {})
+                PlanGroupScreen(onBack = {})
             }
         }
     }

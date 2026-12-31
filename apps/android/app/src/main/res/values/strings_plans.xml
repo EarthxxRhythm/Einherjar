@@ -14,8 +14,6 @@
 
     <!-- 顶栏 / 返回。`plans_title` 同时用作顶栏标题与清单区小节标题（原型两处逐字同为「计划组」） -->
     <string name="plans_title">计划组</string>
-    <!-- `.pd-back` 的 `aria-label`（原型 L367） -->
-    <string name="plans_a11y_back">返回计划页</string>
 
     <!-- 当前计划卡（`.pg-current`，L193-217） -->
     <string name="plans_current_label">当前计划</string>
@@ -32,7 +30,7 @@
     <!-- `%1$d` 训练日数 -->
     <string name="plans_group_days">%1$d 个训练日</string>
     <!-- `%1$s` 示例动作名（前 3 个，` · ` 连接） -->
-    <string name="plans_group_examples">示例 %1$s</string>
+    <string name="plans_group_examples">%1$s</string>
 
     <!-- 原型 `GROUPS` 静态基线（L404-409，逐字移植）。当前被 `FtPlanGroups.all()` 引用，
          而 `all()` 本身全仓零调用点——即被死代码引用。若日后接回 `all()`，本组旧文案会随之

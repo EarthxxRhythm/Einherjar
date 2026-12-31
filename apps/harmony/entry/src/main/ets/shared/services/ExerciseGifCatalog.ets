@@ -3,17 +3,21 @@
  *
  * ## 素材来源
  *
- * 唯一素材源为 rawfile/exercise-gifs-photo/<gifId>.gif（180×180，三段乒乓 GIF）：
- * 由 tools/content/build-exercise-gifs-photo.mjs 从 free-exercise-db（Unlicense）的
- * 实拍照合成，色板 192 色、Bayer 抖动。
+ * 唯一素材源为 rawfile/exercise-gifs-photo/<gifId>.gif，共 119 个：
+ * AI 生成的原创插画 GIF（深色背景 #171717、目标肌群红色高亮、按姿势分三档画幅、
+ * 每图 6 帧），不再是 free-exercise-db 实拍照合成素材。
+ *
+ * 目录名 exercise-gifs-photo 与 PHOTO_GIF_DIRECTORY 常量名保留不改名：
+ * 改名牵动双端引用面与同步脚本，收益不抵风险；「photo」仅为历史命名，
+ * 不再表示素材为实拍。
  *
  * 旧「线稿」套系（Gym Visual，© gymvisual.com，经第三方数据集转授权）授权链条不成立，
  * 已于 2026-10-28 从仓库移除、不再分发（详见 ASSETS.md）。线稿映射组也随之停用：
  * 若保留「线稿优先」解析，它会返回 exercise-gifs-photo/<线稿id>.gif —— 该文件不存在，
- * 于是连本可用的实拍素材也被跳过，动作库卡片退化成占位图标。
+ * 于是连本可用的插画素材也被跳过，动作库卡片退化成占位图标。
  *
- * 现解析规则与 Android 端 PhotoGifCatalog 完全一致：只查实拍组，命中即用，
- * 未命中回退 DEFAULT_EXERCISE_GIF_ID（该文件在 photo 目录中真实存在）。
+ * 现解析规则与 Android 端 PhotoGifCatalog 完全一致：只查本目录组，命中即用，
+ * 未命中回退 DEFAULT_EXERCISE_GIF_ID（该文件在素材目录中真实存在）。
  *
  * ## 命名
  *
@@ -25,18 +29,22 @@
 /**
  * 未命中映射时的默认演示素材。
  *
- * 必须指向 photo 目录中真实存在的文件，否则回退会二次落空、只剩占位图标。
+ * 必须指向素材目录中真实存在的文件，否则回退会二次落空、只剩占位图标。
  */
 export const DEFAULT_EXERCISE_GIF_ID: string = 'barbell-deadlift'
 
 /**
  * 演示素材目录（导出供单测与消费端复用，避免改目录时多处同步）。
  *
- * 与 PHOTO_GIF_DIRECTORY 同值：线稿目录已随版权清理撤下，两套目录收敛为一套。
+ * 与 PHOTO_GIF_DIRECTORY 同值：线稿目录已随版权清理撤下，两套目录收敛为一套；
+ * 目录名 exercise-gifs-photo 为历史命名保留不改名（改名引用面大），素材已是插画。
  */
 export const DEMO_GIF_DIRECTORY: string = 'exercise-gifs-photo/'
 
-/** 实拍素材目录（free-exercise-db 实拍照合成，全彩矩形实景、无白底，须圆角容器收敛）。 */
+/**
+ * 插画素材目录（AI 生成原创插画 GIF，深色背景 #171717，须圆角容器收敛）。
+ * 常量名 PHOTO_GIF_DIRECTORY 与目录名 exercise-gifs-photo 均为历史命名，保留不改名。
+ */
 export const PHOTO_GIF_DIRECTORY: string = 'exercise-gifs-photo/'
 const GIF_SUFFIX: string = '.gif'
 
@@ -59,10 +67,10 @@ interface ExerciseGifGroup {
 }
 
 /**
- * 实拍素材组：gifId 与内容库 exerciseId 归一化名一一对应，names 收中文名与常见别名。
+ * 插画素材组：gifId 与内容库 exerciseId 归一化名一一对应，names 收中文名与常见别名。
  *
- * 数据来源：tools/content/exercise-photo-sources.json（人工逐条核对，101 条）。
- * 内容库 102 个动作中仅「鸟狗式」在源库无对应动作，保持占位（见 ASSETS.md 1.3）。
+ * 共 119 组，与 rawfile/exercise-gifs-photo/ 下 119 个插画 GIF 一一对应；
+ * 原实拍缺失的「鸟狗式」等动作已由插画素材补齐，不再保持占位。
  */
 const EXERCISE_PHOTO_GIF_GROUPS: ExerciseGifGroup[] = [
   {
@@ -468,10 +476,91 @@ const EXERCISE_PHOTO_GIF_GROUPS: ExerciseGifGroup[] = [
   {
     gifId: 'hanging-leg-raise',
     names: ['悬垂举腿', 'hanging leg raise']
+  },
+  {
+    gifId: 'bird-dog',
+    names: ['鸟狗式', 'bird dog']
+  },
+  {
+    gifId: 'bulgarian-split-squat',
+    names: ['保加利亚分腿蹲', 'bulgarian split squat']
+  },
+  {
+    gifId: 'leaning-lateral-raise',
+    names: ['外侧侧平举', 'leaning lateral raise']
+  },
+  {
+    gifId: 'one-arm-cable-lat-pulldown',
+    names: ['单臂钢线下拉', 'one arm cable lat pulldown']
+  },
+  {
+    gifId: 'neutral-grip-lat-pulldown',
+    names: ['对握下拉', 'neutral grip lat pulldown']
+  },
+  {
+    gifId: 'one-arm-machine-row',
+    names: ['单臂器械划船', 'one arm machine row']
+  },
+  {
+    gifId: 'seated-elbow-out-cable-row',
+    names: ['坐姿开肘划船', 'seated elbow out cable row']
+  },
+  {
+    gifId: 'cable-curl',
+    names: ['钢线弯举', 'cable curl']
+  },
+  {
+    gifId: 'barbell-front-squat',
+    names: ['颈前深蹲', 'barbell front squat']
+  },
+  {
+    gifId: 'hyperextension',
+    names: ['山羊挺身', 'hyperextension']
+  },
+  {
+    gifId: 'seated-leg-curl',
+    names: ['坐姿腿弯举', 'seated leg curl']
+  },
+  {
+    gifId: 'hip-abduction-machine',
+    names: ['髋外展机', 'hip abduction machine']
+  },
+  {
+    gifId: 'cable-kickback',
+    names: ['绳索后踢', 'cable kickback']
+  },
+  {
+    gifId: 'australian-pull-up',
+    names: ['澳式引体', 'australian pull up']
+  },
+  {
+    gifId: 'copenhagen-plank',
+    names: ['哥本哈根平板', 'copenhagen plank']
+  },
+  {
+    gifId: 'nordic-curl',
+    names: ['北欧挺', 'nordic curl']
+  },
+  {
+    gifId: 'tibialis-raise',
+    names: ['胫骨前肌提踵', 'tibialis raise']
+  },
+  {
+    gifId: 'cable-woodchopper',
+    names: ['绳索伐木', 'cable woodchopper']
   }
 ]
 
 class ExerciseGifCatalogImpl {
+  /**
+   * exerciseId -> 素材路径缓存。目录是编译期常量、解析结果恒定，
+   * 而动作库每张卡每次重绘都调用解析（归一化正则 + 线性扫 119 组），
+   * 缓存后重绘只剩一次 Map 查找。
+   */
+  private sourceByExerciseId: Map<string, string> = new Map<string, string>()
+  /** gifId 集合，首次 hasGifId 时由目录构建，替代逐次线性扫描。 */
+  private gifIdSet: Set<string> | undefined = undefined
+
   /** 动作中文名 -> GIF 文件名；未命中回退默认演示动作。 */
   resolveGifId(exerciseName: string): string {
     const name: string = exerciseName.trim()
@@ -488,10 +577,11 @@ class ExerciseGifCatalogImpl {
   }
 
   /**
-   * 动作中文名是否命中实拍素材。
+   * 动作中文名是否命中插画素材。
    *
-   * 素材已收敛为实拍单一来源（未命中时的默认回退图也是实拍），故所有演示图都应
-   * 交给圆角容器收敛；保留此方法是为了让消费端不必感知素材来源的迁移历史。
+   * 素材已收敛为插画单一来源（未命中时的默认回退图也是插画），插画素材同样
+   * 需要圆角容器收敛，故恒为 true；方法名 usesPhotoStyle 为历史命名，保留
+   * 避免消费端改动，消费端不必感知素材来源的迁移历史。
    */
   usesPhotoStyle(exerciseName: string): boolean {
     return true
@@ -506,22 +596,30 @@ class ExerciseGifCatalogImpl {
    * 内容库 exerciseId（ex_barbell_bench_press）-> 素材路径，可直接交给 $rawfile。
    *
    * 动作库页拿到的是内容库 id 而非中文名：gifIdOfExerciseId 先归一化（去 ex_ 前缀、
-   * 下划线转连字符），与实拍组的 gifId 命名一致，故可直接按 id 命中。
+   * 下划线转连字符），与插画组的 gifId 命名一致，故可直接按 id 命中。
    */
   resolveDemoSourceByExerciseId(exerciseId: string): string {
-    const gifId: string = gifIdOfExerciseId(exerciseId)
-    if (this.hasGifId(gifId)) {
-      return PHOTO_GIF_DIRECTORY + gifId + GIF_SUFFIX
+    const cached: string | undefined = this.sourceByExerciseId.get(exerciseId)
+    if (cached !== undefined) {
+      return cached
     }
-    return DEMO_GIF_DIRECTORY + DEFAULT_EXERCISE_GIF_ID + GIF_SUFFIX
+    const gifId: string = gifIdOfExerciseId(exerciseId)
+    const source: string = this.hasGifId(gifId)
+      ? PHOTO_GIF_DIRECTORY + gifId + GIF_SUFFIX
+      : DEMO_GIF_DIRECTORY + DEFAULT_EXERCISE_GIF_ID + GIF_SUFFIX
+    this.sourceByExerciseId.set(exerciseId, source)
+    return source
   }
 
-  /** 按 exerciseId 判断是否命中实拍素材；素材已收敛为实拍单一来源，故恒为 true。 */
+  /**
+   * 按 exerciseId 判断是否命中插画素材；素材已收敛为插画单一来源、同样需圆角
+   * 容器收敛，故恒为 true。方法名为历史命名，保留避免消费端改动。
+   */
   usesPhotoStyleByExerciseId(exerciseId: string): boolean {
     return true
   }
 
-  /** 在实拍组里按中文名精确查找；未命中返回空串。 */
+  /** 在插画组里按中文名精确查找；未命中返回空串。 */
   private findGifId(name: string): string {
     for (let groupIndex = 0; groupIndex < EXERCISE_PHOTO_GIF_GROUPS.length; groupIndex++) {
       const group: ExerciseGifGroup = EXERCISE_PHOTO_GIF_GROUPS[groupIndex]
@@ -538,12 +636,14 @@ class ExerciseGifCatalogImpl {
     if (gifId.length === 0) {
       return false
     }
-    for (let index = 0; index < EXERCISE_PHOTO_GIF_GROUPS.length; index++) {
-      if (EXERCISE_PHOTO_GIF_GROUPS[index].gifId === gifId) {
-        return true
+    if (this.gifIdSet === undefined) {
+      const set: Set<string> = new Set<string>()
+      for (let index = 0; index < EXERCISE_PHOTO_GIF_GROUPS.length; index++) {
+        set.add(EXERCISE_PHOTO_GIF_GROUPS[index].gifId)
       }
+      this.gifIdSet = set
     }
-    return false
+    return this.gifIdSet.has(gifId)
   }
 }
 

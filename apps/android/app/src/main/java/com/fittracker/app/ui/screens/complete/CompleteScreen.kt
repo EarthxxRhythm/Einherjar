@@ -243,8 +243,7 @@ private fun Hero() {
                 .popIn(delayMs = 50, durationMs = FtMotion.DURATION_CF_POP)
                 .requiredSize(102.dp) // `.cf-badge { width/height: 102px; border-radius: 51px }`
                 .clip(FtShape.pill)
-                .background(FtColor.completeCircle)
-                .border(1.dp, FtColor.completeCircleBorder, FtShape.pill),
+                .background(FtColor.completeCircle),
             contentAlignment = Alignment.Center,
         ) {
             MedalIcon(modifier = Modifier.requiredSize(80.dp)) // `.cf-badge-icon { 80×80 }`
@@ -291,7 +290,6 @@ private fun StreakCard(
             .riseIn(delayMs = 360, durationMs = FtMotion.DURATION_CF_RISE_BASE)
             .clip(RoundedCornerShape(28.dp))
             .background(StreakFill)
-            .border(1.dp, FtColor.line10, RoundedCornerShape(28.dp))
             .padding(18.dp), // `.cf-streak { padding: 18px }`
     ) {
         Row(
@@ -349,7 +347,6 @@ private fun RpeCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .background(RpeFill)
-            .border(1.dp, FtColor.line10, RoundedCornerShape(22.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

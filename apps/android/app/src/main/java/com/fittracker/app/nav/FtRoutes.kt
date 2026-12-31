@@ -167,7 +167,9 @@ object FtRoutes {
             FtCanvasSpec.DESIGN_W, FtCanvasSpec.DESIGN_H_BASE),
         FtRoute("register", "注册", AUTH, "screen-register", scaled,
             FtCanvasSpec.DESIGN_W, FtCanvasSpec.DESIGN_H_BASE),
-        FtRoute("home", "首页", WELCOME_HOME, "screen-home", FtCanvasKind.Direct, isTab = true),
+        // F1：底栏无障碍名「今日」走 tabLabel，路由屏名「首页」不动。
+        FtRoute("home", "首页", WELCOME_HOME, "screen-home", FtCanvasKind.Direct,
+            isTab = true, tabLabel = "今日"),
         FtRoute("plan", "计划", "fittracker-plan.html", "screen-plan", FtCanvasKind.Direct, isTab = true),
         FtRoute("workout", "训练", "fittracker-training-preview.html", "screen-training-preview",
             FtCanvasKind.Direct),
@@ -196,7 +198,7 @@ object FtRoutes {
 
     /**
      * [all]（原型 15 条）之外的可导航屏，共 4 条，两类来源：
-     * - **鸿蒙独有 3 页**（`splash` / `exerciseDetail` / `legal`）：无原型 HTML 帧，
+     * - **鸿蒙独有 2 页**（`splash` / `legal`）：无原型 HTML 帧，
      *   规格源为鸿蒙工程 ets（`srcFile` 字段记源文件名，非冻结副本文件）；
      * - **`trainingPreferences`**：设计侧新增页——训练偏好原型 footer（`fittracker-training-preferences.html:448`）
      *   明示「真实路由应由个人页『训练偏好』快捷入口跳转至本页」；该页不在原型 webapp 的 `ROUTE_ORDER` 内，
@@ -205,7 +207,6 @@ object FtRoutes {
      */
     val extra: List<FtRoute> = listOf(
         FtRoute("splash", "启动", "PencilSplashPage.ets", "screen-splash", FtCanvasKind.Direct),
-        FtRoute("exerciseDetail", "动作详情", "ExerciseDetailPage.ets", "screen-exercise-detail", FtCanvasKind.Direct),
         FtRoute("legal", "法律文档", "LegalDocPage.ets", "screen-legal", FtCanvasKind.Direct),
         FtRoute("trainingPreferences", "训练偏好", "fittracker-training-preferences.html",
             "screen-training-preferences", FtCanvasKind.Direct),

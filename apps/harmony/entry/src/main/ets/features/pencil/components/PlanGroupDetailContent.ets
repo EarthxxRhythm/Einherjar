@@ -1,47 +1,87 @@
-/** PlanGroupDetailContent —— 计划组详细页界面体（对应 plan-group-detail.html · screen-plan-group-detail）。
- *  数据源：TrainingPlanService.getPresetPlanById(planId)；「使用此计划」调用 enablePlan 真正落库。 */
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+/**
+ * PlanGroupDetailContent —— 计划组详情页（F 大图封面 + E2 周历大格选择器）。
+ *
+ * 规格真源：F-deep-spec.md（2026-12-27）。封面高 292（小高度 232/200），
+ * coverColor 混色渐变 + 杠铃片，无水印无 chips；抽屉顶 268 圆角 28 面 #171717，
+ * 滚动收起为 72 标题条且选择器吸顶；CTA 高 52 固定底部。
+ * 数据源与逻辑不变：TrainingPlanService.getPresetPlanById(planId)，
+ * 「使用此计划」调用 enablePlan 真正落库，进度按 planId 聚合。
+ *
+ * 动作行可点性见 PlanExerciseAlias（与安卓逐项一致）：整套计划全部动作可解析
+ * 才开启箭头/按压/详情弹层（四/五分化全行可点），任一未解析整表静态
+ * （二/三分化），不做部分行可点的混合态。详情弹层与动作库共用
+ * ExerciseDetailSheet（不再 pushUrl 旧全页）；显隐状态由页面壳持有，
+ * 以便 @Entry 的 onBackPress 先关弹层再退页。
+ */
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
+import { BackButton } from '../../../components/BackButton'
 import TrainingPlanService, {
   PresetPlan,
   TrainingDay,
-  UserPlan,
-  resolveTodayTrainingIndexForPlan
+  UserPlan
 } from '../../../common/services/TrainingPlanService'
-import { dayFocusMuscles, shortDayTag } from './PlanTabModel'
+import { resolveEffectiveAppLanguage } from '../../../common/services/SettingsService'
 import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
-import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import PlanProgressService, { PlanProgressSummary } from '../../../shared/services/PlanProgressService'
 import WorkoutSessionPersistenceBridgeService from '../../workout/services/WorkoutSessionPersistenceBridgeService'
 import { WorkoutSession } from '../../../shared/models/TrainingModels'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
+import {
+  DefaultDaySelection,
+  WeekPickerCell,
+  buildWeekPickerCells,
+  clampNumber,
+  coverHeightForScreen,
+  defaultDaySelection,
+  exerciseRowHeightForScreen,
+  pickerMargin,
+  weekdayEn,
+  weekdayZh
+} from './PlanGroupFModel'
+import { PlanCoverArt, PlanDayPicker, audienceResource, dayTitleResource, planNameResource } from './PlanGroupFComponents'
+import ContentRepository from '../../../shared/services/ContentRepository'
+import { ExerciseContent } from '../../../shared/models/TrainingModels'
+import { ExerciseDetailSheet } from '../../exercise/components/ExerciseDetailSheet'
+import {
+  PlanExerciseContentRef,
+  allPlanExercisesResolvable,
+  resolvePlanExerciseId
+} from './PlanExerciseAlias'
+
+const DETAIL_TEXT_PRIMARY: string = '#F5F5F5'
+const DETAIL_DRAWER_FILL: string = '#F01F1F1F'
+const DETAIL_TEXT_SECONDARY: string = '#969696'
+const DETAIL_TEXT_SOFT: string = '#CDD6DE'
+const DETAIL_TEXT_MUTED: string = '#B4B4B4'
+const DETAIL_CHIP_FILL: string = '#262626'
 
 interface GroupExercise {
   name: string
   sets: number
   reps: string
-  muscle: string
+  /** 内容库解析结果（PlanExerciseAlias）；未解析为空串。 */
+  exerciseId: string
 }
 
 interface GroupDay {
   title: string
-  focus: string
   exercises: GroupExercise[]
 }
 
-function createGroupExercise(name: string, sets: number, reps: string, muscle: string): GroupExercise {
+function createGroupExercise(name: string, sets: number, reps: string, exerciseId: string): GroupExercise {
   const item: GroupExercise = {
     name: name,
     sets: sets,
     reps: reps,
-    muscle: muscle
+    exerciseId: exerciseId
   }
   return item
 }
 
-function createGroupDay(title: string, focus: string, exercises: GroupExercise[]): GroupDay {
+function createGroupDay(title: string, exercises: GroupExercise[]): GroupDay {
   const item: GroupDay = {
     title: title,
-    focus: focus,
     exercises: exercises
   }
   return item
@@ -51,36 +91,50 @@ function createGroupDay(title: string, focus: string, exercises: GroupExercise[]
 export struct PlanGroupDetailContent {
   // 计划 id（由 PencilPlanGroupDetailPage 从 getParams() 转入）。
   @Prop planId: string = ''
+  /** 动作详情弹层显隐与当前动作（状态在页面壳，返回键先关弹层）。 */
+  @Prop detailVisible: boolean = false
+  @Prop detailExerciseId: string = ''
+
+  onOpenDetail?: (exerciseId: string) => void
+  onCloseDetail?: () => void
 
   @State private planName: string = ''
-  @State private planDesc: string = ''
-  @State private planTags: string[] = []
+  @State private coverColor: string = '#1E88E5'
   @State private days: GroupDay[] = []
-  @State private weekCells: string[] = []
+  @State private cells: WeekPickerCell[] = []
   @State private notFound: boolean = false
   @State private isCurrent: boolean = false
   /** 「使用此计划」落库进行中：期间禁用 CTA，避免重复点击。 */
   @State private enabling: boolean = false
   /** 该计划的真实训练进度（由已落库会话按 planId 聚合）；无数据时为零态。 */
   @State private progress: PlanProgressSummary = PlanProgressService.createEmpty('')
-  /** 周一→周日 7 格中，哪些格对应的训练日已经练过（与 [weekCells] 同序）。 */
-  @State private trainedWeekFlags: boolean[] = [false, false, false, false, false, false, false]
-  @State private backPressed: boolean = false
   @State private ctaPressed: boolean = false
-  @State private dayKey: string = ''
-  @State private exerciseKey: string = ''
+  @State private ctaFocused: boolean = false
   @State private activeDay: number = 0
+  /** 选中格的星期下标（三分化同一训练日两格靠此区分标题星期）。 */
+  @State private selectedWeekday: number = -1
+  /** 今天休息默认选下个训练日时标题带「下个训练日」前缀；手动选日后清除。 */
+  @State private showNextLabel: boolean = false
   @State private toastMessage: string = ''
   @State private toastVisible: boolean = false
   @State private toastTimer: number = -1
-  // 系统状态栏高度（vp）。页面区本身落在状态栏之下，原型顶距须扣掉它才不会双计。
+  // 系统状态栏高度（vp）。页面区本身落在状态栏之下，规格坐标以屏幕顶为原点须扣掉它。
   @State private topInsetVp: number = 0
+  @State private screenWidth: number = 414
+  @State private screenHeight: number = 844
+  @State private scrollY: number = 0
+  @State private isEnglish: boolean = false
+  /** 整套计划全行可解析才开启动作行点击（门槛见 PlanExerciseAlias）。 */
+  @State private allClickable: boolean = false
+  /** 按压中的动作行下标（-1 无）；按压底与安卓同值 #1F1F1F。 */
+  @State private pressedExerciseIndex: number = -1
 
-  private readonly dowLabels: string[] = ['一', '二', '三', '四', '五', '六', '日']
+  private scroller: Scroller = new Scroller()
 
   aboutToAppear(): void {
-    // 顺序有讲究：loadPlan 的同步段会先把 days 填好，首帧才不会撞上空的 days；
-    // 安全区只是顶栏 padding 的修正项，异步到达后重算即可，不能挡在数据加载前面。
+    // 顺序有讲究：loadPlan 的同步段会先把 days/cells 填好，首帧才不会撞上空数据；
+    // 安全区只是几何修正项，异步到达后重算即可，不能挡在数据加载前面。
+    this.isEnglish = resolveEffectiveAppLanguage() === 'en-US'
     this.loadPlan()
     this.resolveTopInset()
   }
@@ -95,7 +149,7 @@ export struct PlanGroupDetailContent {
       const avoidArea: window.AvoidArea = mainWindow.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM)
       this.topInsetVp = this.getUIContext().px2vp(avoidArea.topRect.height)
     } catch (e) {
-      // 取不到安全区时按 0 处理，顶距回退为原型的 52vp
+      // 取不到安全区时按 0 处理，几何回退为规格原值。
       this.topInsetVp = 0
     }
   }
@@ -108,15 +162,29 @@ export struct PlanGroupDetailContent {
     }
     this.notFound = false
     this.planName = plan.name
-    this.planDesc = plan.description
-    this.planTags = [plan.targetAudience, plan.weeklyFrequency, plan.days.length.toString() + ' 个训练日']
-    this.days = this.buildDays(plan)
-    this.weekCells = this.buildWeekCells(plan)
-    // 默认落在今天对应的训练日（与训练预览同一份 resolveTodayTrainingIndexForPlan 口径），
-    // 打开计划组看到的动作清单就是预览页展示的那天；今天休息时回退到第一天浏览。
-    // enabledAt 传 0 = 浏览态：星期匹配照常命中（预置计划），无星期计划不参与启用日循环。
-    const todayIndex: number = resolveTodayTrainingIndexForPlan(plan.days, new Date().getDay(), 0)
-    this.activeDay = todayIndex >= 0 ? todayIndex : 0
+    this.coverColor = plan.coverColor
+    const contents: PlanExerciseContentRef[] = this.contentRefs()
+    this.days = this.buildDays(plan, contents)
+    const allNames: string[] = []
+    for (let dayIndex = 0; dayIndex < plan.days.length; dayIndex++) {
+      for (let exerciseIndex = 0; exerciseIndex < plan.days[dayIndex].exercises.length; exerciseIndex++) {
+        allNames.push(plan.days[dayIndex].exercises[exerciseIndex].name)
+      }
+    }
+    this.allClickable = allPlanExercisesResolvable(allNames, contents)
+    this.cells = buildWeekPickerCells(plan.id, plan.days, new Date().getDay())
+    // 默认选中（E2 规格）：今天训练选今天；今天休息选下个排期训练日（跨周），
+    // 标题带「下个训练日」前缀。排期只读模板，不替用户排期。
+    const selection: DefaultDaySelection = defaultDaySelection(this.cells)
+    if (selection.dayIndex >= 0) {
+      this.activeDay = selection.dayIndex
+      this.selectedWeekday = selection.weekdayIndex
+      this.showNextLabel = selection.isNext
+    } else {
+      this.activeDay = 0
+      this.selectedWeekday = -1
+      this.showNextLabel = false
+    }
     await this.refreshCurrentState()
     await this.loadProgress(plan)
   }
@@ -137,7 +205,6 @@ export struct PlanGroupDetailContent {
       sessions = await WorkoutSessionPersistenceBridgeService.loadPersistedSessions(hostContext)
     } catch (error) {
       this.progress = PlanProgressService.createEmpty(this.planId)
-      this.trainedWeekFlags = [false, false, false, false, false, false, false]
       return
     }
     // 会话里落的是 `UserPlan.id`（`user_plan_<时间戳>`），本页拿到的是预置 id；
@@ -152,64 +219,25 @@ export struct PlanGroupDetailContent {
       // 读不到当前计划时只按预置 id 匹配（历史数据里两者相等的情况仍然可用）。
     }
     this.progress = PlanProgressService.createSummaryForIds(sessions, this.planId, ids)
-    this.trainedWeekFlags = this.buildTrainedWeekFlags(plan, this.progress)
   }
 
-  /** 7 格节奏里每格对应的训练日是否已完成过（同一格可能覆盖多个训练日，任一练过即标记）。 */
-  private buildTrainedWeekFlags(plan: PresetPlan, progress: PlanProgressSummary): boolean[] {
-    const flags: boolean[] = []
-    for (let index = 0; index < 7; index++) {
-      const dayNum: number = index === 6 ? 0 : index + 1
-      let trained: boolean = false
-      for (let dayIndex = 0; dayIndex < plan.days.length; dayIndex++) {
-        const week: number[] | undefined = plan.days[dayIndex].dayOfWeek
-        if (week === undefined || week.indexOf(dayNum) < 0) {
-          continue
-        }
-        if (PlanProgressService.isDayTrained(progress, this.planDayId(dayIndex))) {
-          trained = true
-          break
-        }
+  /** 内容库最小引用集（同步种子数据）；解析口径与安卓 PlanExerciseAlias 一致。 */
+  private contentRefs(): PlanExerciseContentRef[] {
+    const contents: ExerciseContent[] = ContentRepository.getExercises()
+    const refs: PlanExerciseContentRef[] = []
+    for (let index = 0; index < contents.length; index++) {
+      const content: ExerciseContent = contents[index]
+      const ref: PlanExerciseContentRef = {
+        exerciseId: content.exerciseId,
+        nameZh: content.nameZh,
+        aliases: content.aliases
       }
-      flags.push(trained)
+      refs.push(ref)
     }
-    return flags
+    return refs
   }
 
-  /**
-   * 训练日 id 口径：与 `WorkoutPreviewService.getCurrentPlanDayId` / `HomePlanService` 一致，
-   * 会话里落库的就是 `current_plan_day_<序号>`（序号从 1 起）。`TrainingDay` 本身不带 id。
-   */
-  private planDayId(dayIndex: number): string {
-    return 'current_plan_day_' + (dayIndex + 1).toString()
-  }
-
-  /** 进度文案：「已练 N 次 · 最近 X」；未训练时为「尚未开始」。 */
-  private progressText(): string {
-    if (this.progress.totalSessions <= 0) {
-      return '尚未开始训练'
-    }
-    const lastText: string = this.formatLastTrainedAt(this.progress.lastTrainedAt)
-    if (lastText.length === 0) {
-      return '已练 ' + this.progress.totalSessions.toString() + ' 次'
-    }
-    return '已练 ' + this.progress.totalSessions.toString() + ' 次 · 最近 ' + lastText
-  }
-
-  /** 当前选中训练日的完成次数（`activeDay` 是 `days` 的下标，与 `current_plan_day_<序号>` 同序）。 */
-  private activeDaySessionCount(): number {
-    return PlanProgressService.sessionCountForDay(this.progress, this.planDayId(this.activeDay))
-  }
-
-  private formatLastTrainedAt(timestamp: number): string {
-    if (timestamp <= 0) {
-      return ''
-    }
-    const date: Date = new Date(timestamp)
-    return (date.getMonth() + 1).toString() + ' 月 ' + date.getDate().toString() + ' 日'
-  }
-
-  private buildDays(plan: PresetPlan): GroupDay[] {
+  private buildDays(plan: PresetPlan, contents: PlanExerciseContentRef[]): GroupDay[] {
     const result: GroupDay[] = []
     for (let dayIndex = 0; dayIndex < plan.days.length; dayIndex++) {
       const day: TrainingDay = plan.days[dayIndex]
@@ -220,30 +248,27 @@ export struct PlanGroupDetailContent {
           exercise.name,
           exercise.sets,
           exercise.reps,
-          exercise.targetMuscle
+          resolvePlanExerciseId(exercise.name, contents)
         ))
       }
-      result.push(createGroupDay(day.dayLabel, dayFocusMuscles(day), exercises))
+      result.push(createGroupDay(day.dayLabel, exercises))
     }
     return result
   }
 
-  /** 周一→周日 7 格节奏：该日若有训练日覆盖则显示该日短标签，否则「休」。 */
-  private buildWeekCells(plan: PresetPlan): string[] {
-    const cells: string[] = []
-    for (let index = 0; index < 7; index++) {
-      const dayNum: number = index === 6 ? 0 : index + 1
-      let label: string = '休'
-      for (let dayIndex = 0; dayIndex < plan.days.length; dayIndex++) {
-        const week: number[] | undefined = plan.days[dayIndex].dayOfWeek
-        if (week !== undefined && week.indexOf(dayNum) >= 0) {
-          label = shortDayTag(plan.days[dayIndex].dayLabel)
-          break
-        }
-      }
-      cells.push(label)
+  private openExerciseDetail(exerciseId: string): void {
+    if (exerciseId.length === 0) {
+      return
     }
-    return cells
+    if (this.onOpenDetail !== undefined) {
+      this.onOpenDetail(exerciseId)
+    }
+  }
+
+  private closeExerciseDetail(): void {
+    if (this.onCloseDetail !== undefined) {
+      this.onCloseDetail()
+    }
   }
 
   private async refreshCurrentState(): Promise<void> {
@@ -293,14 +318,14 @@ export struct PlanGroupDetailContent {
         return
       }
       // 用落盘后的真实状态回填，而不是无条件置 true：
-      // 写入失败时按钮不能停在「当前使用中」，否则用户会以为切换生效了。
+      // 写入失败时按钮不能停在「已启用」，否则用户会以为切换生效了。
       await this.refreshCurrentState()
       if (!this.isCurrent) {
         this.showToast('已启用「' + enabled.name + '」，但保存未完成')
         return
       }
       // 切换成功 → 返回计划组列表：列表页 onPageShow 会重读当前计划，
-      // 顶部「当前计划」卡立即反映这次切换，闭环才算走完。
+      // 当前徽标立即反映这次切换，闭环才算走完。
       this.showToast('已切换到「' + enabled.name + '」')
       this.toastTimer = setTimeout(() => {
         this.toastVisible = false
@@ -317,81 +342,136 @@ export struct PlanGroupDetailContent {
     }
   }
 
-  private isWeekRest(cell: string): boolean {
-    return cell === '休'
+  private selectWeekday(weekdayIndex: number): void {
+    if (weekdayIndex < 0 || weekdayIndex >= this.cells.length) {
+      return
+    }
+    const cell: WeekPickerCell = this.cells[weekdayIndex]
+    if (cell.isRest) {
+      return
+    }
+    this.selectedWeekday = weekdayIndex
+    this.activeDay = cell.dayIndex
+    this.showNextLabel = false
+  }
+
+  // ── 几何（规格数值以屏幕顶为原点，页面区在状态栏之下故扣 topInsetVp）──
+
+  private specCoverHeight(): number {
+    return coverHeightForScreen(this.screenHeight + this.topInsetVp)
+  }
+
+  private coverHeight(): number {
+    return Math.max(this.specCoverHeight() - this.topInsetVp, 150)
+  }
+
+  private drawerTop(): number {
+    return this.coverHeight() - 24
+  }
+
+  private titleTop(): number {
+    // 标题 y196（292 封面）/ y140（232 封面）：距封面底 96/92，统一按底偏移推导。
+    return this.specCoverHeight() - 96 - this.topInsetVp
+  }
+
+  private metaTop(): number {
+    // meta y238（292）/ y182（232）：距封面底 54/50。
+    return this.specCoverHeight() - 54 - this.topInsetVp
+  }
+
+  private backTop(): number {
+    // 展开态返回钮左 16 顶 44（中心 38,66）；收起态在 72 标题条内居中（顶 14）。
+    const expanded: number = Math.max(44 - this.topInsetVp, 0)
+    return expanded + (14 - expanded) * this.collapseProgress()
+  }
+
+  /** 选择器吸顶阈值：选择器顶（抽屉顶+16）滚到标题条下 12 处（72+12=84）。 */
+  private stickyThreshold(): number {
+    return Math.max(this.drawerTop() + 16 - 84, 1)
+  }
+
+  private collapseProgress(): number {
+    return clampNumber(this.scrollY / this.stickyThreshold(), 0, 1)
+  }
+
+  private isStuck(): boolean {
+    return this.scrollY >= this.stickyThreshold()
+  }
+
+  private rowHeight(): number {
+    return exerciseRowHeightForScreen(this.screenHeight + this.topInsetVp)
+  }
+
+  private trainedText(): string {
+    if (this.progress.totalSessions <= 0) {
+      return ''
+    }
+    return this.isEnglish
+      ? 'Trained ' + this.progress.totalSessions.toString() + ' times'
+      : '已练 ' + this.progress.totalSessions.toString() + ' 次'
+  }
+
+  private toVp(value: Length): number {
+    if (typeof value === 'number') {
+      return value
+    }
+    if (typeof value === 'string') {
+      return parseFloat(value as string)
+    }
+    return 0
   }
 
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      // 环境光层：为液态玻璃提供可折射/透出的明暗与色相变化（对应原型 .appshell 的径向光晕）
-      Column()
-        .width('100%')
-        .height('100%')
-        .radialGradient({
-          center: ['16%', '6%'],
-          radius: 320,
-          colors: [[PrototypeTokens.ACCENT_A12, 0], [PrototypeTokens.ACCENT_A00, 1]]
-        })
-      Column()
-        .width('100%')
-        .height('100%')
-        .radialGradient({
-          center: ['88%', '78%'],
-          radius: 300,
-          colors: [['#1645C9A1', 0], ['#0045C9A1', 1]]
-        })
-      Column()
-        .width('100%')
-        .height('100%')
-        .radialGradient({
-          center: ['94%', '16%'],
-          radius: 253,
-          colors: [['#0E8CEBCC', 0], ['#008CEBCC', 1]]
-        })
-
-      Column() {
-        this.topBar()
-
-        if (this.notFound) {
-          this.emptyState()
-        } else if (this.days.length > 0) {
-          Scroll() {
-            Column({ space: 16 }) {
-              this.summaryCard()
-              this.rhythmSection()
-              this.dayTabs()
-              this.dayPanel()
+    Stack({ alignContent: Alignment.TopStart }) {
+      if (this.notFound) {
+        this.emptyState()
+      } else if (this.days.length > 0) {
+        // 层 1：封面（渐变 + 杠铃片 + 标题/meta），滚动时被抽屉覆盖、环与大标题淡出。
+        // 滚动驱动量不挂 .animation / animateTo：逐帧跟随滚动，避免动画中断与滞后。
+        this.coverLayer()
+        // 层 2：滚动抽屉（透明占位露封面 + 抽屉面）。
+        this.drawerScroll()
+        // 层 3：收起标题条（72）+ 吸顶选择器/标题。
+        if (this.collapseProgress() > 0.02) {
+          this.collapsedBar()
+        }
+        if (this.isStuck()) {
+          this.stickyHeader()
+        }
+        // 层 4：返回钮（A 玻璃共享组件，真模糊）+ CTA 固定 + toast。
+        BackButton({ onBack: () => { this.handleBack() } })
+          .offset({ x: 16, y: this.backTop() })
+        this.ctaBar()
+        // 层 5：动作详情弹层（与动作库同款；已在计划内故无加入 CTA）。
+        // 自带遮罩盖住封面/抽屉/返回钮/CTA，点遮罩或关闭钮关闭。
+        if (this.detailVisible) {
+          ExerciseDetailSheet({
+            exerciseId: this.detailExerciseId,
+            showCta: false,
+            onClose: () => {
+              this.closeExerciseDetail()
             }
-            .width('100%')
-            .padding({ top: 16, bottom: 16, left: 16, right: 16 })
-          }
-          .width('100%')
-          .layoutWeight(1)
-          // 同 PlansContent：layoutWeight 限高后 Scroll 内容不足一屏会居中，align(Top) 拉回顶部。
-          .align(Alignment.Top)
-          .scrollBar(BarState.Off)
-
-          this.ctaBar()
+          })
         }
       }
-      .width('100%')
-      .height('100%')
 
       if (this.toastVisible) {
         Row() {
+          Row() {
           Text(this.toastMessage)
             .fontFamily('Noto Sans SC')
             .fontSize(13)
-            .fontColor(PrototypeTokens.TEXT_HI)
+            .fontColor(DETAIL_TEXT_PRIMARY)
             .lineHeight(18)
             .textAlign(TextAlign.Center)
+          }
+          .padding({ left: 16, right: 16, top: 10, bottom: 10 })
+          .backgroundColor(DETAIL_DRAWER_FILL)
+          .borderRadius(999)
         }
-        .padding({ left: 16, right: 16, top: 10, bottom: 10 })
-        .constraintSize({ maxWidth: 320 })
-        .backgroundColor('#F00D1117')
-        .borderRadius(999)
-        .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-        .margin({ bottom: 88 })
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .offset({ x: 0, y: this.screenHeight - 150 })
         .transition(TransitionEffect.OPACITY
           .combine(TransitionEffect.translate({ y: 10 }))
           .animation({ duration: MotionTokens.DURATION_COLOR_BASE, curve: MotionTokens.EASE_MOTION }))
@@ -399,345 +479,342 @@ export struct PlanGroupDetailContent {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(PrototypeTokens.BG_INK)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_PAGE)
+    .onAreaChange((oldArea: Area, newArea: Area) => {
+      const width: number = this.toVp(newArea.width)
+      const height: number = this.toVp(newArea.height)
+      if (width > 0 && width !== this.screenWidth) {
+        this.screenWidth = width
+      }
+      if (height > 0 && height !== this.screenHeight) {
+        this.screenHeight = height
+      }
+    })
   }
 
   @Builder
   private emptyState() {
     Column({ space: 10 }) {
-      Text('未找到该计划')
+      BackButton({ onBack: () => { this.handleBack() } })
+      Text($r('app.string.plan_group_not_found'))
         .fontFamily('Noto Sans SC')
         .fontSize(16)
         .fontWeight(FontWeight.Bold)
-        .fontColor(PrototypeTokens.TEXT_HI)
-      Text('计划参数缺失或已下线，请返回重新选择。')
+        .fontColor(DETAIL_TEXT_PRIMARY)
+        .margin({ top: 24 })
+      Text($r('app.string.plan_group_not_found_hint'))
         .fontFamily('Noto Sans SC')
         .fontSize(13)
-        .fontColor(PrototypeTokens.WHITE_A62)
+        .fontColor(DETAIL_TEXT_SECONDARY)
     }
     .width('100%')
-    .layoutWeight(1)
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
-    .padding({ left: 16, right: 16 })
+    .height('100%')
+    .alignItems(HorizontalAlign.Start)
+    .padding({ left: 16, right: 16, top: Math.max(44 - this.topInsetVp, 0) })
   }
 
   @Builder
-  private topBar() {
-    Row({ space: 8 }) {
-      Row() {
-        // 不用 ArkUI Path——其 commands 坐标按物理像素解释（width/height 却是 vp），
-        // 在 3.38 密度下 22vp 的箭头只画出约 4.4×6.5vp 且贴在容器左上；改用 SVG 资源。
-        Image($rawfile('pencil-plan-nav-chevron-left.svg'))
-          .width(22)
-          .height(22)
-          .opacity(0.7)
-      }
-      .width(44)
-      .height(44)
-      .borderRadius(14)
-      .justifyContent(FlexAlign.Center)
-      .scale({ x: this.backPressed ? MotionTokens.PRESS_BACK : 1, y: this.backPressed ? MotionTokens.PRESS_BACK : 1 })
-      .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-      .onTouch((event: TouchEvent) => {
-        if (event.type === TouchType.Down) {
-          this.backPressed = true
-        } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-          this.backPressed = false
-        }
+  private coverLayer() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      PlanCoverArt({
+        coverColor: this.coverColor,
+        artHeight: this.coverHeight(),
+        ringCenterX: this.screenWidth - 96,
+        ringCenterY: 104 - this.topInsetVp,
+        ringRadiusOuter: 86,
+        ringRadiusMid: 64,
+        ringRadiusInner: 44,
+        ringStroke: 9,
+        ringDotRadius: 13,
+        ringOpacity: 1 - this.collapseProgress()
       })
-      .onClick(() => {
-        this.handleBack()
-      })
-
-      Text(this.planName)
-        .fontFamily('Noto Sans SC')
-        .fontSize(16)
+      Text(planNameResource(this.planId))
+        .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+        .fontSize(32)
         .fontWeight(FontWeight.Bold)
-        .fontColor(PrototypeTokens.TEXT_HI)
-        .layoutWeight(1)
-        .textAlign(TextAlign.Center)
+        .fontColor(DETAIL_TEXT_PRIMARY)
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-      Row()
-        .width(44)
-        .height(44)
+        .width(this.screenWidth - 48)
+        .accessibilityText(this.planName)
+        .opacity(1 - this.collapseProgress())
+        .offset({ x: 24, y: this.titleTop() - this.scrollY * 0.3 })
+      // meta 只剩 targetAudience + 已练次数（0 次不显示），不展示频率。
+      Row({ space: 0 }) {
+        Text(audienceResource(this.planId))
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+          .fontSize(13)
+          .fontColor(DETAIL_TEXT_SOFT)
+          .maxLines(1)
+        if (this.trainedText().length > 0) {
+          Text(' · ' + this.trainedText())
+            .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+            .fontSize(13)
+            .fontColor(DETAIL_TEXT_SOFT)
+            .maxLines(1)
+        }
+      }
+      .width(this.screenWidth - 48)
+      .opacity(1 - this.collapseProgress())
+      .offset({ x: 24, y: this.metaTop() - this.scrollY * 0.3 })
     }
     .width('100%')
-    .padding({ top: Math.max(52 - this.topInsetVp, 0), bottom: 10, left: 12, right: 12 })
-    .alignItems(VerticalAlign.Center)
-    .backgroundColor('#D10A0D12')
-    .border({ width: { bottom: 1 }, color: PrototypeTokens.WHITE_A06 })
+    .height(this.coverHeight())
   }
 
   @Builder
-  private summaryCard() {
-    Column() {
-      Text('计划组')
-        .fontFamily('Noto Sans SC')
-        .fontSize(11)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(PrototypeTokens.ACCENT)
-        .letterSpacing(0.33)
-      Text(this.planName)
-        .fontFamily('Noto Sans SC')
-        .fontSize(22)
-        .fontWeight(FontWeight.Bold)
-        .lineHeight(26)
-        .fontColor(PrototypeTokens.TEXT_HI)
-        .margin({ top: 8 })
-        .padding({ right: 8 })
-      Text(this.planDesc)
-        .fontFamily('Noto Sans SC')
-        .fontSize(13)
-        .lineHeight(21)
-        .fontColor(PrototypeTokens.WHITE_A62)
-        .margin({ top: 8 })
-      Row({ space: 7 }) {
-        ForEach(this.planTags, (tag: string) => {
-          Text(tag)
-            .fontFamily('Noto Sans SC')
-            .fontSize(11)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(PrototypeTokens.ACCENT)
-            .padding({ top: 4, bottom: 4, left: 11, right: 11 })
-            .backgroundColor('#2450ECA7')
-            .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-            .borderRadius(999)
-        }, (tag: string) => tag)
-      }
-      .width('100%')
-      .margin({ top: 12 })
-      // 真实训练进度：会话按 planId 聚合，此前计划组完全看不到这层数据。
-      Row({ space: 6 }) {
-        Image($rawfile('pencil-lucide-dumbbell.svg'))
-          .width(14)
-          .height(14)
-          .fillColor(this.progress.totalSessions > 0 ? PrototypeTokens.ACCENT : PrototypeTokens.WHITE_A40)
-        Text(this.progressText())
-          .fontFamily('Noto Sans SC')
-          .fontSize(12)
-          .fontColor(this.progress.totalSessions > 0 ? PrototypeTokens.ACCENT : PrototypeTokens.WHITE_A54)
-      }
-      .width('100%')
-      .margin({ top: 12 })
-    }
-    .width('100%')
-    .padding({ top: 16, bottom: 15, left: 16, right: 16 })
-    // Card Surface v1（白系玻璃）：底 rgba(255,255,255,.031) + 描边 rgba(255,255,255,.102)，
-    // 与首页「本周节奏」卡（HomeContent.weekPanel）逐值一致。注意：冻结原型
-    // fittracker-plan-group-detail.html 的 .pgd-summary 写的是绿系实心 #12241D，此处按需求
-    // 取中性玻璃面，属有意偏离（同 PlanContent master card 的先例，原型不手改）。
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
-    .borderRadius(22)
-    .shadow({ radius: 30, color: '#5C000000', offsetX: 0, offsetY: 14 })
-  }
-
-  @Builder
-  private rhythmSection() {
-    Column({ space: 10 }) {
-      Text('每周节奏')
-        .fontFamily('Noto Sans SC')
-        .fontSize(12)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(PrototypeTokens.WHITE_A54)
-        .letterSpacing(0.24)
-      Row({ space: 5 }) {
-        ForEach(this.weekCells, (cell: string, index: number) => {
-          Column({ space: 6 }) {
-            Text(this.dowLabels[index])
-              .fontFamily('Noto Sans SC')
-              .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(PrototypeTokens.WHITE_A40)
-            Column({ space: 2 }) {
-              Text(cell)
-                .fontFamily('Noto Sans SC')
-                .fontSize(12)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.isWeekRest(cell) ? PrototypeTokens.WHITE_A40 : PrototypeTokens.TEXT_ON_ACCENT)
-              // 该训练日已练过：格内加一个「已完成」点，让计划组能看到真实进度。
-              if (this.trainedWeekFlags[index] === true) {
-                Text('已完成')
-                  .fontFamily('Noto Sans SC')
-                  .fontSize(8.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-                  .opacity(0.82)
-              }
-            }
-            .width('100%')
-            .height(34)
-            .justifyContent(FlexAlign.Center)
-            .borderRadius(10)
-            .backgroundColor(this.isWeekRest(cell) ? '#151D1B' : PrototypeTokens.ACCENT)
-            .border({
-              width: 1,
-              color: this.trainedWeekFlags[index] === true && this.isWeekRest(cell) === false
-                ? PrototypeTokens.WHITE_A70
-                : (this.isWeekRest(cell) ? PrototypeTokens.WHITE_A08 : PrototypeTokens.TRANSPARENT)
+  private drawerScroll() {
+    Scroll(this.scroller) {
+      Column() {
+        // 透明占位：露出封面，抽屉顶 = 封面高 − 24（重叠 24）。
+        Column()
+          .width('100%')
+          .height(this.drawerTop())
+        Column() {
+          // 选择器 y = 抽屉顶 + 16；吸顶后此处留同高占位（opacity 0），无跳位。
+          Column() {
+            PlanDayPicker({
+              cells: this.cells,
+              selectedWeekday: this.selectedWeekday,
+              isEnglish: this.isEnglish,
+              screenWidth: this.screenWidth,
+              onSelect: (weekdayIndex: number) => { this.selectWeekday(weekdayIndex) }
             })
-            .shadow(this.isWeekRest(cell)
-              ? { radius: 0, color: PrototypeTokens.TRANSPARENT, offsetX: 0, offsetY: 0 }
-              : { radius: 12, color: PrototypeTokens.ACCENT_A20, offsetX: 0, offsetY: 4 })
           }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Center)
-        }, (cell: string, index: number) => index.toString() + cell + (this.trainedWeekFlags[index] ? '-done' : ''))
+          .width('100%')
+          .padding({ left: pickerMargin(this.screenWidth), right: pickerMargin(this.screenWidth) })
+          .opacity(this.isStuck() ? 0 : 1)
+          // 列表标题：选择器下 10，标题块高 40（文字中心约选择器底 +30）。
+          Column() {
+            this.listTitle()
+          }
+          .width('100%')
+          .height(40)
+          .justifyContent(FlexAlign.Center)
+          .margin({ top: 10 })
+          .opacity(this.isStuck() ? 0 : 1)
+          this.exerciseRows()
+          // 底部留白 100：最后一行不被固定 CTA（52 + 底距 32 + 16）遮挡。
+          Column()
+            .width('100%')
+            .height(100)
+        }
+        .width('100%')
+        .padding({ top: 16 })
+        .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+        .borderRadius({ topLeft: 28, topRight: 28 })
+        // 抽屉最小高保证可滚到吸顶阈值（5 行内容在高屏本可一屏放下）。
+        .constraintSize({ minHeight: Math.max(this.screenHeight - 68, 0) })
       }
       .width('100%')
     }
     .width('100%')
-  }
-
-  @Builder
-  private dayTabs() {
-    Scroll() {
-      Row({ space: 8 }) {
-        ForEach(this.days, (day: GroupDay, index: number) => {
-          Button({ type: ButtonType.Normal }) {
-            Column({ space: 3 }) {
-              Text('第 ' + (index + 1).toString() + ' 天')
-                .fontFamily('Inter')
-                .fontSize(11)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.activeDay === index ? '#A307100B' : PrototypeTokens.WHITE_A54)
-              Text(day.title)
-                .fontFamily('Noto Sans SC')
-                .fontSize(14)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.activeDay === index ? PrototypeTokens.TEXT_ON_ACCENT : PrototypeTokens.TEXT_HI)
-            }
-            // 原型 .pgd-day-tab 是 flex:0 0 auto + min-width:96px——宽度按内容、多个标签并排横向滚动。
-            // 这里不能给 Column 设 width('100%')：它会撑满 Scroll 视口，导致只有第一个训练日可见。
-            .alignItems(HorizontalAlign.Start)
-          }
-          .constraintSize({ minWidth: 96 })
-          .padding({ top: 10, bottom: 10, left: 12, right: 12 })
-          .backgroundColor(this.activeDay === index ? PrototypeTokens.ACCENT : '#141B1A')
-          .border({ width: 1, color: this.activeDay === index ? PrototypeTokens.TRANSPARENT : PrototypeTokens.WHITE_A08 })
-          .shadow(this.activeDay === index
-            ? { radius: 20, color: PrototypeTokens.ACCENT_A24, offsetX: 0, offsetY: 8 }
-            : { radius: 0, color: PrototypeTokens.TRANSPARENT, offsetX: 0, offsetY: 0 })
-          .borderRadius(14)
-          .scale({ x: this.dayKey === day.title ? MotionTokens.PRESS_SHORTCUT : 1, y: this.dayKey === day.title ? MotionTokens.PRESS_SHORTCUT : 1 })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-          .onTouch((event: TouchEvent) => {
-            if (event.type === TouchType.Down) {
-              this.dayKey = day.title
-            } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-              this.dayKey = ''
-            }
-          })
-          .onClick(() => {
-            this.activeDay = index
-          })
-        }, (day: GroupDay, index: number) => index.toString() + day.title)
-      }
-      .padding(2)
-    }
-    .width('100%')
-    .scrollable(ScrollDirection.Horizontal)
+    .height('100%')
+    .align(Alignment.Top)
     .scrollBar(BarState.Off)
+    .onScroll(() => {
+      const y: number = this.scroller.currentOffset().yOffset
+      if (Math.abs(y - this.scrollY) >= 1) {
+        this.scrollY = y
+      }
+    })
   }
 
   @Builder
-  private dayPanel() {
-    Column({ space: 12 }) {
-      Row({ space: 8 }) {
-        Text(this.days[this.activeDay].title)
-          .fontFamily('Noto Sans SC')
-          .fontSize(16)
+  private collapsedBar() {
+    Stack({ alignContent: Alignment.TopStart }) {
+      PlanCoverArt({
+        coverColor: this.coverColor,
+        artHeight: 72,
+        ringCenterX: this.screenWidth - 96,
+        ringCenterY: 36,
+        ringRadiusOuter: 86,
+        ringRadiusMid: 64,
+        ringRadiusInner: 44,
+        ringStroke: 9,
+        ringDotRadius: 13,
+        ringOpacity: 0
+      })
+      Row() {
+        Text(planNameResource(this.planId))
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+          .fontSize(19)
           .fontWeight(FontWeight.Bold)
-          .fontColor(PrototypeTokens.TEXT_HI)
-        Text(this.days[this.activeDay].focus)
-          .fontFamily('Noto Sans SC')
-          .fontSize(12)
-          .fontColor(PrototypeTokens.WHITE_A54)
-          .layoutWeight(1)
+          .fontColor(DETAIL_TEXT_PRIMARY)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        // 该训练日已练次数（会话按 planId + dayId 聚合）；未练过时不显示。
-        if (this.activeDaySessionCount() > 0) {
-          Text('已练 ' + this.activeDaySessionCount().toString() + ' 次')
-            .fontFamily('Noto Sans SC')
-            .fontSize(11)
-            .fontColor(PrototypeTokens.ACCENT)
+          .layoutWeight(1)
+        if (this.trainedText().length > 0) {
+          Text(this.trainedText())
+            .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+            .fontSize(12.5)
+            .fontColor(DETAIL_TEXT_SOFT)
+            .maxLines(1)
         }
       }
       .width('100%')
-      .alignItems(VerticalAlign.Bottom)
+      .height(72)
+      .padding({ left: 76, right: 24 })
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .height(72)
+    .opacity(this.collapseProgress())
+  }
 
-      Column({ space: 9 }) {
-        ForEach(this.days[this.activeDay].exercises, (exercise: GroupExercise, index: number) => {
-          Row({ space: 12 }) {
-            Column() {
-              Text((index + 1).toString())
-                .fontFamily('Inter')
-                .fontSize(13)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-            }
-            .width(28)
-            .height(28)
-            .justifyContent(FlexAlign.Center)
-            .borderRadius(9)
-            .backgroundColor(PrototypeTokens.ACCENT)
-            .border({ width: 1, color: PrototypeTokens.TRANSPARENT })
-            .shadow({ radius: 10, color: PrototypeTokens.ACCENT_A20, offsetX: 0, offsetY: 3 })
+  @Builder
+  private stickyHeader() {
+    Column() {
+      Column() {
+        PlanDayPicker({
+          cells: this.cells,
+          selectedWeekday: this.selectedWeekday,
+          isEnglish: this.isEnglish,
+          screenWidth: this.screenWidth,
+          onSelect: (weekdayIndex: number) => { this.selectWeekday(weekdayIndex) }
+        })
+      }
+      .width('100%')
+      .padding({ left: pickerMargin(this.screenWidth), right: pickerMargin(this.screenWidth), top: 12 })
+      // 列表标题紧随吸顶块：高 40，底发丝线。
+      Column() {
+        this.listTitle()
+      }
+      .width('100%')
+      .height(40)
+      .justifyContent(FlexAlign.Center)
+      .border({ width: { bottom: 1 }, color: DETAIL_CHIP_FILL })
+    }
+    .width('100%')
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .offset({ x: 0, y: 72 })
+  }
 
-            Column({ space: 3 }) {
-              Row({ space: 7 }) {
-                Text(exercise.name)
-                  .fontFamily('Noto Sans SC')
-                  .fontSize(14)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(PrototypeTokens.TEXT_HI)
-                  .layoutWeight(1)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(exercise.muscle)
-                  .fontFamily('Noto Sans SC')
-                  .fontSize(10)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(PrototypeTokens.WHITE_A54)
-                  .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                  .backgroundColor(PrototypeTokens.WHITE_A06)
-                  .border({ width: 1, color: PrototypeTokens.WHITE_A06 })
-                  .borderRadius(999)
-              }
-              .width('100%')
-              .alignItems(VerticalAlign.Center)
-            }
-            .layoutWeight(1)
-            .alignItems(HorizontalAlign.Start)
+  /** 列表标题：「周四 · 腿」/「下个训练日 · 周一 胸 + 三头」，17 bold，左 24。 */
+  @Builder
+  private listTitle() {
+    Row({ space: 0 }) {
+      if (this.showNextLabel) {
+        Text($r('app.string.plan_group_next_workout'))
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(DETAIL_TEXT_PRIMARY)
+          .maxLines(1)
+        Text(' · ' + (this.isEnglish ? weekdayEn(this.selectedWeekday) : weekdayZh(this.selectedWeekday)) + ' ')
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(DETAIL_TEXT_PRIMARY)
+          .maxLines(1)
+      } else {
+        Text((this.isEnglish ? weekdayEn(this.selectedWeekday) : weekdayZh(this.selectedWeekday)) + ' · ')
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(DETAIL_TEXT_PRIMARY)
+          .maxLines(1)
+      }
+      Text(dayTitleResource(this.planId, this.activeDay))
+        .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+        .fontSize(17)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(DETAIL_TEXT_PRIMARY)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .padding({ left: 24, right: 24 })
+    .alignItems(VerticalAlign.Center)
+  }
 
+  /**
+   * 动作行：高 58（小高度 54），序号中性 W54、名 15 bold、组次 13 W70，
+   * 无肌群小字、发丝线 #262626。可点时（整套全解析，见 PlanExerciseAlias）
+   * 带右箭头 + 按压底 #1F1F1F（120ms）+ 读屏按钮语义，与安卓同值；
+   * 静态时无箭头、无按压，读屏只报动作名与组次。组次右缘两态同位
+   * （右距 16 + 箭头区 36，静态以等宽占位补齐）。
+   */
+  @Builder
+  private exerciseRows() {
+    Column() {
+      ForEach(this.days[this.activeDay].exercises, (exercise: GroupExercise, index: number) => {
+        Column() {
+          Row({ space: 0 }) {
+            Text(index < 9 ? '0' + (index + 1).toString() : (index + 1).toString())
+              .fontFamily('Inter')
+              .fontSize(12)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(DETAIL_TEXT_SECONDARY)
+              .textAlign(TextAlign.Center)
+              .width(40)
+            Text(exercise.name)
+              .fontFamily('Noto Sans SC')
+              .fontSize(15)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(DETAIL_TEXT_PRIMARY)
+              .layoutWeight(1)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .margin({ left: 2 })
             Text(exercise.sets.toString() + ' × ' + exercise.reps)
               .fontFamily('Inter')
               .fontSize(13)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(PrototypeTokens.ACCENT_SOFT)
+              .fontColor(DETAIL_TEXT_MUTED)
+              .maxLines(1)
+            if (this.allClickable && exercise.exerciseId.length > 0) {
+              Image($rawfile('pencil-plan-nav-chevron-right.svg'))
+                .width(24)
+                .height(24)
+                .opacity(0.54)
+                .margin({ left: 12 })
+            } else {
+              Column()
+                .width(36)
+                .height(1)
+            }
           }
           .width('100%')
-          .padding({ top: 12, bottom: 12, left: 13, right: 13 })
+          .height(this.rowHeight() - 1)
+          .padding({ left: 16, right: 16 })
           .alignItems(VerticalAlign.Center)
-          .backgroundColor('#151B20')
-          .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-          .borderRadius(15)
-          .scale({ x: this.exerciseKey === exercise.name ? MotionTokens.PRESS_PRIMARY : 1, y: this.exerciseKey === exercise.name ? MotionTokens.PRESS_PRIMARY : 1 })
-          .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+          .backgroundColor(
+            this.allClickable && exercise.exerciseId.length > 0 && this.pressedExerciseIndex === index
+              ? '#1F1F1F'
+              : Color.Transparent
+          )
+          .animation({ duration: 120, curve: MotionTokens.EASE_MOTION })
+          .accessibilityText(
+            this.allClickable && exercise.exerciseId.length > 0
+              ? exercise.name + '，' + exercise.sets.toString() + ' × ' + exercise.reps + '，' +
+                (this.isEnglish ? 'View exercise details' : '查看动作详情')
+              : exercise.name + '，' + exercise.sets.toString() + ' × ' + exercise.reps
+          )
           .onTouch((event: TouchEvent) => {
+            if (!this.allClickable || exercise.exerciseId.length === 0) {
+              return
+            }
             if (event.type === TouchType.Down) {
-              this.exerciseKey = exercise.name
+              this.pressedExerciseIndex = index
             } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-              this.exerciseKey = ''
+              this.pressedExerciseIndex = -1
             }
           })
-        }, (exercise: GroupExercise, index: number) => index.toString() + exercise.name)
-      }
-      .width('100%')
+          .onClick(() => {
+            if (this.allClickable && exercise.exerciseId.length > 0) {
+              this.openExerciseDetail(exercise.exerciseId)
+            }
+          })
+          if (index < this.days[this.activeDay].exercises.length - 1) {
+            Row()
+              .height(1)
+              .backgroundColor(DETAIL_CHIP_FILL)
+              .margin({ left: 58, right: 32 })
+          }
+        }
+        .width('100%')
+      }, (exercise: GroupExercise, index: number) => index.toString() + exercise.name)
     }
     .width('100%')
   }
@@ -746,34 +823,37 @@ export struct PlanGroupDetailContent {
   private ctaBar() {
     Column() {
       Button({ type: ButtonType.Normal }) {
-        Row({ space: 7 }) {
-          Image($rawfile('pencil-plan-cta-check.svg'))
-            .width(16)
-            .height(16)
-          Text(this.isCurrent ? '当前使用中' : (this.enabling ? '启用中…' : '使用此计划'))
-            .fontFamily('Noto Sans SC')
-            .fontSize(15)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.isCurrent ? PrototypeTokens.WHITE_A54 : PrototypeTokens.TEXT_ON_ACCENT)
-            .letterSpacing(0.15)
-        }
-        .width('100%')
-        .justifyContent(FlexAlign.Center)
+        Text(this.isCurrent
+          ? $r('app.string.plan_group_active')
+          : (this.enabling ? $r('app.string.plan_group_enabling') : $r('app.string.plan_group_use_this_plan')))
+          .fontFamily(this.isEnglish ? 'Inter' : 'Noto Sans SC')
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.isCurrent ? DETAIL_TEXT_SECONDARY : '#07100B')
+          .letterSpacing(0.15)
       }
       .width('100%')
       .height(52)
       .padding(0)
       // 已是当前计划 / 正在落库时置为不可重复点击态，避免重复启用。
-      .backgroundColor(this.isCurrent ? PrototypeTokens.WHITE_A10 : PrototypeTokens.ACCENT)
+      // 已启用底 #1F1F1F（规格），启用中同底防重复点。
+      .backgroundColor(this.isCurrent || this.enabling
+        ? '#1F1F1F'
+        : ButtonPress.face(ButtonVariant.Primary, this.ctaPressed))
       .borderRadius(16)
       .enabled(!this.isCurrent && !this.enabling)
-      // Duolingo 硬边厚底：按下收平 + 下沉，替代缩放按压
-      .border({
-        width: { bottom: this.ctaPressed ? 0 : MotionTokens.PRESS_DEPTH },
-        color: { bottom: PrototypeTokens.ACCENT_DEEP }
+      .scale({
+        x: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed),
+        y: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed)
       })
-      .translate({ y: this.ctaPressed ? MotionTokens.PRESS_SHIFT : 0 })
-      .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+      .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+      .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 18 })
+      .onFocus(() => {
+        this.ctaFocused = true
+      })
+      .onBlur(() => {
+        this.ctaFocused = false
+      })
       .onTouch((event: TouchEvent) => {
         if (event.type === TouchType.Down) {
           this.ctaPressed = true
@@ -786,8 +866,7 @@ export struct PlanGroupDetailContent {
       })
     }
     .width('100%')
-    .padding({ top: 12, bottom: 20, left: 16, right: 16 })
-    .backgroundColor('#EB0A0D12')
-    .border({ width: { top: 1 }, color: PrototypeTokens.WHITE_A06 })
+    .padding({ left: 16, right: 16 })
+    .offset({ x: 0, y: this.screenHeight - 84 })
   }
 }

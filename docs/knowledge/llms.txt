@@ -71,7 +71,9 @@
 - docs/release/beian-website.md — 菲特官网 ICP 网站备案材料（办备案时照抄）
 - docs/release/cloud-debug-automation.md — 云调试（AGC 云真机）操作手册
 - docs/release/gongan-beian-form.md — 公安联网备案「新增 APP」表单填写材料
+- docs/release/release-1.1.0-checklist.md — 菲特 1.1.0 双端发布检查清单
 - docs/release/release-build-runbook.md — 菲特 Release / Build Runbook
+- docs/release/release-notes-1.1.0.md
 - docs/release/software-copyright-form.md — 软著申请表「软件功能与特点」页 · 填写文案
 - docs/release/software-copyright-manual.md
 - docs/release/software-copyright.md — 菲特 软件著作权登记（软著）指南
@@ -106,6 +108,9 @@
 ## UI 与视觉验收
 
 - docs/ui/bottom-nav.md — 底部导航（Bottom Navigation）
+- docs/ui/buttons.md — 按钮（Buttons）
+- docs/ui/design-standard.md — FitTracker 设计规范（v2 标准）
+- docs/ui/design-system-v2.md — 设计系统 v2（Design System v2）
 - docs/ui/midscene-regression-report-template.md — FitTracker Midscene 回归报告模板
 - docs/ui/ui-acceptance-checklist.md — 菲特 UI 验收清单
 - docs/ui/ui-acceptance-record-template.md — FitTracker UI Acceptance Record

@@ -17,14 +17,12 @@ import { ActiveExerciseRecordGroup, ActiveSetRecord } from '../ActiveSetRecordMo
 // 动作演示卡（容器）高度。原型 .demo-card 为 230，此处有意加高以留出更多版面；
 // 标题条固定在距底 56 处，与原型同口径。
 const DEMO_CARD_HEIGHT: number = 280
-// 演示图自身尺寸，与容器高度解耦——容器加高时图不跟着放大（素材仅 180×180，
-// 放大会变糊）。图在容器内居中。
-const DEMO_MEDIA_SIZE: number = 230
+// 演示图边长 = demoHeight - 64（预留底部 caption 区），见 demoVisual。
 // 实拍素材的圆角。实拍照无白底、是矩形实景，须靠圆角收敛；收编到 MediaTokens.RADIUS_INLINE（16），
 // 与 demoCard 的标题条一致，不引入新视觉值。
 const DEMO_PHOTO_RADIUS: number = MediaTokens.RADIUS_INLINE
 // 记录分组卡的玻璃填充（3.1% 白）：与首页卡片同族的中性半透明面，值取自原实现。
-const GROUP_CARD_FILL: string = '#06FFFFFF'
+const GROUP_CARD_FILL: string = '#171717' // v2 卡级面 SURFACE_LEVEL_CARD
 
 @Component
 export struct ActiveExerciseCard {
@@ -94,7 +92,6 @@ export struct ActiveExerciseCard {
       // 原型 .demo-position: rgba(8,13,17,.82)（同族笔误，原为 #080D11D1）
       .backgroundColor(PrototypeTokens.SCRIM_DARK)
       .borderRadius(999)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
       .position({ x: 14, y: 14 })
 
       Row() {
@@ -120,13 +117,11 @@ export struct ActiveExerciseCard {
       // 原型 .demo-caption: rgba(8,13,17,.82)（同族笔误，原为 #080D11D1）
       .backgroundColor(PrototypeTokens.SCRIM_DARK)
       .borderRadius(16)
-      .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
       .position({ x: 14, y: this.demoHeight - 56 })
     }
     .width('100%')
     .height(this.demoHeight)
     .borderRadius(28)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
     .clip(true)
     // 切换动作时沿 Y 轴翻面：0 → 90 → -90 → 0，中段（侧对屏幕时）替换素材
     .rotate({ y: 1, angle: this.flipAngle, centerX: '50%', centerY: '50%' })
@@ -144,15 +139,18 @@ export struct ActiveExerciseCard {
         source: this.gifSource,
         photoStyle: this.usesPhotoStyle,
         radius: DEMO_PHOTO_RADIUS,
-        fit: this.usesPhotoStyle ? ImageFit.Cover : ImageFit.Contain,
-        fixedSize: DEMO_MEDIA_SIZE,
+        // Contain 完整显示三档画幅（Cover 裁站立头脚）；边长预留底部 caption 区
+        // （caption 贴卡底上方 56），主体不被 caption overlay 遮挡。
+        fit: ImageFit.Contain,
+        fixedSize: this.demoHeight - 64,
         label: this.exerciseLabel + ' 动作演示'
       })
     }
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.Center)
-    .alignItems(VerticalAlign.Center)
+    .alignItems(VerticalAlign.Top)
+    .padding({ top: 4 })
   }
 
   @Builder
@@ -213,7 +211,6 @@ export struct ActiveExerciseCard {
               .padding({ left: 10, right: 10 })
               .justifyContent(FlexAlign.SpaceBetween)
               .borderRadius(10)
-              .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
               .transition(TransitionEffect.OPACITY.combine(TransitionEffect.translate({ y: 6 })))
             }, (record: ActiveSetRecord) => record.setNumber.toString())
           }
@@ -221,7 +218,6 @@ export struct ActiveExerciseCard {
           .padding({ left: 12, right: 12, top: 10, bottom: 12 })
           .backgroundColor(GROUP_CARD_FILL)
           .borderRadius(16)
-          .border({ width: 1, color: PrototypeTokens.WHITE_A06 })
         }, (group: ActiveExerciseRecordGroup) => group.plannedExerciseId)
       }
     }

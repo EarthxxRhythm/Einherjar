@@ -1,5 +1,5 @@
 /** ProfileContent - 我的 Tab 界面体（供 PencilAppShell 与独立注册页复用）。 */
-import { MotionTokens } from '../../../common/styles/DesignTokens'
+import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
 import { AppRoutes } from '../../../app/AppRoutes'
 import { Context } from '@kit.AbilityKit'
 import { window } from '@kit.ArkUI'
@@ -7,6 +7,8 @@ import { ProfileState, AchievementRow } from './states/ProfileState'
 import { avatarTintOf } from './AvatarTint'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import { DOCK_INSET } from '../../../common/utils/NavBarGeometry'
+
+const PROFILE_DIVIDER_FAINT: string = '#14FFFFFF'
 
 @Component
 export struct ProfileContent {
@@ -49,6 +51,8 @@ export struct ProfileContent {
 
   build() {
     Column({ space: 16 }) {
+      // 身份英雄卡（v2 重新设计）：头部与编辑/经验收进一张卡。
+      Column({ space: 14 }) {
       this.buildProfileHeader()
       Row() {
         this.buildEditChip()
@@ -62,11 +66,15 @@ export struct ProfileContent {
             .padding({ left: 10, right: 10, top: 5, bottom: 5 })
             .backgroundColor(PrototypeTokens.WHITE_A05)
             .borderRadius(999)
-            .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
         }
       }
       .width('100%')
       .justifyContent(FlexAlign.Start)
+      }
+      .width('100%')
+      .padding(18)
+      .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+      .borderRadius(28)
       this.buildWeeklyOverview()
       this.buildAchievements()
       this.buildShortcuts()
@@ -150,8 +158,8 @@ export struct ProfileContent {
           .height(44)
           .borderRadius(22)
           .backgroundColor(PrototypeTokens.WHITE_A05)
-          .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-        Image($rawfile('pencil-lucide-settings-2.svg'))
+        // 设置图标 tune（2026-12-27 用户选定，双端统一几何/白70%）
+        Image($rawfile('pencil-tune-settings.svg'))
           .width(20)
           .height(20)
       }
@@ -188,7 +196,6 @@ export struct ProfileContent {
     .padding({ left: 12, right: 12, top: 7, bottom: 7 })
     .backgroundColor(PrototypeTokens.WHITE_A05)
     .borderRadius(999)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .onClick(() => {
       this.openProfileEdit()
     })
@@ -256,9 +263,8 @@ export struct ProfileContent {
     // .card.focus 统一成同一卡面：底色 rgba(255,255,255,.031)=#08FFFFFF、描边 var(--line-10)
     // =rgba(255,255,255,.10)=#1AFFFFFF。文件前段那份绿色 .card.focus（accent .06 / .22）已被该
     // 后置规则推翻——本卡不再是绿色强调卡；圆角 28 / padding 18 / 阴影沿用 .card.focus 原值。
-    .backgroundColor(PrototypeTokens.WHITE_A03)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(28)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     // .card.focus 的 `box-shadow: 0 20px 40px rgba(0,0,0,.22)`，ArkUI 的 radius 即模糊半径。
     .shadow({ radius: 40, color: '#38000000', offsetX: 0, offsetY: 20 })
   }
@@ -312,9 +318,8 @@ export struct ProfileContent {
     }
     .width('100%')
     .padding(16)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .borderRadius(22)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(24)
   }
 
   @Builder
@@ -364,12 +369,16 @@ export struct ProfileContent {
 
   @Builder
   private buildShortcuts() {
-    Row({ space: 8 }) {
+    // 快捷入口改分组列表（v2）：一张卡、行间发丝分隔。
+    Column() {
       this.buildShortcut('\u8eab\u4f53\u6570\u636e', 'scale')
+      Row().width('100%').height(1).backgroundColor(PROFILE_DIVIDER_FAINT)
       this.buildShortcut('\u52a8\u4f5c\u5e93', 'dumbbell')
     }
     .width('100%')
-    .height(46)
+    .padding({ left: 16, right: 16, top: 4, bottom: 4 })
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
+    .borderRadius(24)
   }
 
   @Builder
@@ -396,7 +405,6 @@ export struct ProfileContent {
     .padding({ left: 12, right: 12 })
     .backgroundColor(PrototypeTokens.WHITE_A05)
     .borderRadius(16)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .alignItems(VerticalAlign.Center)
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {

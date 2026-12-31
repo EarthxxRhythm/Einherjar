@@ -21,6 +21,10 @@ object FtMotion {
     const val DURATION_PANEL = 280          // .28s ~ .3s sheet
     const val DURATION_CHROME = 220         // 头部/底栏收起（沿用 OVERLAY 语汇，单列便于调参）
     const val DURATION_SEG_SLIDE = 220      // 分段控件选中块滑动（与鸿蒙 DURATION_SEG_SLIDE 同值）
+    // Tab 内容切换交叉淡入（FlClash 口径）：220ms easeInOut 纯透明度，新旧页同时
+    // 淡入淡出，无位移、无缩放。消费点 FtNavTransitions（tab↔tab）；减动效时直接
+    // 落位（Enter/ExitTransition.None），不走 DURATION_NAV_REDUCED 的 120ms 降级。
+    const val DURATION_TAB_CROSSFADE = 220
     const val DURATION_RECORD = 180         // recordIn .18s
     const val DURATION_MARKER = 300         // markerPop .3s
     const val DURATION_PROGRESS = 350       // .goal-fill width .35s（TOKENS §5 建议补入）
@@ -116,8 +120,24 @@ object FtMotion {
      */
     val EASE_SHAKE: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
+    /**
+     * Tab 交叉淡入曲线（FlClash 口径）：CSS `ease-in-out` 等价贝塞尔 (0.42, 0, 0.58, 1)。
+     *
+     * 与 [EASE_SHAKE] 同值不同义：抖动是逐段关键帧缓入缓出，Tab 切换是整段
+     * [DURATION_TAB_CROSSFADE] 的纯透明度交叉。单列 token 免得日后调一处误伤另一处。
+     */
+    val EASE_TAB_CROSSFADE: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+
     // ── 按压缩放系数（原型多处 `.985` / `.96` / `.98` / `.94`） ──
     const val PRESS_SCALE_CTA = 0.985f
+
+    /**
+     * 平面按钮按下态缩放（docs/ui/buttons.md §2）。
+     *
+     * 按钮已从「厚底 + 下沉」改为平面按压：按下只做 0.99 的轻微内收 + 面色阶变化，
+     * 时长 [DURATION_PRESS] 120ms。与鸿蒙 `MotionTokens.PRESS_CTA_SCALE` 同值。
+     */
+    const val PRESS_CTA_SCALE = 0.99f
     const val PRESS_SCALE_CARD = 0.98f
     const val PRESS_SCALE_TAB_CENTER = 0.96f
     const val PRESS_SCALE_ICON_BTN = 0.94f
@@ -180,4 +200,61 @@ object FtMotion {
 
     /** 减少动画降级时长（与鸿蒙 `MotionTokens.DURATION_NAV_REDUCED` 同值，规格要求 ≤150ms）。 */
     const val DURATION_NAV_REDUCED = 120
+
+    // ── 设计系统 v2 统一弹簧（FlClash/prism_ui 实测值，docs/ui/design-system-v2.md §3）──
+    // 与鸿蒙 MotionTokens.SPRING_* 逐值对应：鸿蒙 springMotion(T, ζ)，T=2π/√k。
+    // 规则：位移/缩放一律弹簧、可打断继承速度；只有纯透明度可用 200–220ms easeInOut。
+    // 训练输入等高频控件保留内收按压（PRESS_*），膨胀只给导航/分段/按钮类控件。
+
+    /** 按压膨胀（不是缩小）：小控件最多放大 1.25 倍、总生长上限 16dp。 */
+    const val SWELL_SPRING_DAMPING = 0.59f
+    const val SWELL_SPRING_STIFFNESS = 311f
+    const val SWELL_MAX_GROWTH_DP = 16f
+    const val SWELL_MAX_SCALE = 1.25f
+    /** 拖动拉扯上限 = 短边 × 7/32，拉力走橡皮筋衰减。 */
+    const val PULL_LIMIT_RATIO = 0.21875f
+
+    /** 分段控件滑块滑移：过冲约 0.6%。 */
+    const val SEG_SLIDE_SPRING_DAMPING = 0.85f
+    const val SEG_SLIDE_SPRING_STIFFNESS = 240f
+    /** 分段透镜按下抬起外扩：临界阻尼。 */
+    const val SEG_LIFT_SPRING_DAMPING = 1.0f
+    const val SEG_LIFT_SPRING_STIFFNESS = 600f
+    /** 分段透镜拖动跟手：硬跟手不飘，落位才换 SEG_SLIDE。 */
+    const val SEG_FOLLOW_SPRING_DAMPING = 0.87f
+    const val SEG_FOLLOW_SPRING_STIFFNESS = 500f
+    /** 透镜抬起外扩比例：横向微扩、纵向冲出轨道（与鸿蒙同值）。 */
+    const val LENS_LIFT_SCALE_X = 1.04f
+    const val LENS_LIFT_SCALE_Y = 1.18f
+
+    /** 底部 Sheet 吸附/呈现：临界阻尼，档位 56%/90%。 */
+    const val SHEET_SPRING_DAMPING = 1.0f
+    const val SHEET_SPRING_STIFFNESS = 322f
+
+    /** 锚点菜单打开（从控件长出）：峰值过冲约 2.8%。 */
+    const val POPUP_OPEN_SPRING_DAMPING = 0.75f
+    const val POPUP_OPEN_SPRING_STIFFNESS = 400f
+    /** 锚点菜单关闭（缩回控件）：内容先模糊淡出。 */
+    const val POPUP_CLOSE_SPRING_DAMPING = 0.80f
+    const val POPUP_CLOSE_SPRING_STIFFNESS = 165f
+
+    /** 居中弹窗进场：scale 1.2→1，临界阻尼；退出只淡出不缩放。 */
+    const val ALERT_SPRING_DAMPING = 1.0f
+    const val ALERT_SPRING_STIFFNESS = 522f
+    const val ALERT_ENTER_SCALE = 1.2f
+
+    /** 页面推进：临界阻尼，旧页后退 30% 并变暗 10%。 */
+    const val PAGE_PUSH_SPRING_DAMPING = 1.0f
+    const val PAGE_PUSH_SPRING_STIFFNESS = 439f
+
+    /** 分组展开/折叠：整块抽出，不淡入不交错。 */
+    const val UNFOLD_SPRING_DAMPING = 1.0f
+    const val UNFOLD_SPRING_STIFFNESS = 632f
+
+    /** 搜索框形变展开。 */
+    const val SEARCH_SPRING_DAMPING = 0.75f
+    const val SEARCH_SPRING_STIFFNESS = 390f
+
+    /** 内容 blur+fade 的模糊量（dp）：出现 4→0，消失先糊后缩。 */
+    const val CONTENT_BLUR_DP = 4f
 }

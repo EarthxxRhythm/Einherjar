@@ -11,7 +11,7 @@ package com.fittracker.app.ui.screens.library
  * 这是 Android 端唯一的一层素材映射：旧线稿层已随授权清理整体停用，
  * [FtLibraryModel.gifAssetFor] 只查本表，未命中回退占位块。
  *
- * 共 101 个素材 / 269 个中文名（含别名）。
+ * 共 119 个素材 / 305 个中文名（含别名）。
  */
 object PhotoGifCatalog {
     /** 素材在 assets 下的目录名（对应源文件 assets/exercise-gifs-photo/<file>.gif）。 */
@@ -287,6 +287,42 @@ object PhotoGifCatalog {
         "卷腹" to "crunches",
         "crunch" to "crunches",
         "悬垂举腿" to "hanging-leg-raise",
-        "hanging leg raise" to "hanging-leg-raise"
+        "hanging leg raise" to "hanging-leg-raise",
+        "鸟狗式" to "bird-dog",
+        "bird dog" to "bird-dog",
+        "保加利亚分腿蹲" to "bulgarian-split-squat",
+        "bulgarian split squat" to "bulgarian-split-squat",
+        "外侧侧平举" to "leaning-lateral-raise",
+        "leaning lateral raise" to "leaning-lateral-raise",
+        "单臂钢线下拉" to "one-arm-cable-lat-pulldown",
+        "one arm cable lat pulldown" to "one-arm-cable-lat-pulldown",
+        "对握下拉" to "neutral-grip-lat-pulldown",
+        "neutral grip lat pulldown" to "neutral-grip-lat-pulldown",
+        "单臂器械划船" to "one-arm-machine-row",
+        "one arm machine row" to "one-arm-machine-row",
+        "坐姿开肘划船" to "seated-elbow-out-cable-row",
+        "seated elbow out cable row" to "seated-elbow-out-cable-row",
+        "钢线弯举" to "cable-curl",
+        "cable curl" to "cable-curl",
+        "颈前深蹲" to "barbell-front-squat",
+        "barbell front squat" to "barbell-front-squat",
+        "山羊挺身" to "hyperextension",
+        "hyperextension" to "hyperextension",
+        "坐姿腿弯举" to "seated-leg-curl",
+        "seated leg curl" to "seated-leg-curl",
+        "髋外展机" to "hip-abduction-machine",
+        "hip abduction machine" to "hip-abduction-machine",
+        "绳索后踢" to "cable-kickback",
+        "cable kickback" to "cable-kickback",
+        "澳式引体" to "australian-pull-up",
+        "australian pull up" to "australian-pull-up",
+        "哥本哈根平板" to "copenhagen-plank",
+        "copenhagen plank" to "copenhagen-plank",
+        "北欧挺" to "nordic-curl",
+        "nordic curl" to "nordic-curl",
+        "胫骨前肌提踵" to "tibialis-raise",
+        "tibialis raise" to "tibialis-raise",
+        "绳索伐木" to "cable-woodchopper",
+        "cable woodchopper" to "cable-woodchopper"
     )
 }

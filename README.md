@@ -141,7 +141,7 @@ cd apps/android
 | 命令 | 作用 |
 |---|---|
 | `node tools/check-gates.mjs` | 总门禁：内容构建 → 页面注册 → 空白检查 → 文档死链 → 规范注册表 → 双端对等 → 代码规则 → 真实 ArkTS 编译 |
-| `node tools/check-gates.mjs --skip-build` | 跳过编译段（CI 用这个） |
+| `node tools/check-gates.mjs --skip-build` | 跳过编译段；仅限明确不含鸿蒙代码（`apps/harmony/**/*.ets`）的改动，PR 描述须写明本次未编译 |
 | `node tools/check-main-pages.mjs` | 校验 `main_pages.json` 中注册的页面文件存在，且每页仅一个 `@Entry` |
 | `node tools/check-dead-refs.mjs` | 校验文档 / 配置里的仓库内路径断言是否仍成立 |
 | `node tools/check-release-readiness.mjs` | release 前置条件：build mode、签名材料、应用身份、产物、材料未入库 |
@@ -190,6 +190,7 @@ flowchart LR
 |---|---|
 | docs/process/engineering-constraints.md | 工程约束（改代码前必读）：代码边界、服务归属、ArkTS / ArkUI 约定、清理规则 |
 | [docs/README.md](docs/README.md) | 文档入口与实现依据索引 |
+| [docs/knowledge/README.md](docs/knowledge/README.md) | 知识库：概念 → 真源、任务 → 流程、本机知识指针（不知道在哪一份时先查这里） |
 | [contracts/README.md](contracts/README.md) | 跨端数据契约（改数据结构的起点） |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 提交格式、门禁、双端同步要求 |
 | [docs/release/release-build-runbook.md](docs/release/release-build-runbook.md) | 构建与发布工程面 |

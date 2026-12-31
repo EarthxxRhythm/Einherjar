@@ -16,7 +16,7 @@ Closes #
 
 ## 自查清单
 
-- [ ] 在 `apps/harmony` 下跑过 `node tools/check-gates.mjs`（或 `--skip-build` 并说明编译状态）
+- [ ] 在 `apps/harmony` 下跑过 `node tools/check-gates.mjs`（不带 `--skip-build`），附退出码与产物字节数
 - [ ] 涉及鸿蒙改动时，本地跑过 `devecocli build --product default` 并附输出
 - [ ] 涉及 Android 改动时，`./gradlew :app:testDebugUnitTest` 通过
 - [ ] 改动数据结构时，先改了 `contracts/README.md` 并同步两端

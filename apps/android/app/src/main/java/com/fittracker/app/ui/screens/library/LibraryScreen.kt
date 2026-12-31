@@ -1,19 +1,17 @@
 @file:OptIn(ExperimentalSharedTransitionApi::class)
 package com.fittracker.app.ui.screens.library
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,10 +31,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fittracker.app.R
 import com.fittracker.app.data.service.ContentRepository
+import com.fittracker.app.ui.components.FtBackButton
 import com.fittracker.app.ui.components.clickableNoRipple
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
@@ -128,11 +124,16 @@ fun LibraryScreen(
     var muscle by remember { mutableStateOf(FtLibraryModel.ALL_MUSCLES) }
     var query by remember { mutableStateOf("") }
     var favOnly by remember { mutableStateOf(false) }
-    var favorites by remember { mutableStateOf(emptySet<String>()) }
-    var detail by remember { mutableStateOf<FtLibraryExercise?>(null) }
+    // 状态持有者显式留名：供下方 remember 的稳定回调捕获（捕获 by 委托的局部 var 不可靠），
+    // 使 onToggleFav / onOpenExercise 跨重组同实例，卡片才有机会跳过重组。
+    val favoritesState = remember { mutableStateOf(emptySet<String>()) }
+    var favorites by favoritesState
+    val detailState = remember { mutableStateOf<FtLibraryExercise?>(null) }
+    var detail by detailState
     // 面板是否处于「展开」态：关闭时先置 false 让共享元素反向缩回，
     // 待转场结束再清空 detail 把面板移出组件树（KDoc 要求 caller 自行移除 exiting 元素）。
-    var detailVisible by remember { mutableStateOf(false) }
+    val detailVisibleState = remember { mutableStateOf(false) }
+    var detailVisible by detailVisibleState
     var addedToPlan by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
 
@@ -156,11 +157,16 @@ fun LibraryScreen(
             },
         )
     }
+    // 只补装载、不重装载：此前每次进屏都 load() 全量重读重解析 JSON（且在主线程），
+    // 再把新实例清单赋回 allExercises，触发全屏卡片重组。已预热时首帧即真数据，
+    // 这里什么都不做；未预热时 ensureLoaded 装一次后补齐空态。
     LaunchedEffect(Unit) {
-        runCatching { ContentRepository.load(context) }
-        if (ContentRepository.isLoaded) {
-            val mapped = ContentRepository.exercises().map { FtLibraryModel.toLibraryExercise(it) }
-            if (mapped.isNotEmpty()) allExercises = mapped
+        if (allExercises.isEmpty()) {
+            runCatching { ContentRepository.ensureLoaded(context) }
+            if (ContentRepository.isLoaded) {
+                val mapped = ContentRepository.exercises().map { FtLibraryModel.toLibraryExercise(it) }
+                if (mapped.isNotEmpty()) allExercises = mapped
+            }
         }
     }
 
@@ -179,8 +185,28 @@ fun LibraryScreen(
         }
     }
 
-    val list = FtLibraryModel.filterSource(allExercises, part, muscle, favOnly, favorites, query)
-    val groups = groupExercises(list)
+    // 过滤/分组/分行只在输入变化时重算；此前每次重组（打字、收藏、弹层开关）都全量重跑，
+    // 且产出新 List 实例，连带下游 item 全部失效。
+    val list = remember(allExercises, part, muscle, favOnly, favorites, query) {
+        FtLibraryModel.filterSource(allExercises, part, muscle, favOnly, favorites, query)
+    }
+    val groups = remember(list) { groupExercises(list) }
+    val groupRows = remember(groups) { groups.map { it to it.items.chunked(3) } }
+    val muscleChips = remember(part, allExercises) {
+        FtLibraryModel.muscleChipsFrom(part, allExercises)
+    }
+    val onToggleFav = remember {
+        { id: String ->
+            favoritesState.value =
+                if (id in favoritesState.value) favoritesState.value - id else favoritesState.value + id
+        }
+    }
+    val onOpenExercise = remember {
+        { exercise: FtLibraryExercise ->
+            detailState.value = exercise
+            detailVisibleState.value = true
+        }
+    }
 
     // 共享元素转场作用域：卡片（网格）与详情面板绑定同一 key，
     // 打开时面板从卡片原位放大到居中，关闭时反向缩回（对应鸿蒙端 geometryTransition）。
@@ -204,12 +230,19 @@ fun LibraryScreen(
                     .weight(1f)
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 30.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                // 间距不再靠 spacedBy(14)：卡片行已拆成独立 lazy item（见下），
+                // 组内行距 10、组间 0 与头部 14 三种间距并存，统一 spacedBy 表达不了。
+                // 改为各 item 自带 padding，数值与原 spacedBy(14)+组内 spacedBy(10) 逐项等价。
+                verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
-                item(key = "search") {
-                    SearchBar(query = query, onQuery = { query = it })
+                item(key = "search", contentType = "header") {
+                    SearchBar(
+                        query = query,
+                        onQuery = { query = it },
+                        modifier = Modifier.padding(bottom = 14.dp),
+                    )
                 }
-                item(key = "parts") {
+                item(key = "parts", contentType = "header") {
                     CategoryRow(
                         ids = FtLibraryModel.PART_IDS,
                         selected = part,
@@ -245,15 +278,16 @@ fun LibraryScreen(
                                 }
                             }
                         },
+                        modifier = Modifier.padding(bottom = 14.dp),
                         expanded = partExpanded,
                         onToggleExpand = { partExpanded = !partExpanded },
                         listState = partListState,
                     )
                 }
                 if (part != FtLibraryModel.ALL_PARTS) {
-                    item(key = "muscles") {
+                    item(key = "muscles", contentType = "header") {
                         CategoryRow(
-                            ids = FtLibraryModel.muscleChipsFrom(part, allExercises),
+                            ids = muscleChips,
                             selected = muscle,
                             labelOf = { id ->
                                 if (id == FtLibraryModel.ALL_MUSCLES) {
@@ -264,8 +298,8 @@ fun LibraryScreen(
                             },
                             onSelect = { muscle = it },
                             small = true,
-                            // `.cat-row[data-muscle-row] { margin-top: -6px }`
-                            modifier = Modifier.offset(y = (-6).dp),
+                            // `.cat-row[data-muscle-row] { margin-top: -6px }`；bottom 14 承接原 item 间距
+                            modifier = Modifier.offset(y = (-6).dp).padding(bottom = 14.dp),
                         )
                     }
                 }
@@ -274,42 +308,63 @@ fun LibraryScreen(
                 // 否则会误报「该部位暂无动作」，而实情是内容库尚未装载（该窗口极短：
                 // `MainActivity.onCreate` 已 `ensureLoaded` 预热）。
                 if (list.isEmpty() && allExercises.isNotEmpty()) {
-                    item(key = "empty") {
-                        // 空态上方的额外 14px：原型此时 `.lib-groups` 为空 div，仍占一份 gap（L755-756）
+                    item(key = "empty", contentType = "empty") {
+                        // 空态上方 28px = 原 item 间距 14 + 原型 `.lib-groups` 空 div 占的一份 gap 14（L755-756）
                         EmptyState(
                             favOnly = favOnly,
                             query = query,
-                            modifier = Modifier.padding(top = 14.dp),
+                            modifier = Modifier.padding(top = 28.dp),
                         )
                     }
+                } else if (groups.isEmpty()) {
+                    // 内容库未装载的瞬时空态：原「groups 空 Column」占 0 高、上下各一份 14 间距；
+                    // 此处以 14 高占位 + foot 的 top 14 复刻，页脚位置不跳。
+                    item(key = "groups-empty", contentType = "spacer") {
+                        Spacer(modifier = Modifier.height(14.dp))
+                    }
                 } else {
-                    // `.lib-groups` 在原型里是**无样式 div**——3 个 `.eq-group` 直接堆叠、**组间无间隙**；
-                    // `.st-scroll-inner` 的 `gap: 14px` 只作用于它与搜索/筛选/foot 之间。
-                    // 故三组合并为一个 item：组间 0，整块与相邻 item 保持 14
-                    // （否则每组各多 14px，累积漂移——library 验收实测 +15~19px/组）。
-                    item(key = "groups") {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            groups.forEach { group ->
-                                ExerciseGroupSection(
-                                    group = group,
-                                    favorites = favorites,
-                                    onToggleFav = { id ->
-                                        favorites = if (id in favorites) favorites - id else favorites + id
-                                    },
-                                    onOpen = { detail = it; detailVisible = true },
-                                    sharedScope = sharedScope,
-                                    openId = if (detailVisible) detail?.id else null,
-                                )
-                            }
+                    // 分组标题与每行 3 卡各为独立 lazy item（key + contentType）：
+                    // 此前整表塞在一个 item 的 Column 里，111 张卡（含各自的 GIF 解码与
+                    // 共享元素注册）进屏首帧全量组合/布局，屏外卡片的动图也在跑——
+                    // 这是进屏与切筛选卡顿的主因。拆开后只组合可见行 ± 预取行。
+                    // 间距等价关系：标题 bottom 10（原 `.eq-group { gap: 10px }`）、
+                    // 行 bottom 10、组末行 bottom 0（组间无间隙，原验收口径不变）。
+                    groupRows.forEach { (group, rows) ->
+                        item(key = "group-" + group.equipment, contentType = "group-title") {
+                            Text(
+                                text = group.equipment,
+                                style = FtType.natural(14f, 700), // `.eq-title`
+                                color = FtColor.txtHi,
+                                modifier = Modifier.padding(bottom = 10.dp),
+                            )
+                        }
+                        items(
+                            count = rows.size,
+                            key = { rowIndex -> "row-" + rows[rowIndex].first().id },
+                            contentType = { "exercise-row" },
+                        ) { rowIndex ->
+                            ExerciseRow(
+                                rowItems = rows[rowIndex],
+                                favorites = favorites,
+                                onToggleFav = onToggleFav,
+                                onOpen = onOpenExercise,
+                                sharedScope = sharedScope,
+                                openId = if (detailVisible) detail?.id else null,
+                                modifier = Modifier.padding(
+                                    bottom = if (rowIndex == rows.lastIndex) 0.dp else 10.dp,
+                                ),
+                            )
                         }
                     }
                 }
-                item(key = "foot") { FootNote() }
+                item(key = "foot", contentType = "foot") {
+                    FootNote(modifier = Modifier.padding(top = 14.dp))
+                }
             }
         }
 
         // 关闭后保留面板至转场结束，再移出组件树，避免「缩回」动画被截断。
-        // 该保留窗口须 ≥ FtMotion.DURATION_OVERLAY（遮罩淡出 220ms）：DetailSheet 内的
+        // 该保留窗口须 ≥ FtMotion.DURATION_OVERLAY（遮罩淡出 220ms）：ExerciseDetailSheet 内的
         // 遮罩透明度过渡依赖组件仍在树中，提前移出会让淡出被硬切。
         LaunchedEffect(detailVisible, detail) {
             if (detail != null && !detailVisible) {
@@ -319,7 +374,7 @@ fun LibraryScreen(
         }
 
         detail?.let { exercise ->
-            DetailSheet(
+            ExerciseDetailSheet(
                 exercise = exercise,
                 addedToPlan = addedToPlan,
                 visible = detailVisible,
@@ -356,12 +411,7 @@ private fun TopBar(favOnly: Boolean, onBack: () -> Unit, onToggleFav: () -> Unit
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp), // `.st-top { gap: 10px }`
     ) {
-        CircleIconButton(
-            contentDescription = stringResource(R.string.library_a11y_back), // 逐字取自原型 `.st-back` 的 aria-label（L564）
-            onClick = onBack,
-        ) {
-            BackIcon(modifier = Modifier.size(20.dp), color = FtColor.white70)
-        }
+        FtBackButton(onClick = onBack)
 
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Text(
@@ -378,7 +428,6 @@ private fun TopBar(favOnly: Boolean, onBack: () -> Unit, onToggleFav: () -> Unit
                 .size(44.dp)
                 .clip(FtShape.pill)
                 .background(if (favOnly) FtColor.accent12 else CircleGlassFill)
-                .border(1.dp, if (favOnly) ChipActiveBorder else CircleGlassBorder, FtShape.pill)
                 .semantics { contentDescription = favFilterDesc } // 原型 aria-label（L568）
                 .clickableNoRipple(onClick = onToggleFav),
             contentAlignment = Alignment.Center,
@@ -392,38 +441,17 @@ private fun TopBar(favOnly: Boolean, onBack: () -> Unit, onToggleFav: () -> Unit
     }
 }
 
-/** `.st-back` / `.lib-fav-filter` 共用的 44×44 圆形玻璃钮。 */
-@Composable
-private fun CircleIconButton(
-    contentDescription: String,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(FtShape.pill)
-            .background(CircleGlassFill) // rgba(255,255,255,.047)
-            .border(1.dp, CircleGlassBorder, FtShape.pill) // rgba(255,255,255,.08)
-            .semantics { this.contentDescription = contentDescription }
-            .clickableNoRipple(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        content()
-    }
-}
-
 // ── 搜索栏 ──────────────────────────────────────────────────────
 
 /** `.lib-search` L208-234：44 高、圆角 14、左侧图标 + 无边框输入。 */
 @Composable
-private fun SearchBar(query: String, onQuery: (String) -> Unit) {
+private fun SearchBar(query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val searchDesc = stringResource(R.string.library_a11y_search)
     val shape = RoundedCornerShape(14.dp)
     val ring = 3.dp
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
             .drawBehind {
@@ -525,7 +553,6 @@ private fun CategoryRow(
                         .padding(top = 8.dp)
                         .clip(FtShape.pill)
                         .background(SearchFill)
-                        .border(1.dp, FtColor.line10, FtShape.pill)
                         .clickableNoRipple(onClick = onToggleExpand)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -573,7 +600,6 @@ private fun CategoryRow(
                         .size(if (small) 30.dp else 36.dp)
                         .clip(FtShape.pill)
                         .background(ChipActiveFill)
-                        .border(1.dp, ChipActiveBorder, FtShape.pill)
                         .clickableNoRipple(onClick = onToggleExpand),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -596,7 +622,6 @@ private fun CategoryChip(
         modifier = Modifier
             .clip(FtShape.pill)
             .background(if (active) ChipActiveFill else SearchFill)
-            .border(1.dp, if (active) ChipActiveBorder else FtColor.line10, FtShape.pill)
             .clickableNoRipple(onClick = onClick)
             .padding(
                 horizontal = if (small) 12.dp else 14.dp,
@@ -616,47 +641,39 @@ private fun CategoryChip(
 
 // ── 分组与卡片 ──────────────────────────────────────────────────
 
-/** `.eq-group` L260-269 + `.lib-grid` L272：分组标题 + 三列卡片网格。 */
+/**
+ * `.lib-grid` L272 的一行：三列卡片（`grid-template-columns: repeat(3, 1fr); gap: 10px`）。
+ * 分组标题由 LazyColumn 的独立 item 承载（见调用处），本函数只渲染一行，
+ * 使屏外行不组合、其 GIF 不解码。
+ */
 @Composable
-private fun ExerciseGroupSection(
-    group: FtLibraryGroup,
+private fun ExerciseRow(
+    rowItems: List<FtLibraryExercise>,
     favorites: Set<String>,
     onToggleFav: (String) -> Unit,
     onOpen: (FtLibraryExercise) -> Unit,
     sharedScope: SharedTransitionScope,
     openId: String?,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp), // `.eq-group { gap: 10px }`
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = group.equipment,
-            style = FtType.natural(14f, 700), // `.eq-title`
-            color = FtColor.txtHi,
-        )
-        // `grid-template-columns: repeat(3, 1fr); gap: 10px`（L272）
-        group.items.chunked(3).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                rowItems.forEach { exercise ->
-                    ExerciseCard(
-                        exercise = exercise,
-                        favorite = exercise.id in favorites,
-                        onToggleFav = { onToggleFav(exercise.id) },
-                        onOpen = { onOpen(exercise) },
-                        sharedScope = sharedScope,
-                        opening = openId == exercise.id,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                // 补齐末行空位，使不满 3 张时卡片宽度与满行一致
-                repeat(3 - rowItems.size) {
-                    Box(modifier = Modifier.weight(1f))
-                }
-            }
+        rowItems.forEach { exercise ->
+            ExerciseCard(
+                exercise = exercise,
+                favorite = exercise.id in favorites,
+                onToggleFav = onToggleFav,
+                onOpen = onOpen,
+                sharedScope = sharedScope,
+                opening = openId == exercise.id,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        // 补齐末行空位，使不满 3 张时卡片宽度与满行一致
+        repeat(3 - rowItems.size) {
+            Box(modifier = Modifier.weight(1f))
         }
     }
 }
@@ -666,8 +683,8 @@ private fun ExerciseGroupSection(
 private fun ExerciseCard(
     exercise: FtLibraryExercise,
     favorite: Boolean,
-    onToggleFav: () -> Unit,
-    onOpen: () -> Unit,
+    onToggleFav: (String) -> Unit,
+    onOpen: (FtLibraryExercise) -> Unit,
     sharedScope: SharedTransitionScope,
     opening: Boolean,
     modifier: Modifier = Modifier,
@@ -694,20 +711,22 @@ private fun ExerciseCard(
             )
             .clip(cardShape)
             .background(CardFill) // rgba(255,255,255,.031)
-            .border(1.dp, FtColor.line10, cardShape)
             .semantics { contentDescription = cardDesc }
-            .clickableNoRipple(onClick = onOpen),
+            .clickableNoRipple(onClick = { onOpen(exercise) }),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(4f / 3f), // `.lib-media { aspect-ratio: 4 / 3 }`
+                .aspectRatio(4f / 3f) // `.lib-media { aspect-ratio: 4 / 3 }`
+                // 固定 4:3 框 + Fit：三列等高网格不允许按姿势变高（行对齐），
+                // Crop 会裁站立 3:4 素材头脚；Fit 留白由 #171717 素材同色底融合。
+                .background(Color(0xFF171717)),
         ) {
             ExerciseGif(
-                // W2-2：命中素材播放动作 GIF（4/3），否则 / 加载失败回落占位块（原型 `.lib-media-fallback` L297-301）
                 gifAsset = FtLibraryModel.gifAssetFor(exercise),
                 iconSize = 30.dp,
                 fill = MediaFill, // rgba(255,255,255,.04)
+                contentScale = ContentScale.Fit,
                 contentDescription = stringResource(R.string.library_a11y_demo_gif, exercise.name),
             )
             // `.lib-fav { top:8px; right:8px; 30×30 }`
@@ -718,12 +737,11 @@ private fun ExerciseCard(
                     .size(30.dp)
                     .clip(FtShape.pill)
                     .background(if (favorite) FavChipOnFill else FavChipFill)
-                    .border(1.dp, FavChipBorder, FtShape.pill)
                     .semantics {
                         // 原型 aria-label（L706）：收藏 / 取消收藏 + 动作名
                         contentDescription = favDesc
                     }
-                    .clickableNoRipple(onClick = onToggleFav),
+                    .clickableNoRipple(onClick = { onToggleFav(exercise.id) }),
                 contentAlignment = Alignment.Center,
             ) {
                 HeartIcon(
@@ -792,17 +810,38 @@ internal fun ExerciseGif(
     )
 }
 
-/** 进程内复用的 GIF 感知 [ImageLoader]（API 28+ 优先 ImageDecoder，24-27 回落 GifDecoder）。 */
+/**
+ * 进程内**单例** GIF 感知 [ImageLoader]（API 28+ 优先 ImageDecoder，24-27 回落 GifDecoder）。
+ *
+ * 此前每张卡在自己的组合里 `remember { ImageLoader.Builder(...).build() }`——
+ * 111 张卡即 111 个 ImageLoader，各自独立的内存缓存互不共享：切筛选/重进屏时
+ * 卡片重建、缓存全冷，每张 GIF 都从 asset 重新解码。单例后缓存跨卡片、跨进屏复用，
+ * 已解码的动图直接命中内存缓存。素材恒为本地 asset，磁盘缓存只添写读开销，故关闭。
+ */
+private object ExerciseGifImageLoader {
+    @Volatile
+    private var instance: ImageLoader? = null
+
+    fun get(context: Context): ImageLoader =
+        instance ?: synchronized(this) {
+            instance ?: ImageLoader.Builder(context.applicationContext)
+                .components {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        add(ImageDecoderDecoder.Factory())
+                    } else {
+                        add(GifDecoder.Factory())
+                    }
+                }
+                .diskCache(null)
+                .build()
+                .also { instance = it }
+        }
+}
+
 @Composable
 private fun rememberExerciseGifImageLoader(): ImageLoader {
     val context = LocalContext.current
-    return remember(context) {
-        ImageLoader.Builder(context.applicationContext)
-            .components {
-                if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
-            }
-            .build()
-    }
+    return remember(context) { ExerciseGifImageLoader.get(context) }
 }
 
 // ── 空态与页脚 ──────────────────────────────────────────────────
@@ -822,8 +861,7 @@ private fun EmptyState(favOnly: Boolean, query: String, modifier: Modifier = Mod
                 .padding(bottom = 6.dp) // `.lib-empty-ic { margin-bottom: 6px }`
                 .size(46.dp)
                 .clip(FtShape.pill)
-                .background(EmptyIconFill) // rgba(255,255,255,.05)
-                .border(1.dp, FtColor.line10, FtShape.pill),
+                .background(EmptyIconFill), // rgba(255,255,255,.05)
             contentAlignment = Alignment.Center,
         ) {
             LibraryIcon(modifier = Modifier.size(22.dp), color = FtColor.white40)
@@ -845,10 +883,10 @@ private fun EmptyState(favOnly: Boolean, query: String, modifier: Modifier = Mod
 
 /** `.st-foot-note` L184：居中说明文字。 */
 @Composable
-private fun FootNote() {
+private fun FootNote(modifier: Modifier = Modifier) {
     Text(
         text = stringResource(FtLibraryModel.FOOT_NOTE_RES),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = 6.dp, end = 6.dp, top = 2.dp), // `.st-foot-note { padding: 2px 6px 0 }`
         style = FtType.natural(11f).copy(lineHeight = 17.6.sp), // 1.6 × 11px（原型显式声明）
@@ -857,243 +895,8 @@ private fun FootNote() {
     )
 }
 
-// ── 动作详情底部弹层 ────────────────────────────────────────────
-
-/** `.lib-sheet` L354-469：遮罩 + 贴底卡片（`max-height: 84%`）。 */
-@Composable
-private fun DetailSheet(
-    exercise: FtLibraryExercise,
-    addedToPlan: Boolean,
-    visible: Boolean,
-    sharedScope: SharedTransitionScope,
-    onClose: () -> Unit,
-    onAddToPlan: () -> Unit,
-) {
-    // 难度展示：内容库给语言无关 token，展示名走资源（未知 token 回落原文）
-    val levelText = FtLibraryModel.difficultyLabelRes(exercise.level)
-        ?.let { stringResource(it) }
-        ?: exercise.level
-    val sheetDesc = stringResource(R.string.library_a11y_sheet) // 原型 `aria-label`（L607）
-    val closeDesc = stringResource(R.string.library_a11y_close) // 原型 aria-label（L614）
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val maxSheetHeight = maxHeight * 0.84f // `.lib-sheet-card { max-height: 84% }`
-        val shape = RoundedCornerShape(26.dp)
-
-        // 遮罩透明度随面板显隐过渡：鸿蒙端 backdrop 用 `TransitionEffect.OPACITY`
-        // + `DURATION_OVERLAY`（ExerciseLibraryPage.ets:537），安卓侧原先只有静态
-        // `.background`，导致关闭时面板已缩回、黑幕仍整屏不透明直到组件被移出组件树。
-        val scrimAlpha by animateFloatAsState(
-            targetValue = if (visible) 1f else 0f,
-            animationSpec = tween(FtMotion.DURATION_OVERLAY, easing = FtMotion.EASE_MOTION),
-            label = "lib-sheet-scrim",
-        )
-
-        // `.lib-sheet-backdrop { background: rgba(4,7,9,.55) }`
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                // 按基色 alpha（0x8C ≈ .55）等比缩放，保持原型色值与淡出同步
-                .background(SheetBackdrop.copy(alpha = SheetBackdrop.alpha * scrimAlpha))
-                .semantics { contentDescription = sheetDesc }
-                .clickableNoRipple(onClick = onClose),
-        )
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center) // 由贴底改为居中：共享元素的目标位置
-                .fillMaxWidth()
-                .heightIn(max = maxSheetHeight)
-                // 与卡片同一 key；视觉修饰须在其后，才会被带入共享渲染。
-                .then(
-                    with(sharedScope) {
-                        Modifier.sharedElementWithCallerManagedVisibility(
-                            rememberSharedContentState(key = "lib-card-" + exercise.id),
-                            visible = visible,
-                        )
-                    }
-                )
-                .clip(shape)
-                .background(SheetFill) // #0E1316
-                .border(1.dp, FtColor.line10, shape)
-                // 卡片吞掉点击，避免透传到遮罩（原型只在 backdrop 命中时关闭，L857-861）
-                .clickableNoRipple(onClick = {}),
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState()) // `overflow-y: auto`
-                    .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 20.dp), // `padding: 12px 18px 20px`
-            ) {
-                // `.lib-sheet-media`：16/9 + 演示小旗
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp) // `.lib-sheet-media { margin-bottom: 16px }`
-                        .aspectRatio(16f / 9f),
-                ) {
-                    ExerciseGif(
-                        gifAsset = FtLibraryModel.gifAssetFor(exercise),
-                        iconSize = 36.dp,
-                        fill = SheetMediaFill,
-                        contentDescription = stringResource(R.string.library_a11y_demo_gif, exercise.name),
-                        // 原型 `.lib-sheet-media img { object-fit: contain }`（L404）：
-                        // 素材均为 180×180 方图，容器是 16:9；Crop 会裁掉约 44% 的高度，
-                        // 演示图看不全。Compose 无 Contain，contain 语义对应 Fit；
-                        // 鸿蒙端同为 ImageFit.Contain，同 ActiveScreen 的演示图口径。
-                        contentScale = ContentScale.Fit,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = 10.dp, top = 10.dp)
-                            .clip(FtShape.pill)
-                            .background(FavChipFill) // rgba(7,10,12,.62)
-                            .border(1.dp, FavChipBorder, FtShape.pill)
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = stringResource(FtLibraryModel.SHEET_MEDIA_TAG_RES),
-                            style = FtType.natural(11f, 600),
-                            color = FtColor.txtHi,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                // `.lib-sheet-head`：标题 + 关闭
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top, // `align-items: flex-start`
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), // `gap: 12px`
-                ) {
-                    Text(
-                        text = exercise.name,
-                        modifier = Modifier.weight(1f),
-                        style = FtType.natural(21f, 700).copy(lineHeight = 25.2.sp), // 1.2 × 21px
-                        color = FtColor.txtHi,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(FtShape.pill)
-                            .background(SheetCloseFill) // rgba(255,255,255,.06)
-                            .border(1.dp, FtColor.line10, FtShape.pill)
-                            .semantics { contentDescription = closeDesc }
-                            .clickableNoRipple(onClick = onClose),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CloseIcon(modifier = Modifier.size(18.dp), color = FtColor.white70)
-                    }
-                }
-
-                // `.lib-sheet-tags`：部位 / 器械 / 难度（原型 L776 三枚同款标签）
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp), // `.lib-sheet-tags { margin-top: 12px }`
-                        horizontalArrangement = Arrangement.spacedBy(7.dp), // `gap: 7px`
-                ) {
-                    listOf(exercise.part, exercise.equipment, levelText).forEach { tag ->
-                        Box(
-                            modifier = Modifier
-                                .clip(FtShape.pill)
-                                .background(FtColor.accent12) // rgba(80,236,167,.12)
-                                .border(1.dp, SheetTagBorder, FtShape.pill) // rgba(80,236,167,.3)
-                                .padding(horizontal = 11.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = tag,
-                                style = FtType.natural(11.5f, 600),
-                                color = FtColor.accent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-
-                // `.lib-sheet-rows`：三行键值（目标肌群 / 器械 / 难度）
-                Column(modifier = Modifier.padding(top = 6.dp)) { // `.lib-sheet-rows { margin-top: 6px }`
-                    SheetRow(
-                        label = stringResource(FtLibraryModel.SHEET_ROW_LABEL_RES[0]),
-                        value = exercise.muscles,
-                    )
-                    SheetRow(
-                        label = stringResource(FtLibraryModel.SHEET_ROW_LABEL_RES[1]),
-                        value = exercise.equipment,
-                    )
-                    SheetRow(
-                        label = stringResource(FtLibraryModel.SHEET_ROW_LABEL_RES[2]),
-                        value = levelText,
-                    )
-                }
-
-                // `.lib-sheet-tip`：动作要点
-                Text(
-                    text = exercise.tip,
-                    modifier = Modifier.padding(top = 14.dp), // `.lib-sheet-tip { margin-top: 14px }`
-                    style = FtType.natural(13f).copy(lineHeight = 21.45.sp), // 1.65 × 13px
-                    color = FtColor.white62,
-                )
-
-                // `.lib-sheet-cta`：52 高、圆角 16、翡翠底
-                Box(
-                    modifier = Modifier
-                        .padding(top = 18.dp) // `margin-top: 18px`
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(FtColor.accent)
-                        .clickableNoRipple(enabled = !addedToPlan, onClick = onAddToPlan),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (addedToPlan) {
-                            stringResource(FtLibraryModel.SHEET_CTA_DONE_RES)
-                        } else {
-                            stringResource(FtLibraryModel.SHEET_CTA_RES)
-                        },
-                        style = FtType.natural(15f, 700).copy(letterSpacing = 0.15.sp), // .01em × 15px
-                        color = FtColor.onAccent,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** `.lib-sheet-row` L449-451：键左值右、底部分隔线。 */
-@Composable
-private fun SheetRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                // `border-bottom: 1px solid var(--hairline)`：只画底边
-                drawRect(
-                    color = FtColor.hairline,
-                    topLeft = Offset(0f, size.height - 1.dp.toPx()),
-                    size = Size(size.width, 1.dp.toPx()),
-                )
-            }
-            .padding(vertical = 13.dp), // `padding: 13px 0`
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp), // `gap: 16px`
-    ) {
-        Text(
-            text = label,
-            style = FtType.natural(13f),
-            color = FtColor.white54,
-            maxLines = 1,
-        )
-        Box(modifier = Modifier.weight(1f))
-        Text(
-            text = value,
-            style = FtType.natural(13f, 600),
-            color = FtColor.txtHi,
-            textAlign = TextAlign.End,
-            maxLines = 2,
-        )
-    }
-}
+// 动作详情弹层已抽为共享组件 ExerciseDetailSheet（同包 ExerciseDetailSheet.kt），
+// 计划详情动作行共用同一份内容与语汇；本屏只保留卡片/筛选/收藏。
 
 // ── 浮层提示 ────────────────────────────────────────────────────
 
@@ -1125,7 +928,6 @@ private fun ScreenToast(message: String?, modifier: Modifier = Modifier) {
                 .widthIn(max = 320.dp)
                 .clip(FtShape.pill)
                 .background(ToastFill) // rgba(13,17,23,.94)
-                .border(1.dp, FtColor.line10, FtShape.pill)
                 .padding(horizontal = 16.dp, vertical = 10.dp), // `padding: 10px 16px`
         ) {
             Text(
@@ -1146,20 +948,6 @@ private fun ScreenToast(message: String?, modifier: Modifier = Modifier) {
 
 private const val ICON_VIEW = 24f
 
-/** 返回（原型 `#i-back`，L513-515）：`M15.5 5 8.5 12l7 7`，描边 1.8、圆头圆角。 */
-@Composable
-private fun BackIcon(modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Canvas(modifier = modifier) {
-        val k = size.minDimension / ICON_VIEW
-        val p = Path().apply {
-            moveTo(15.5f * k, 5f * k)
-            lineTo(8.5f * k, 12f * k)
-            lineTo(15.5f * k, 19f * k)
-        }
-        drawPath(p, color, style = Stroke(1.8f * k, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
 /** 搜索（原型 `#i-search`，L516-519）：圆 r6.5 + 柄 `m16 16 4.5 4.5`，描边 1.8。 */
 @Composable
 private fun SearchIcon(modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
@@ -1171,19 +959,6 @@ private fun SearchIcon(modifier: Modifier = Modifier, color: Color = Color.Unspe
             lineTo(20.5f * k, 20.5f * k)
         }
         drawPath(p, color, style = Stroke(1.8f * k, cap = StrokeCap.Round))
-    }
-}
-
-/** 关闭（原型 `#i-close`，L520-522）：`M6 6l12 12M18 6 6 18`，描边 2。 */
-@Composable
-private fun CloseIcon(modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Canvas(modifier = modifier) {
-        val k = size.minDimension / ICON_VIEW
-        val p = Path().apply {
-            moveTo(6f * k, 6f * k); lineTo(18f * k, 18f * k)
-            moveTo(18f * k, 6f * k); lineTo(6f * k, 18f * k)
-        }
-        drawPath(p, color, style = Stroke(2f * k, cap = StrokeCap.Round))
     }
 }
 
@@ -1304,7 +1079,7 @@ private fun WorkoutIcon(modifier: Modifier = Modifier, color: Color = Color.Unsp
 // 换算规则 AA = round(alpha × 255)。同值令牌（line-10 / accent-12 / white70 等）直接用 FtColor。
 
 /** `.lib-card` / Card Surface 底 `rgba(255,255,255,.031)` → round(7.905) = 8 = 0x08 */
-private val CardFill = Color(0x08FFFFFF)
+private val CardFill = FtColor.levelCard // v2 卡级面
 
 /** `.lib-search` / `.cat-chip` 底 `rgba(255,255,255,.04)` → round(10.2) = 10 = 0x0A */
 private val SearchFill = Color(0x0AFFFFFF)
@@ -1312,11 +1087,8 @@ private val SearchFill = Color(0x0AFFFFFF)
 /** `.lib-media` 底 `rgba(255,255,255,.04)` */
 private val MediaFill = Color(0x0AFFFFFF)
 
-/** `.st-back` / `.lib-fav-filter` 底 `rgba(255,255,255,.047)` → round(11.985) = 12 = 0x0C */
+/** `.lib-fav-filter` 底 `rgba(255,255,255,.047)` → round(11.985) = 12 = 0x0C */
 private val CircleGlassFill = Color(0x0CFFFFFF)
-
-/** `.st-back` / `.lib-fav-filter` 描边 `rgba(255,255,255,.08)` → round(20.4) = 20 = 0x14 */
-private val CircleGlassBorder = Color(0x14FFFFFF)
 
 /** `.cat-chip.active` 底 `rgba(80,236,167,.15)` → round(38.25) = 38 = 0x26 */
 private val ChipActiveFill = Color(0x2650ECA7)
@@ -1339,26 +1111,9 @@ private val FavChipBorder = Color(0x29FFFFFF)
 /** `.lib-empty-ic` 底 `rgba(255,255,255,.05)` → round(12.75) = 13 = 0x0D */
 private val EmptyIconFill = Color(0x0DFFFFFF)
 
-/** `.lib-sheet-backdrop` 底 `rgba(4,7,9,.55)` → round(140.25) = 140 = 0x8C */
-private val SheetBackdrop = Color(0x8C040709)
-
-/** `.lib-sheet-card` 底 `#0E1316` */
-private val SheetFill = Color(0xFF0E1316)
-
-/** `.lib-sheet-handle` 底 `rgba(255,255,255,.18)` → round(45.9) = 46 = 0x2E */
-private val HandleFill = Color(0x2EFFFFFF)
-
-/** `.lib-sheet-media` 底 `rgba(255,255,255,.045)` → round(11.475) = 11 = 0x0B */
-private val SheetMediaFill = Color(0x0BFFFFFF)
-
-/** `.lib-sheet-close` 底 `rgba(255,255,255,.06)` → round(15.3) = 15 = 0x0F */
-private val SheetCloseFill = Color(0x0FFFFFFF)
-
-/** `.lib-sheet-tag` 描边 `rgba(80,236,167,.3)` → round(76.5) = 77 = 0x4D */
-private val SheetTagBorder = Color(0x4D50ECA7)
 
 /** `.st-toast` 底 `rgba(13,17,23,.94)` → round(239.7) = 240 = 0xF0 */
-private val ToastFill = Color(0xF00D1117)
+private val ToastFill = FtColor.levelFloating.copy(alpha = 0.94f) // 与共享 Toast 同值
 
 
 // ── 真实内容适配（ContentRepository） ───────────────────────────────────
@@ -1368,11 +1123,7 @@ private val ToastFill = Color(0xF00D1117)
 // （真实器械集为杠铃 / 哑铃 / 绳索 / 固定器械 / 徒手 / 弹力带）。
 
 /** 按器械分组——顺序取清单内首次出现序（真实器械集与原型 `EQUIPMENT_ORDER` 不同）。 */
-private fun groupExercises(items: List<FtLibraryExercise>): List<FtLibraryGroup> {
-    val order = LinkedHashSet<String>()
-    items.forEach { order.add(it.equipment) }
-    return order.mapNotNull { eq ->
-        val sub = items.filter { it.equipment == eq }
-        if (sub.isEmpty()) null else FtLibraryGroup(eq, sub)
-    }
-}
+private fun groupExercises(items: List<FtLibraryExercise>): List<FtLibraryGroup> =
+    // groupBy 保持键的首次出现序（LinkedHashMap），与原「先收集顺序再逐组 filter」同序，
+    // 但单趟完成，不再每组全表扫描。
+    items.groupBy { it.equipment }.map { (equipment, sub) -> FtLibraryGroup(equipment, sub) }

@@ -155,6 +155,134 @@
     {
       "name": "settings_action_cancel",
       "value": "取消"
+    },
+    {
+      "name": "plan_group_title",
+      "value": "计划组"
+    },
+    {
+      "name": "plan_group_name_upper_lower",
+      "value": "二分化（上下肢）"
+    },
+    {
+      "name": "plan_group_name_ppl",
+      "value": "三分化"
+    },
+    {
+      "name": "plan_group_name_split_4",
+      "value": "四分化"
+    },
+    {
+      "name": "plan_group_name_bro_split",
+      "value": "五分化"
+    },
+    {
+      "name": "plan_group_audience_upper_lower",
+      "value": "初中级健身者"
+    },
+    {
+      "name": "plan_group_audience_ppl",
+      "value": "新手与进阶爱好者"
+    },
+    {
+      "name": "plan_group_audience_split_4",
+      "value": "中高级健身者"
+    },
+    {
+      "name": "plan_group_audience_bro_split",
+      "value": "中高级健身者"
+    },
+    {
+      "name": "plan_group_day_upper_lower_1",
+      "value": "上肢A"
+    },
+    {
+      "name": "plan_group_day_upper_lower_2",
+      "value": "下肢A"
+    },
+    {
+      "name": "plan_group_day_upper_lower_3",
+      "value": "上肢B"
+    },
+    {
+      "name": "plan_group_day_upper_lower_4",
+      "value": "下肢B"
+    },
+    {
+      "name": "plan_group_day_ppl_1",
+      "value": "胸肩三头"
+    },
+    {
+      "name": "plan_group_day_ppl_2",
+      "value": "背后束二头"
+    },
+    {
+      "name": "plan_group_day_ppl_3",
+      "value": "腿（后侧为主）"
+    },
+    {
+      "name": "plan_group_day_split_4_1",
+      "value": "胸 + 三头"
+    },
+    {
+      "name": "plan_group_day_split_4_2",
+      "value": "背 + 二头"
+    },
+    {
+      "name": "plan_group_day_split_4_3",
+      "value": "腿"
+    },
+    {
+      "name": "plan_group_day_split_4_4",
+      "value": "肩 + 臂"
+    },
+    {
+      "name": "plan_group_day_bro_split_1",
+      "value": "胸部"
+    },
+    {
+      "name": "plan_group_day_bro_split_2",
+      "value": "背部"
+    },
+    {
+      "name": "plan_group_day_bro_split_3",
+      "value": "腿部"
+    },
+    {
+      "name": "plan_group_day_bro_split_4",
+      "value": "肩部"
+    },
+    {
+      "name": "plan_group_day_bro_split_5",
+      "value": "手臂"
+    },
+    {
+      "name": "plan_group_use_this_plan",
+      "value": "使用此计划"
+    },
+    {
+      "name": "plan_group_active",
+      "value": "已启用"
+    },
+    {
+      "name": "plan_group_enabling",
+      "value": "启用中…"
+    },
+    {
+      "name": "plan_group_current_badge",
+      "value": "当前使用"
+    },
+    {
+      "name": "plan_group_next_workout",
+      "value": "下个训练日"
+    },
+    {
+      "name": "plan_group_not_found",
+      "value": "未找到该计划"
+    },
+    {
+      "name": "plan_group_not_found_hint",
+      "value": "计划参数缺失或已下线，请返回重新选择。"
     }
   ]
 }

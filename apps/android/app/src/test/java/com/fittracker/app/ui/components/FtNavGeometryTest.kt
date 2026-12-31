@@ -8,32 +8,36 @@ import kotlin.math.PI
 import kotlin.math.abs
 
 /**
- * 底部导航 v3 的几何、布局规则与手势纯函数契约。
+ * 底部导航 F1 的几何、布局规则与手势纯函数契约。
  *
- * 这些数字不是「实现细节」，是**用户验收项**（v3 规格 §5）：393dp 参考屏轨道 272×54、
- * 节距 65.5、滑块 48、图标 20、训练键 63、间距 9、两侧 24.5；320dp 压格子到 51.5 不裁切。
+ * 这些数字不是「实现细节」，是**用户验收项**（F1 规格）：390dp 参考屏轨道 262×60、
+ * 节距 62、滑块 48、图标 22、训练键 60、间距 10、两侧 29；320dp 压格子到 51 不裁切。
  * 断言写在这里，改动常量时测试先红，避免「改一端忘另一端」。
  *
  * 与鸿蒙 `NavBarGeometry.ets` 的逐值一致由 `tools/check-nav-parity.test.mjs` 把关。
  */
 class FtNavGeometryTest {
 
-    // ── 几何常量（v3 规格 §1） ──────────────────────────────────
+    // ── 几何常量（F1 规格 §2） ──────────────────────────────────
 
     @Test
     fun `几何常量与规格逐值一致`() {
-        // Mimo @ 393dp：轨道 272×54、节距 65.5、滑块 48、图标 20、训练键 63、间距 9、两侧 24.5
-        assertEquals(1f, FtNavMetrics.BORDER, 0f)
-        assertEquals(4f, FtNavMetrics.CAPSULE_PAD, 0f)
-        assertEquals(65.5f, FtNavMetrics.SLOT_WIDTH, 0f)
-        assertEquals(54f, FtNavMetrics.TRACK_HEIGHT, 0f)
+        // F1 @ 390dp：轨道 262×60、节距 62、滑块 48、图标 22、训练键 60、间距 10、两侧 29
+        // 2026-12-26 去描边柔阴影（docs/ui/bottom-nav.md §0）：BORDER=0，原描边并入内边距。
+        assertEquals(0f, FtNavMetrics.BORDER, 0f)
+        assertEquals(7f, FtNavMetrics.CAPSULE_PAD, 0f)
+        assertEquals(6f, FtNavMetrics.CAPSULE_PAD_VERTICAL, 0f)
+        assertEquals(62f, FtNavMetrics.SLOT_WIDTH, 0f)
+        assertEquals(60f, FtNavMetrics.TRACK_HEIGHT, 0f)
         assertEquals(48f, FtNavMetrics.INDICATOR_SIZE, 0f)
-        assertEquals(20f, FtNavMetrics.TAB_ICON_SIZE, 0f)
-        assertEquals(63f, FtNavMetrics.WORKOUT_SIZE, 0f)
-        assertEquals(9f, FtNavMetrics.MIN_GAP, 0f)
+        assertEquals(22f, FtNavMetrics.TAB_ICON_SIZE, 0f)
+        assertEquals(32f, FtNavMetrics.WORKOUT_ICON_SIZE, 0f) // 2026-12-26 用户要求 26→32
+        assertEquals(22f, FtNavMetrics.BOTTOM_INSET, 0f)
+        assertEquals(60f, FtNavMetrics.WORKOUT_SIZE, 0f)
+        assertEquals(10f, FtNavMetrics.MIN_GAP, 0f)
         assertEquals(16f, FtNavMetrics.SIDE_PADDING, 0f)
         assertEquals(440f, FtNavMetrics.MAX_VIEWPORT, 0f)
-        assertEquals(272f, FtNavMetrics.TRACK_WIDTH, 0f)
+        assertEquals(262f, FtNavMetrics.TRACK_WIDTH, 0f)
         assertEquals(4, FtNavMetrics.TAB_COUNT)
     }
 
@@ -43,87 +47,86 @@ class FtNavGeometryTest {
         val derived = FtNavMetrics.SLOT_WIDTH * FtNavMetrics.TAB_COUNT +
             FtNavMetrics.BORDER * 2 + FtNavMetrics.CAPSULE_PAD * 2
         assertEquals(FtNavMetrics.TRACK_WIDTH, derived, 0f)
-        assertEquals(272f, derived, 0f)
+        assertEquals(262f, derived, 0f)
     }
 
     @Test
     fun `轨道内容高等于轨道高减描边与内边距`() {
-        // 54 − 2 − 8 = 44
-        assertEquals(44f, navResolveLayout(393f).contentHeight(), 0f)
+        // 60 − 2 − 10 = 48（恰为单 Tab 高）
+        assertEquals(48f, navResolveLayout(390f).contentHeight(), 0f)
         assertEquals(
-            FtNavMetrics.TRACK_HEIGHT - FtNavMetrics.BORDER * 2 - FtNavMetrics.CAPSULE_PAD * 2,
-            navResolveLayout(393f).contentHeight(),
+            FtNavMetrics.TRACK_HEIGHT - FtNavMetrics.BORDER * 2 - FtNavMetrics.CAPSULE_PAD_VERTICAL * 2,
+            navResolveLayout(390f).contentHeight(),
             0f,
         )
     }
 
     /**
-     * 滑块 48 与内容高 44 的关系：v3 起滑块**故意溢出**内容区（Mimo 选中圆 12.3%，几乎顶满条高），
-     * 靠居中把上下各 2dp 摊进内边距与描边——不是溢出缺陷。
+     * 滑块 48 与内容高 48 的关系：F1 起两者相等，滑块在胶囊内上下各留 6dp。
      */
     @Test
-    fun `滑块比内容区高 4 且靠居中溢出到内边距`() {
-        val layout = navResolveLayout(393f)
-        assertEquals(4f, layout.indicatorSize - layout.contentHeight(), 0f)
+    fun `滑块与内容区同高且小于轨道`() {
+        val layout = navResolveLayout(390f)
+        assertEquals(0f, layout.indicatorSize - layout.contentHeight(), 0f)
         assertTrue("滑块不得高于轨道", layout.indicatorSize < layout.trackHeight)
         assertTrue("滑块必须明显大于图标", layout.indicatorSize > layout.iconSize * 2)
     }
 
-    // ── v3 布局规则：组居中 + 窄屏压格子（规格 §2） ─────────────
+    // ── 布局规则：组居中 + 窄屏压格子 ───────────────────────────
 
     @Test
-    fun `393dp 参考屏：格 65_5、轨道 272、组 344、两侧 24_5`() {
-        val layout = navResolveLayout(393f)
-        assertEquals(65.5f, layout.slotWidth, 0.001f)
-        assertEquals(272f, layout.trackWidth, 0.001f)
-        assertEquals(344f, layout.groupWidth(), 0.001f)
-        assertEquals(24.5f, layout.sideInset, 0.001f)
-        // 自洽：393 − 344 = 49 → 两侧各 24.5（与 Mimo 实测一致）
-        assertEquals(393f, layout.groupWidth() + layout.sideInset * 2, 0.001f)
-        assertEquals(393f, referenceRowWidth(), 0.001f)
+    fun `390dp 参考屏：格 62、轨道 262、组 332、两侧 29`() {
+        val layout = navResolveLayout(390f)
+        assertEquals(62f, layout.slotWidth, 0.001f)
+        assertEquals(262f, layout.trackWidth, 0.001f)
+        assertEquals(332f, layout.groupWidth(), 0.001f)
+        assertEquals(29f, layout.sideInset, 0.001f)
+        // 自洽：390 − 332 = 58 → 两侧各 29（整组居中）
+        assertEquals(390f, layout.groupWidth() + layout.sideInset * 2, 0.001f)
+        assertEquals(390f, referenceRowWidth(), 0.001f)
         // 内容宽恰好四格
-        assertEquals(262f, layout.contentWidth(), 0.001f)
-        assertEquals(4 * 65.5f, layout.contentWidth(), 0.001f)
+        assertEquals(248f, layout.contentWidth(), 0.001f)
+        assertEquals(4 * 62f, layout.contentWidth(), 0.001f)
     }
 
     @Test
-    fun `320dp 窄屏压格子：格 51_5、轨道 216、两侧 16、不裁切`() {
+    fun `320dp 窄屏压格子：格 51、轨道 218、两侧 16、不裁切`() {
         val layout = navResolveLayout(320f)
-        assertEquals(51.5f, layout.slotWidth, 0.001f)
-        assertEquals(216f, layout.trackWidth, 0.001f)
+        assertEquals(51f, layout.slotWidth, 0.001f)
+        assertEquals(218f, layout.trackWidth, 0.001f)
         assertEquals(288f, layout.groupWidth(), 0.001f)
         assertEquals(16f, layout.sideInset, 0.001f)
         assertEquals(320f, layout.groupWidth() + layout.sideInset * 2, 0.001f)
         assertTrue("压完仍须 ≥ 触控下限 44", layout.slotWidth >= FtNavMetrics.MIN_SLOT_WIDTH)
         assertTrue(fitsNarrowestViewport())
-        assertEquals(206f, layout.contentWidth(), 0.001f)
-        assertEquals(4 * 51.5f, layout.contentWidth(), 0.001f)
+        assertEquals(204f, layout.contentWidth(), 0.001f)
+        assertEquals(4 * 51f, layout.contentWidth(), 0.001f)
     }
 
     @Test
-    fun `422dp 实测机与 440 以上：两侧 39 与 48，组不再变宽`() {
+    fun `422dp 实测机与 440 以上：两侧 45 与 54，组不再变宽`() {
         val measured = navResolveLayout(422f)
-        assertEquals(65.5f, measured.slotWidth, 0.001f)
-        assertEquals(39f, measured.sideInset, 0.001f)
+        assertEquals(62f, measured.slotWidth, 0.001f)
+        assertEquals(45f, measured.sideInset, 0.001f)
 
         val capped = navResolveLayout(440f)
-        assertEquals(48f, capped.sideInset, 0.001f)
+        assertEquals(54f, capped.sideInset, 0.001f)
 
-        // 超宽屏：组宽不变、留白停在 440 对应的 48
+        // 超宽屏：组宽不变、留白停在 440 对应的 54
         val wide = navResolveLayout(600f)
-        assertEquals(272f, wide.trackWidth, 0.001f)
-        assertEquals(48f, wide.sideInset, 0.001f)
-        assertEquals(344f, wide.groupWidth(), 0.001f)
+        assertEquals(262f, wide.trackWidth, 0.001f)
+        assertEquals(54f, wide.sideInset, 0.001f)
+        assertEquals(332f, wide.groupWidth(), 0.001f)
     }
 
     @Test
-    fun `376dp 是居中与压格子的分界`() {
-        // 376 − 32 = 344 = 组宽 → 刚好走「居中」，两侧恰好 16
-        val boundary = navResolveLayout(376f)
-        assertEquals(65.5f, boundary.slotWidth, 0.001f)
+    fun `364dp 是居中与压格子的分界`() {
+        // 364 − 32 = 332 = 组宽 → 刚好走「居中」，两侧恰好 16
+        val boundary = navResolveLayout(364f)
+        assertEquals(62f, boundary.slotWidth, 0.001f)
         assertEquals(16f, boundary.sideInset, 0.001f)
 
-        val below = navResolveLayout(375f)
+        val below = navResolveLayout(363f)
         assertTrue("分界以下必须压格子", below.slotWidth < FtNavMetrics.SLOT_WIDTH)
         assertEquals(16f, below.sideInset, 0.001f)
     }
@@ -133,13 +136,13 @@ class FtNavGeometryTest {
     @Test
     fun `滑块偏移按槽位线性递增且格内居中`() {
         val slot = FtNavMetrics.SLOT_WIDTH
-        // 第 1 格：1(描边) + 4(内边距) + 0 + (65.5−48)/2 = 13.75
-        assertEquals(13.75f, navIndicatorOffsetX(0f, slot), 1e-4f)
-        assertEquals(13.75f + slot, navIndicatorOffsetX(1f, slot), 1e-4f)
-        assertEquals(13.75f + slot * 3, navIndicatorOffsetX(3f, slot), 1e-4f)
+        // 第 1 格：1(描边) + 6(内边距) + 0 + (62−48)/2 = 14
+        assertEquals(14f, navIndicatorOffsetX(0f, slot), 1e-4f)
+        assertEquals(14f + slot, navIndicatorOffsetX(1f, slot), 1e-4f)
+        assertEquals(14f + slot * 3, navIndicatorOffsetX(3f, slot), 1e-4f)
 
         // 末格右缘 = 偏移 + 48 = 轨道宽 − 描边 − 内边距 − (格−滑块)/2
-        val layout = navResolveLayout(393f)
+        val layout = navResolveLayout(390f)
         val rightEdge = navIndicatorOffsetX(3f, slot) + layout.indicatorSize
         assertEquals(
             layout.trackWidth - FtNavMetrics.BORDER - FtNavMetrics.CAPSULE_PAD -
@@ -148,9 +151,9 @@ class FtNavGeometryTest {
             1e-4f,
         )
 
-        // 320 压格子后同式（格 51.5 → 首格 6.75）
+        // 320 压格子后同式（格 51 → 首格 1+6+(51−48)/2 = 8.5）
         val narrow = navResolveLayout(320f)
-        assertEquals(6.75f, navIndicatorOffsetX(0f, narrow.slotWidth), 1e-4f)
+        assertEquals(8.5f, navIndicatorOffsetX(0f, narrow.slotWidth), 1e-4f)
     }
 
     @Test
@@ -219,7 +222,7 @@ class FtNavGeometryTest {
     /**
      * 横向拉伸必须夹到不超格宽；竖向恒为 `lift`，所以滑块高度固定 48、永不出条。
      *
-     * v4（2026-12-05）之前是 `高 ×(1 − 1.4s)`：刹车时 48 → 58，高出 54 的轨道 4dp，
+     * v4（2026-12-05）之前是 `高 ×(1 − 1.4s)`：刹车时 48 → 58，高出 60 的轨道，
      * 滑块会「冲出导航栏」。用户决定只保留横向形变。
      */
     @Test
@@ -227,19 +230,19 @@ class FtNavGeometryTest {
         val lift = FtNavMetrics.INDICATOR_LIFT_SCALE
         val size = FtNavMetrics.INDICATOR_SIZE
 
-        // 393dp：格 65.5 比「48 × 1.06」宽得多 → 上限 0.287 > JELLY_MAX(0.20)，不夹
-        val wide = navResolveLayout(393f)
+        // 390dp：格 62 比「48 × 1.06」宽 → 上限 0.218 > JELLY_MAX(0.20)，不夹
+        val wide = navResolveLayout(390f)
         val wideMax = navMaxStretch(lift, size, wide.slotWidth)
-        assertEquals(0.2874f, wideMax, 0.001f)
+        assertEquals(0.2184f, wideMax, 0.001f)
         assertTrue("宽屏不该夹住形变", wideMax > FtNavMetrics.JELLY_MAX)
 
-        // 320dp：格 51.5 只比 50.88 宽一点 → 上限 0.012，拉伸几乎被压平
+        // 320dp：格 51 只比 50.88 宽一点 → 上限 0.002，拉伸几乎被压平
         val narrow = navResolveLayout(320f)
         val narrowMax = navMaxStretch(lift, size, narrow.slotWidth)
-        assertEquals(0.0122f, narrowMax, 0.001f)
+        assertEquals(0.0024f, narrowMax, 0.001f)
 
         // 任何格宽下：形变后的实际宽度都不得超出格宽
-        for (width in listOf(320f, 360f, 393f, 422f, 440f)) {
+        for (width in listOf(320f, 360f, 390f, 422f, 440f)) {
             val layout = navResolveLayout(width)
             val max = navMaxStretch(lift, size, layout.slotWidth)
             val s = minOf(FtNavMetrics.JELLY_MAX, max)
@@ -250,7 +253,7 @@ class FtNavGeometryTest {
             )
         }
 
-        // 竖向只有 lift：48 × 1.06 = 50.88 < 轨道 54，按压态也不会出条
+        // 竖向只有 lift：48 × 1.06 = 50.88 < 轨道 60，按压态也不会出条
         val tallest = size * lift
         assertEquals(50.88f, tallest, 0.01f)
         assertTrue("按压态也不得出条", tallest < FtNavMetrics.TRACK_HEIGHT)
@@ -259,9 +262,9 @@ class FtNavGeometryTest {
     // ── 选中染色归属（只由滑块表达） ─────────────────────────────
 
     /**
-     * 滑块位置 → 唯一被染成主色的那一格。
+     * 滑块位置 → 唯一被染成纯白的那一格。
      *
-     * 「两个绿」的回归守卫：颜色必须由滑块位置驱动，不能由提交值 `currentRouteId` 驱动。
+     * 「两个选中」的回归守卫：颜色必须由滑块位置驱动，不能由提交值 `currentRouteId` 驱动。
      */
     @Test
     fun `染色归属跟着滑块中心落在哪一格`() {

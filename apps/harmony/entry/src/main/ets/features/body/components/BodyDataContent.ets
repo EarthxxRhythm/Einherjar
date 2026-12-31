@@ -1,5 +1,6 @@
 /** BodyDataContent —— 身体数据二级页界面体（对应 body-data.html · screen-body-data，390 直绘）。 */
 import { ColorTokens, MotionTokens } from '../../../common/styles/DesignTokens'
+import { BackButton } from '../../../components/BackButton'
 import { MotionIntent } from '../../../common/styles/MotionIntent'
 import { window } from '@kit.ArkUI'
 import UserProfileService, { UserProfile, WeightUnit, Gender } from '../../../common/services/UserProfileService'
@@ -102,7 +103,6 @@ function emptyMeasureRows(): MeasureRow[] {
 
 @Component
 export struct BodyDataContent {
-  @State private backPressed: boolean = false
   @State private ctaPressed: boolean = false
   @State private savePressed: boolean = false
   @State private cancelPressed: boolean = false
@@ -674,31 +674,7 @@ export struct BodyDataContent {
 
       Column() {
         Row({ space: 10 }) {
-          Row() {
-            Image($rawfile('pencil-plan-nav-chevron-left.svg'))
-              .width(20)
-              .height(20)
-              .opacity(0.7)
-          }
-          .width(44)
-            .height(44)
-            .borderRadius(22)
-            .backgroundColor(PrototypeTokens.WHITE_A05)
-            .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
-            .justifyContent(FlexAlign.Center)
-            .alignItems(VerticalAlign.Center)
-            .scale({ x: this.backPressed ? MotionTokens.PRESS_BACK : 1, y: this.backPressed ? MotionTokens.PRESS_BACK : 1 })
-            .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
-            .onTouch((event: TouchEvent) => {
-              if (event.type === TouchType.Down) {
-                this.backPressed = true
-              } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
-                this.backPressed = false
-              }
-            })
-            .onClick(() => {
-              this.handleBack()
-            })
+          BackButton({ onBack: () => { this.handleBack() } })
           Text('身体数据')
             .fontFamily('Noto Sans SC')
             .fontSize(18)
@@ -882,7 +858,6 @@ export struct BodyDataContent {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(PrototypeTokens.WHITE_A70)
                 .backgroundColor(PrototypeTokens.WHITE_A06)
-                .border({ width: 1, color: PrototypeTokens.WHITE_A08 })
                 .borderRadius(16)
                 .onClick(() => {
                   this.closeSheet()
@@ -1053,7 +1028,6 @@ export struct BodyDataContent {
             .alignItems(HorizontalAlign.Start)
             .padding({ top: 13, bottom: 13, left: 14, right: 14 })
             .backgroundColor('#06FFFFFF')
-            .border({ width: 1, color: PrototypeTokens.WHITE_A06 })
             .borderRadius(16)
           }
         }, (tile: BodyMetricTile) => tile.label + tile.unit)
@@ -1066,8 +1040,7 @@ export struct BodyDataContent {
     }
     .width('100%')
     .padding(16)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(22)
   }
 
@@ -1119,8 +1092,7 @@ export struct BodyDataContent {
     }
     .width('100%')
     .padding(16)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(22)
   }
 
@@ -1168,8 +1140,7 @@ export struct BodyDataContent {
     }
     .width('100%')
     .padding(16)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(22)
   }
 }

@@ -3,11 +3,16 @@ import { curves } from '@kit.ArkUI'
 /**
  * DesignTokens -- global visual design tokens.
  * Function #26
+ *
+ * 设计系统 v2（2026-12-26，docs/ui/design-system-v2.md）：
+ * 表面收编为四级中性灰（页/卡/块/内嵌），结构不描边、靠明度台阶分层；
+ * 绿色只标记状态与主操作。旧 SURFACE_ 与 BG_ 前缀名保留为别名并指向新等级，
+ * 新代码只许引用 SURFACE_LEVEL_ 前缀。安卓 FtColor 同值，改一端必须改另一端。
  */
 
 export class ColorTokens {
-  static readonly APP_BG_HOME: string = '#0A1110'
-  static readonly APP_BG_HOME_ELEVATED: string = '#0D1615'
+  static readonly APP_BG_HOME: string = '#0F0F0F'
+  static readonly APP_BG_HOME_ELEVATED: string = '#171717'
   static readonly APP_BG_HOME_ACCENT: string = 'rgba(69,201,161,0.08)'
 
   static readonly ACCENT_PRIMARY: string = '#50ECA7'
@@ -58,82 +63,96 @@ export class ColorTokens {
   static readonly DATA_HIGHLIGHT: string = ColorTokens.ACCENT_SOFT
   static readonly DATA_HIGHLIGHT_BG: string = 'rgba(140,235,204,0.14)'
 
-  static readonly BG_PRIMARY: string = '#09100F'
-  static readonly BG_SECONDARY: string = '#0F1716'
-  static readonly BG_TERTIARY: string = '#141F1D'
-  static readonly BG_ELEVATED: string = '#1A2825'
-  static readonly SURFACE_PRIMARY: string = '#16211F'
-  static readonly SURFACE_SECONDARY: string = '#1B2A27'
-  static readonly SURFACE_STRONG: string = '#20332E'
-  static readonly SURFACE_INPUT: string = '#1A2623'
-  static readonly SURFACE_DISABLED: string = '#121A18'
-  static readonly SURFACE_ELEVATED: string = '#20332E'
-  static readonly SURFACE_TERTIARY: string = '#243B35'
-  static readonly SURFACE_PANEL: string = '#101816'
-  static readonly SURFACE_PANEL_RAISED: string = '#141F1D'
-  static readonly SURFACE_HEADER: string = '#0D1413'
+  // ── 表面四级（v2 真源；安卓 FtColor.level* 同值）──────────────────────
+  // 深色只变亮：每级比所坐的面亮一阶。inset 是地板，不再往下嵌第五级；
+  // inset 上不放 TEXT_TERTIARY 小字（#242424 上 4.43:1，未达 AA 正文）。
+  /** 页：脚手架底、Sheet 底。 */
+  static readonly SURFACE_LEVEL_PAGE: string = '#0F0F0F'
+  /** 卡：卡片、分组行组。 */
+  static readonly SURFACE_LEVEL_CARD: string = '#171717'
+  /** 块：卡内的未选段、磁贴、输入井；悬浮物（菜单/弹窗/Dock 实底）同级。 */
+  static readonly SURFACE_LEVEL_BLOCK: string = '#1F1F1F'
+  /** 内嵌：块内的小标记、徽章、轨道。 */
+  static readonly SURFACE_LEVEL_INSET: string = '#242424'
+  /** 悬浮：深色下阴影不显，悬浮物靠比所盖卡片亮一级立住。 */
+  static readonly SURFACE_LEVEL_FLOATING: string = '#1F1F1F'
+  /** 分隔线：只分同一表面内的行，不勾勒轮廓。 */
+  static readonly DIVIDER_V2: string = 'rgba(255,255,255,0.08)'
+
+  // ── 旧表面名（v2 别名，勿在新代码引用；值已指向四级）──────────────────
+  static readonly BG_PRIMARY: string = ColorTokens.SURFACE_LEVEL_PAGE
+  static readonly BG_SECONDARY: string = ColorTokens.SURFACE_LEVEL_CARD
+  static readonly BG_TERTIARY: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly BG_ELEVATED: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly SURFACE_PRIMARY: string = ColorTokens.SURFACE_LEVEL_CARD
+  static readonly SURFACE_SECONDARY: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly SURFACE_STRONG: string = ColorTokens.SURFACE_LEVEL_INSET
+  static readonly SURFACE_INPUT: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly SURFACE_DISABLED: string = ColorTokens.SURFACE_LEVEL_CARD
+  static readonly SURFACE_ELEVATED: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly SURFACE_TERTIARY: string = ColorTokens.SURFACE_LEVEL_INSET
+  static readonly SURFACE_PANEL: string = ColorTokens.SURFACE_LEVEL_CARD
+  static readonly SURFACE_PANEL_RAISED: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly SURFACE_HEADER: string = ColorTokens.SURFACE_LEVEL_PAGE
   static readonly SURFACE_GLASS: string = 'rgba(255,255,255,0.06)'
   static readonly SURFACE_GLASS_STRONG: string = 'rgba(255,255,255,0.10)'
   static readonly SURFACE_GLASS_SOFT: string = 'rgba(255,255,255,0.04)'
-  static readonly SURFACE_CARD_HERO: string = '#141F1D'
-  static readonly SURFACE_CARD_HERO_RAISED: string = '#182422'
-  static readonly SURFACE_CARD_SUBTLE: string = '#111918'
-  static readonly SURFACE_CARD_MUTED: string = '#0F1716'
-  static readonly SURFACE_NAV: string = 'rgba(8,12,15,0.97)'
+  static readonly SURFACE_CARD_HERO: string = ColorTokens.SURFACE_LEVEL_CARD
+  static readonly SURFACE_CARD_HERO_RAISED: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly SURFACE_CARD_SUBTLE: string = ColorTokens.SURFACE_LEVEL_CARD
+  static readonly SURFACE_CARD_MUTED: string = ColorTokens.SURFACE_LEVEL_PAGE
+  static readonly SURFACE_NAV: string = 'rgba(15,15,15,0.97)'
+  /** 底栏悬浮胶囊轨道底色（F1 毛玻璃，见下）。与安卓同值，改一端必须改另一端。 */
+  /** F1 毛玻璃底色（半透明；鸿蒙再叠 backgroundBlurStyle BACKGROUND_THIN）。与安卓 navCapsuleFill 同值。 */
+  // 2026-12-27 可见性反馈：0.62 → 0.82（回顾页内容透过胶囊噪声过大），与安卓同值。
+  static readonly NAV_CAPSULE_FILL: string = 'rgba(40,46,52,0.82)'
   /**
-   * 底栏悬浮胶囊的轨道底色。
-   *
-   * 与原 `SURFACE_NAV` 的区别：那是铺满整宽的贴边栏、可以接近不透明；胶囊是**浮在内容之上**的
-   * 独立图层，左右留白处会露出正在滚动的内容，故取略亮于页面底（`BG_PRIMARY` #09100F）的中性色，
-   * 并保留 6% 透光，让滚到胶囊下方的卡片边缘微微透出来——既不糊成一团，也不像是「挖了个洞」。
+   * 已弃用（2026-12-29 返回钮改 A 极简大 Chevron、无容器，不再引用；
+   * 保留 token 防未知引用断裂，勿在新代码使用）。
+   * 原返回钮玻璃圆钮底色（2026-12-27 可见性加强；同日对齐安卓已落地口径
+   * backGlassFill）：rgba(58,66,74,0.92)，比底栏胶囊提亮一档、不透明度
+   * 0.82 → 0.92（鸿蒙初版 rgba(52,60,68,0.88) 已废）。圆钮面积小、压在
+   * 子页内容上，与底栏共用 NAV_CAPSULE_FILL 时轮廓看不清（安卓真机反馈），
+   * 故拆专用 token，底栏数值不动。鸿蒙再叠 backgroundBlurStyle
+   * BACKGROUND_THIN 真模糊；与安卓返回钮同值，改一端必须改另一端。
    */
+  static readonly BACK_BUTTON_FILL: string = 'rgba(58,66,74,0.92)'
+  /** 选中项滑块：不加描边（滑到两格之间时描边会和相邻图标形成两个环）。 */
+  /** F1 选中滑块：白色 16%（绿色只留给训练圆钮）。 */
+  static readonly NAV_INDICATOR_FILL: string = 'rgba(255,255,255,0.16)'
   /**
-   * 底部胶囊底色：中性、**不透明**、比卡片面**再暗一档**。
-   *
-   * v5 第一版取 #171717（= 卡片面），真机实测胶囊内部与上方卡片都是 (23,23,23)，
-   * 胶囊浮在卡片上时**本体完全消失**，只剩图标和 hairline。故压暗到 #121317：
-   * 卡片 23 / 胶囊 18 / 页面 15，三者形成层次，仍是中性色（不是绿板、不是玻璃）。
-   * 与安卓 `FtColor.navCapsuleFill` 同值；改一端必须改另一端。
-   */
-  static readonly NAV_CAPSULE_FILL: string = '#121317'
-  /**
-   * 选中项滑块（胶囊内的药丸指示器）：品牌色低透明度叠在轨道上，不引入新色相。
-   *
-   * 0.20 是从真机截帧回调的口径：0.16 时滑块滑过相邻格，透过来的图标+文字会把滑块
-   * 读成「一团脏雾」；**同时不要给它加描边**——滑到两格之间时描边会和相邻图标形成
-   * 两个重叠的环，那是这套动效里唯一明显的破绽（见 test_run/tabbar-device/）。
-   */
-  static readonly NAV_INDICATOR_FILL: string = 'rgba(69,201,161,0.30)'
-  /**
-   * 按下态的滑块填充（0.20 → 0.28，同一色相只加深一档）。
+   * 按下态的滑块填充（白色 0.16 → 0.24，只加深一档）。
    *
    * 按下态唯一的视觉表达就是这条加深，**不加描边、不加外发光**——底栏一屏里只有一枚滑块，
    * 再叠信号会和「滑块位移」抢注意力。与 Android `FtColor.navIndicatorFillPressed` 同值。
    */
-  static readonly NAV_INDICATOR_FILL_PRESSED: string = 'rgba(69,201,161,0.38)'
-  static readonly SURFACE_BUTTON_SECONDARY: string = '#1A2825'
-  static readonly SURFACE_BUTTON_SECONDARY_PRESSED: string = '#20332E'
-  static readonly CTA_SECONDARY_BG: string = 'rgba(255,255,255,0.08)'
-  static readonly CTA_SECONDARY_BG_HOVER: string = 'rgba(255,255,255,0.11)'
-  static readonly CTA_SECONDARY_BORDER: string = 'rgba(255,255,255,0.10)'
+  /** F1 按下态滑块：白色加深一档（规格未给按下值，沿用既有加深逻辑）。 */
+  static readonly NAV_INDICATOR_FILL_PRESSED: string = 'rgba(255,255,255,0.24)'
+  static readonly SURFACE_BUTTON_SECONDARY: string = ColorTokens.SURFACE_LEVEL_BLOCK
+  static readonly SURFACE_BUTTON_SECONDARY_PRESSED: string = ColorTokens.SURFACE_LEVEL_INSET
+  static readonly CTA_SECONDARY_BG: string = 'rgba(255,255,255,0.10)'
+  static readonly CTA_SECONDARY_BG_HOVER: string = 'rgba(255,255,255,0.16)'
+  /** v2：结构不描边（docs/ui/design-system-v2.md §2），保留名防引用断裂。 */
+  static readonly CTA_SECONDARY_BORDER: string = 'rgba(0,0,0,0)'
   static readonly SURFACE_BUTTON_GHOST_PRESSED: string = 'rgba(69,201,161,0.10)'
-  static readonly BORDER_DEFAULT: string = '#2A3934'
-  static readonly BORDER_SUBTLE: string = 'rgba(42,57,52,0.55)'
-  static readonly BORDER_STRONG: string = 'rgba(42,57,52,0.92)'
-  static readonly BORDER_GLASS: string = 'rgba(255,255,255,0.08)'
-  static readonly BORDER_GLASS_STRONG: string = 'rgba(255,255,255,0.12)'
+  // v2：结构边框退化为发丝分隔（只分行、不勾轮廓）；状态/焦点边框不在此列。
+  static readonly BORDER_DEFAULT: string = 'rgba(255,255,255,0.06)'
+  static readonly BORDER_SUBTLE: string = 'rgba(255,255,255,0.04)'
+  static readonly BORDER_STRONG: string = 'rgba(255,255,255,0.10)'
+  static readonly BORDER_GLASS: string = 'rgba(255,255,255,0.06)'
+  static readonly BORDER_GLASS_STRONG: string = 'rgba(255,255,255,0.10)'
   static readonly BORDER_HAIRLINE: string = 'rgba(255,255,255,0.06)'
   static readonly BORDER_ACCENT_SOFT: string = 'rgba(69,201,161,0.18)'
   static readonly BORDER_WARN_SOFT: string = 'rgba(181,152,105,0.18)'
   static readonly BORDER_ACCENT: string = 'rgba(69,201,161,0.32)'
-  static readonly DIVIDER: string = 'rgba(42,57,52,0.48)'
+  static readonly DIVIDER: string = ColorTokens.DIVIDER_V2
   static readonly FOCUS_RING: string = 'rgba(69,201,161,0.20)'
 
   static readonly TEXT_PRIMARY: string = '#EDF6F2'
   static readonly TEXT_SECONDARY: string = '#A3B3AD'
   // 由 #6E8078 提亮：11-14px 正文在 SURFACE_PRIMARY(#16211F) 上原为 3.95:1、BG_TERTIARY(#141F1D) 4.04:1，
   // 均未达 WCAG AA 正文 4.5:1（消费点 ExerciseDetailPage 的 label/description/infoRow，字号 11/13/14）。
-  // #7A8D85 实测：BG_PRIMARY 5.47 / SURFACE_PRIMARY 4.70 / BG_TERTIARY 4.81，三背景全达标；
+  // #7A8D85 实测（v2 中性表面）：PAGE 5.45 / CARD 5.10 / BLOCK 4.69，三背景全达标；INSET 4.43 不放小字；
   // 与原值色差 12/255，低于 compare.py 阈值 16，不改动已收敛的像素基线。
   static readonly TEXT_TERTIARY: string = '#7A8D85'
   static readonly TEXT_ON_DARK: string = '#F3FBF7'
@@ -143,22 +162,56 @@ export class ColorTokens {
   static readonly TEXT_DISABLED: string = '#53625D'
   static readonly TEXT_ON_PRIMARY: string = '#09100F'
 
+  // ── 按钮三变体（docs/ui/buttons.md §2，与 Android `FtColor` 同值） ──────
+  /** 主操作前景：深墨绿，冷翡翠面上的对比度 12.9:1。 */
+  static readonly BUTTON_ON_PRIMARY: string = '#07100B'
+  /** 次操作常态面（v2）：10% 白。去描边后靠面本身立住，故由 6% 上调。 */
+  static readonly BUTTON_SECONDARY_BG: string = 'rgba(255,255,255,0.10)'
+  /** 次操作按下态面（v2）：16% 白。 */
+  static readonly BUTTON_SECONDARY_BG_PRESSED: string = 'rgba(255,255,255,0.16)'
+  /** 次操作禁用面（v2）：4% 白。 */
+  static readonly BUTTON_SECONDARY_BG_DISABLED: string = 'rgba(255,255,255,0.04)'
+  /** 次操作文字：TEXT_HI 同值。 */
+  static readonly BUTTON_SECONDARY_LABEL: string = '#F7FBF8'
+  /** 次操作禁用文字：32% 白（与文字按钮禁用同值）。 */
+  static readonly BUTTON_SECONDARY_LABEL_DISABLED: string = 'rgba(255,255,255,0.32)'
+  /** v2 已弃用：次操作不再描边（docs/ui/design-system-v2.md §2），保留名防引用断裂。 */
+  static readonly BUTTON_SECONDARY_BORDER: string = 'rgba(0,0,0,0)'
+  /** v2 已弃用：同上。 */
+  static readonly BUTTON_SECONDARY_BORDER_DISABLED: string = 'rgba(0,0,0,0)'
+  /** 获焦描边：accent 60%（描边本身换成品牌绿，与外圈一起表达焦点）。 */
+  static readonly BUTTON_FOCUS_BORDER: string = 'rgba(80,236,167,0.60)'
+  /** 获焦外圈：accent 30%，2dp。 */
+  static readonly BUTTON_FOCUS_RING: string = 'rgba(80,236,167,0.30)'
+  /** 文字按钮常态：62% 白。 */
+  static readonly BUTTON_TEXT: string = 'rgba(255,255,255,0.62)'
+  /** 文字按钮按下：92% 白。 */
+  static readonly BUTTON_TEXT_PRESSED: string = 'rgba(255,255,255,0.92)'
+
   static readonly OVERLAY_PRIMARY: string = 'rgba(69,201,161,0.12)'
   static readonly OVERLAY_SUCCESS: string = 'rgba(84,200,156,0.12)'
   static readonly OVERLAY_ACCENT: string = 'rgba(181,152,105,0.14)'
-  static readonly NAV_ACTIVE: string = '#45C9A1'
-  static readonly NAV_INACTIVE: string = 'rgba(206,232,224,0.58)'
+  /** F1 选中图标纯白 / 未选中 62% 白；Tab 不再用绿色。 */
+  static readonly NAV_ACTIVE: string = '#F7FBF8'
+  // 2026-12-27 可见性反馈：未选中图标 62% → 72% 白，与安卓同值。
+  static readonly NAV_INACTIVE: string = 'rgba(255,255,255,0.72)'
 
-  /** 胶囊的 1vp hairline：胶囊改成纯色后，靠它与页面底分界（软阴影之外的第二条信号）。 */
+  /** 已弃用（2026-12-26 去描边，底栏不再引用；2026-12-27 返回钮改用 BACK_BUTTON_BORDER）：原 F1 胶囊 1px 边框白色 12%，保留 token 防未知引用断裂。 */
+  static readonly NAV_CAPSULE_BORDER: string = 'rgba(255,255,255,0.12)'
+
   /**
-   * 胶囊的 1vp hairline。v5 第二版由 .10 提到 **.16**：胶囊与卡片同色阶后，
-   * .10 合成出的边线在两者上都只有 ~1.3:1，等于没有；.16 合成后 ≈ 58 灰，
-   * 对胶囊与卡片都约 2:1 —— 它的职责是「这条边存在」，不是分界门槛。
+   * 已弃用（2026-12-29 同上）。原返回钮玻璃圆钮高光边（2026-12-27 可见性加强）：
+   * 白色 28%（原 12%，鸿蒙初版 24% 已废），1vp。小圆钮靠这圈边在深色
+   * 子页上立住轮廓；与安卓返回钮同值，改一端必须改另一端。
    */
-  static readonly NAV_CAPSULE_BORDER: string = 'rgba(243,251,247,0.16)'
+  static readonly BACK_BUTTON_BORDER: string = 'rgba(255,255,255,0.28)'
+  /** 已弃用（2026-12-29 同上）：原返回钮顶部高光白 14%。 */
+  static readonly BACK_BUTTON_HIGHLIGHT: string = 'rgba(255,255,255,0.14)'
 
-  /** 训练键内描边（1vp）：让品牌绿圆块有明确边界，而不是靠底色色差。 */
+  /** 已弃用（2026-12-26 去描边，底栏不再引用）：原训练键内描边，保留 token 防未知引用断裂。 */
   static readonly NAV_WORKOUT_RIM: string = 'rgba(9,16,15,0.20)'
+  /** F1 训练圆钮图标深色（压在强调绿 #50ECA7 上）。 */
+  static readonly NAV_WORKOUT_ICON: string = '#07100B'
   static readonly NAV_TEXT_ACTIVE: string = '#F3FBF7'
   static readonly NAV_TEXT_INACTIVE: string = 'rgba(243,251,247,0.56)'
   static readonly STATE_SUCCESS_BORDER: string = 'rgba(69,201,161,0.22)'
@@ -186,6 +239,20 @@ export class ColorTokens {
   static readonly MUSCLE_ARMS: string = '#C97E77'
   static readonly MUSCLE_ABS: string = '#60C2AC'
   static readonly MUSCLE_DEFAULT: string = '#73867F'
+
+  // ── 计划执行时间轴（回顾页 D 卡候选 C，与安卓同值，改一端必须改另一端）──
+  /** 轴线：白 14% 级实色（候选稿 #343434），现有 token 无等值故新增。 */
+  static readonly PLAN_TIMELINE_LINE: string = '#343434'
+  /** 节点标签 / 未来环 / 计划名：白 45%。 */
+  static readonly PLAN_TIMELINE_LABEL: string = 'rgba(255,255,255,0.45)'
+  /** 计划日未练大节点填充：暖灰褐。 */
+  static readonly PLAN_TIMELINE_MISSED: string = '#3A302C'
+  /** 未练节点中心点：暖杏。 */
+  static readonly PLAN_TIMELINE_MISSED_CENTER: string = '#D6A48C'
+  /** 计划日练了非本计划大节点填充：深绿（中心 accent 点）。 */
+  static readonly PLAN_TIMELINE_OFF_PLAN: string = '#264034'
+  /** 非计划日休息小点：灰。 */
+  static readonly PLAN_TIMELINE_REST_DOT: string = '#5F5F5F'
 }
 
 export class FontTokens {
@@ -305,10 +372,11 @@ export class RadiusTokens {
   static readonly SM: number = 8
   static readonly MD: number = 12
   static readonly LG: number = 16
-  static readonly XL: number = 16
+  /** v2 圆角阶梯 16/20/24/28（连续曲率的平台近似，见 design-system-v2.md §2）。 */
+  static readonly XL: number = 20
   static readonly FULL: number = 9999
-  static readonly CONTROL: number = 18
-  static readonly CARD_SM: number = 22
+  static readonly CONTROL: number = 20
+  static readonly CARD_SM: number = 20
   static readonly CARD_MD: number = 24
   static readonly PANEL: number = 28
   static readonly TAB_ACTIVE: number = 18
@@ -323,23 +391,24 @@ export interface ShadowConfig {
 }
 
 export class ShadowTokens {
+  // v2：阴影只给悬浮物，且更淡更散（边界是渐变不是硬线）；列表卡片不用阴影。
   static readonly SM: ShadowConfig = {
-    radius: 12,
-    color: 'rgba(3,8,8,0.28)',
+    radius: 16,
+    color: 'rgba(0,0,0,0.22)',
     offsetX: 0,
-    offsetY: 4
+    offsetY: 6
   }
 
   static readonly MD: ShadowConfig = {
-    radius: 20,
-    color: 'rgba(3,8,8,0.34)',
+    radius: 24,
+    color: 'rgba(0,0,0,0.28)',
     offsetX: 0,
     offsetY: 8
   }
 
   static readonly LG: ShadowConfig = {
-    radius: 28,
-    color: 'rgba(3,8,8,0.40)',
+    radius: 32,
+    color: 'rgba(0,0,0,0.35)',
     offsetX: 0,
     offsetY: 12
   }
@@ -372,11 +441,21 @@ export class ShadowTokens {
     offsetY: 12
   }
 
+  /** 胶囊柔阴影（2026-12-26 去描边；2026-12-27 可见性反馈加深）：0 12 32 rgba(0,0,0,0.45)，与安卓同值。 */
+  // 2026-12-27 可见性反馈：黑 35% → 45%（仍柔，边界更实），与安卓 alpha 115 同值。
   static readonly NAV: ShadowConfig = {
-    radius: 28,
-    color: 'rgba(0,0,0,0.28)',
+    radius: 32,
+    color: 'rgba(0,0,0,0.45)',
     offsetX: 0,
-    offsetY: -8
+    offsetY: 12
+  }
+
+  /** 训练圆钮柔阴影（2026-12-26 同步柔化）：0 12 32 rgba(80,236,167,0.20)，与安卓同值。 */
+  static readonly NAV_WORKOUT: ShadowConfig = {
+    radius: 32,
+    color: 'rgba(80,236,167,0.20)',
+    offsetX: 0,
+    offsetY: 12
   }
 
   // Bottom tab center pill elevation (HTML: 0 6px 14px rgba(0,0,0,.30) / active 0 8px 20px rgba(0,0,0,.34))
@@ -429,6 +508,13 @@ export class MotionTokens {
    * 与 Android `FtMotion.DURATION_SEG_SLIDE` 同值，改一侧必须改另一侧。
    */
   static readonly DURATION_SEG_SLIDE: number = 220
+  /**
+   * Tab 内容切换交叉淡入（FlClash 口径）：220ms easeInOut 纯透明度，
+   * 新旧页同时淡入淡出，无位移、无缩放。单列 token 不复用同为 220 的
+   * `DURATION_OVERLAY`/`DURATION_SEG_SLIDE`——三者语汇不同、分开调参。
+   * 曲线配 `EASE_TAB_CROSSFADE`。双端同值，改一侧必须改另一侧。
+   */
+  static readonly DURATION_TAB_CROSSFADE: number = 220
 
   // Training in-page keyframes
   static readonly DURATION_RECORD: number = 180
@@ -483,6 +569,15 @@ export class MotionTokens {
   static readonly EASE_OUT_DUO: ICurve = curves.cubicBezierCurve(0.22, 1, 0.36, 1)
 
   /**
+   * Tab 交叉淡入曲线（FlClash 口径）：Flutter `Curves.easeInOut` 的
+   * 等价贝塞尔 (0.42, 0, 0.58, 1)，与 ArkUI `Curve.EaseInOut` 同形。
+   * 不复用同值的 `EASE_SHAKE`（抖动语汇）与不同值的字符串版
+   * `EASE_IN_OUT`（Material (0.4, 0, 0.2, 1)），避免改一处牵连另一处。
+   * 时长配 `DURATION_TAB_CROSSFADE`（220ms）。
+   */
+  static readonly EASE_TAB_CROSSFADE: ICurve = curves.cubicBezierCurve(0.42, 0, 0.58, 1)
+
+  /**
    * 物理弹簧（`springMotion`）。**注意**：按 ArkUI 官方《弹簧曲线》指南，
    * 该类曲线的 `duration` 参数**不生效**，时长由物理参数与属性变化量自动计算；
    * 因此不要塞进需要精确时序的编舞里，只用于可中断场景（按压回弹、拖拽松手回位）。
@@ -501,6 +596,42 @@ export class MotionTokens {
   static readonly SPRING_MODAL_IN: ICurve = curves.springMotion(0.42, 0.72)
   /** 居中模态弹窗进场起始缩放。比全模态的 MODAL_POP_SCALE(0.92) 更收，突出「弹出来」。 */
   static readonly MODAL_GATE_SCALE: number = 0.86
+
+  // ── 设计系统 v2 统一弹簧（FlClash/prism_ui 实测值，docs/ui/design-system-v2.md §3）──
+  // 口径同底栏：springMotion(T, ζ)，T=2π/√k。安卓 FtMotion 同名 *_DAMPING/*_STIFFNESS 逐值对应。
+  // 规则：位移/缩放一律弹簧、可打断继承速度；只有纯透明度可用 200–220ms easeInOut。
+  /** 按压膨胀（不是缩小）：k=311, ζ=0.593。小控件最多放大 1.25 倍、总生长上限 16vp。 */
+  static readonly SPRING_SWELL: ICurve = curves.springMotion(0.36, 0.59)
+  static readonly SWELL_MAX_GROWTH: number = 16
+  static readonly SWELL_MAX_SCALE: number = 1.25
+  /** 拖动拉扯上限 = 短边 × 7/32，拉力走橡皮筋衰减。 */
+  static readonly PULL_LIMIT_RATIO: number = 0.21875
+  /** 分段控件滑块滑移：k=240, ζ=0.85，过冲约 0.6%。 */
+  static readonly SPRING_SEG_SLIDE: ICurve = curves.springMotion(0.41, 0.85)
+  /** 分段透镜按下抬起外扩：k=600, ζ=1.0，临界阻尼。 */
+  static readonly SPRING_SEG_LIFT: ICurve = curves.springMotion(0.26, 1.0)
+  /** 分段透镜拖动跟手：k=500, ζ=0.87。硬跟手不飘，落位才换 SEG_SLIDE。 */
+  static readonly SPRING_SEG_FOLLOW: ICurve = curves.springMotion(0.28, 0.87)
+  /** 透镜抬起外扩比例：横向微扩、纵向冲出轨道（与安卓同值）。 */
+  static readonly LENS_LIFT_SCALE_X: number = 1.04
+  static readonly LENS_LIFT_SCALE_Y: number = 1.18
+  /** 底部 Sheet 吸附/呈现：临界阻尼，档位 56%/90%（见规格 §3）。 */
+  static readonly SPRING_SHEET: ICurve = curves.springMotion(0.35, 1.0)
+  /** 锚点菜单打开（从控件长出）：k=400, ζ=0.754，峰值过冲约 2.8%。 */
+  static readonly SPRING_POPUP_OPEN: ICurve = curves.springMotion(0.31, 0.75)
+  /** 锚点菜单关闭（缩回控件）：k=165, ζ=0.80，内容先模糊淡出。 */
+  static readonly SPRING_POPUP_CLOSE: ICurve = curves.springMotion(0.49, 0.80)
+  /** 居中弹窗进场：k=522, ζ=1.0，scale 1.2→1；退出只淡出不缩放。 */
+  static readonly SPRING_ALERT_IN: ICurve = curves.springMotion(0.28, 1.0)
+  static readonly ALERT_ENTER_SCALE: number = 1.2
+  /** 页面推进：临界阻尼 T=0.30，旧页后退 30% 并变暗 10%。 */
+  static readonly SPRING_PAGE_PUSH: ICurve = curves.springMotion(0.30, 1.0)
+  /** 分组展开/折叠：k=632, ζ=1.0，整块抽出，不淡入不交错。 */
+  static readonly SPRING_UNFOLD: ICurve = curves.springMotion(0.25, 1.0)
+  /** 搜索框形变展开：k=390, ζ=0.75；关闭更快，见规格。 */
+  static readonly SPRING_SEARCH: ICurve = curves.springMotion(0.32, 0.75)
+  /** 内容 blur+fade 的模糊量（vp）：出现 4→0，消失先糊后缩。 */
+  static readonly CONTENT_BLUR: number = 4
 
   // ── 底部导航 v2 弹簧语汇（FlClash 的 8 弹簧状态机取 6 枚）───────────────
   //
@@ -559,12 +690,13 @@ export class MotionTokens {
   // 故单独取值，不动共享 token，避免连带改到动作库/身体数据的 sheet。
   static readonly DURATION_MODAL_POP: number = 200
   static readonly DURATION_MODAL_SCRIM: number = 160
-  // Duolingo 硬边厚底（按钮形态语汇）：底部实心厚度与按下下沉量（vp）。
-  static readonly PRESS_DEPTH: number = 4
-  static readonly PRESS_SHIFT: number = 2
 
+  // 按钮按压缩放（docs/ui/buttons.md §2）：平面按压只做 0.99 内收，时长 DURATION_PRESS。
+  // 与 Android `FtMotion.PRESS_CTA_SCALE` 同值。
+  static readonly PRESS_CTA_SCALE: number = 0.99
 
-  // Press scale factors
+  // Press scale factors（v2 已弃用方向：新组件按压用 SPRING_SWELL 膨胀；
+  // 训练输入等高频控件保留内收，见 design-system-v2.md §3 训练场景克制）
   static readonly PRESS_PRIMARY: number = 0.985
   static readonly PRESS_CHIP: number = 0.97
   static readonly PRESS_ICON: number = 0.96
@@ -624,7 +756,7 @@ export class RingTokens {
   /** 达成态光晕：常态 ×1.4（0.16→0.224、0.10→0.14） */
   static readonly GLOW_NEAR_DONE: string = 'rgba(80,236,167,0.224)'
   static readonly GLOW_FAR_DONE: string = 'rgba(80,236,167,0.14)'
-  static readonly INNER_BORDER: string = 'rgba(255,255,255,0.11)'
+  static readonly INNER_BORDER: string = 'rgba(255,255,255,0.06)'
 
   /** 低于该进度不画弧与光晕：圆头端帽在 0 附近会留下一个孤立圆点 */
   static readonly MIN_ARC: number = 0.004
@@ -689,16 +821,16 @@ export class MuscleColorMap {
 }
 
 export class StopwatchTokens {
-  static readonly DIAL_BASE: string = '#141F1D'
+  static readonly DIAL_BASE: string = '#171717'
   static readonly DIAL_OVERLAY: string = 'rgba(69,201,161,0.04)'
   static readonly DIAL_INNER: string = 'rgba(69,201,161,0.02)'
-  static readonly BEZEL_STROKE: string = 'rgba(42,57,52,0.60)'
+  static readonly BEZEL_STROKE: string = 'rgba(255,255,255,0.10)'
   static readonly SECOND_HAND: string = '#45C9A1'
   static readonly MINUTE_HAND: string = '#EDF6F2'
   static readonly TICK_MAJOR: string = 'rgba(237,246,242,0.92)'
   static readonly TICK_MINOR: string = 'rgba(237,246,242,0.24)'
-  static readonly SUBDIAL_FILL: string = '#16211F'
-  static readonly SUBDIAL_STROKE: string = 'rgba(42,57,52,0.60)'
+  static readonly SUBDIAL_FILL: string = '#1F1F1F'
+  static readonly SUBDIAL_STROKE: string = 'rgba(255,255,255,0.10)'
   static readonly CENTER_RING: string = 'rgba(69,201,161,0.24)'
   static readonly RUNNING_GLOW: string = 'rgba(181,152,105,0.24)'
   static readonly CASE_SIZE: number = 280

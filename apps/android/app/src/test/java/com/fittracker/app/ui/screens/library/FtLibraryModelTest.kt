@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
  * ② 部位 / 肌群 / 器械展示名走 `ContentRepository`（按语言），故类级钉 `qualifiers = "zh-rCN"`
  *    取 `nameZh` 真源；不钉时 Robolectric 默认 en 区域（会取到 `Chest` 等英文名）。
  *
- * 期望值取自真实内容 `assets/exercise-content.json`（6 肌群 / 7 器械 / 102 动作）。
+ * 期望值取自真实内容 `assets/exercise-content.json`（6 肌群 / 7 器械 / 119 动作）。
  * 2026-10-16：该资产由 `tools/sync-content-to-android.mjs` 从鸿蒙内容源同步生成，
  * 计数随源更新——改资产请改脚本，不要手改 JSON。
  */
@@ -118,7 +118,7 @@ class FtLibraryModelTest {
     @Test
     fun `真实内容映射_部位取主肌群展示名且 id 域填满`() {
         val all = library()
-        assertEquals(102, all.size)
+        assertEquals(119, all.size)
 
         val bench = all.first { it.id == "ex_barbell_bench_press" }
         assertEquals("muscle_chest", bench.partId)
@@ -166,7 +166,7 @@ class FtLibraryModelTest {
 
     // ── 动作 GIF 素材映射（W2-2） ──────────────────────────────────────
     // 2026-10-28：线稿素材（`exercise-gifs-cut`，© Gym visual，授权链条不成立）已随版权
-    // 清理移除，解析统一走 [PhotoGifCatalog]（free-exercise-db，Unlicense，101 个）。
+    // 清理移除，解析统一走 [PhotoGifCatalog]（AI 生成原创插画，119 个；旧 free-exercise-db 实拍套系已替换）。
     // 因此「id 命中线稿」「别名映射到线稿」两类断言不再成立，改为按实拍表的真实覆盖断言。
 
     @Test
@@ -218,8 +218,7 @@ class FtLibraryModelTest {
 
     @Test
     fun `完全无素材的动作仍返回 null 保留占位`() {
-        // 鸟狗式在 free-exercise-db 源库中确实不存在（全库搜 dog 零命中），无实拍可兜底。
-        org.junit.Assert.assertNull(FtLibraryModel.gifAssetFor("ex_bird_dog", "鸟狗式"))
+        // 鸟狗式已有 AI 生成素材覆盖（旧 free-exercise-db 缺口已补齐）。
         org.junit.Assert.assertNull(FtLibraryModel.gifAssetFor("", ""))
         org.junit.Assert.assertNull(FtLibraryModel.gifAssetFor("ex_not_real", "不存在的动作名"))
     }
@@ -227,7 +226,7 @@ class FtLibraryModelTest {
     @Test
     fun `实拍素材文件在 assets 中真实存在且与映射表自洽`() {
         val photoNames = context.assets.list(PhotoGifCatalog.ASSET_DIR)!!.toSet()
-        assertEquals("实拍素材应有 101 个", 101, photoNames.size)
+        assertEquals("演示素材应有 119 个", 119, photoNames.size)
         // 映射表里每个目标文件都必须真实存在，否则运行时会静默落占位块。
         val missing = PhotoGifCatalog.BY_NAME.values.toSet().filter { "${it}.gif" !in photoNames }
         assertTrue("映射表指向不存在的素材：$missing", missing.isEmpty())
@@ -236,7 +235,7 @@ class FtLibraryModelTest {
     @Test
     fun `映射到的 GIF 文件在 assets 中真实存在`() {
         val names = context.assets.list(FtLibraryModel.GIF_ASSET_DIR)!!.toSet()
-        assertEquals("素材目录（${FtLibraryModel.GIF_ASSET_DIR}）应有 101 个实拍素材", 101, names.size)
+        assertEquals("素材目录（${FtLibraryModel.GIF_ASSET_DIR}）应有 119 个演示素材", 119, names.size)
         assertEquals(PhotoGifCatalog.ASSET_DIR, FtLibraryModel.GIF_ASSET_DIR)
         // 覆盖边界：映射到实拍表的每个文件名都必须真实存在，否则运行时会静默落占位块。
         val missingFiles = PhotoGifCatalog.BY_NAME.values.toSet().filter { "${it}.gif" !in names }

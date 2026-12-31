@@ -4,6 +4,8 @@ import com.fittracker.app.nav.FtNavDirection.BACK
 import com.fittracker.app.nav.FtNavDirection.FORWARD
 import com.fittracker.app.nav.FtNavDirection.INSTANT
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -130,17 +132,71 @@ class FtNavTransitionsTest {
 
     @Test
     fun `无父屏的返回回退目标为 home`() {
-        listOf("review", "splash", "welcome", "exerciseDetail", "legal", null)
+        listOf("review", "splash", "welcome", "legal", null)
             .forEach { id ->
                 assertEquals("$id 的回退", "home", FtNavTransitions.backTarget(id))
             }
     }
 
-    // ── 转场三态：瞬时不得携带任何位移 / 淡入 ────────────────────
+    // ── 转场：非 Tab 瞬时静止，tab↔tab 交叉淡入 ──────────────────
+    // 口径变更（FlClash 220ms easeInOut 纯交叉淡入）推翻旧断言「Tab 瞬时
+    // 无淡入」：方向判定仍是 INSTANT，但 tab↔tab 的 enter/exit 是纯 fade；
+    // 非 Tab instant 与减动效仍为 None（直接落位）。
 
     @Test
-    fun `瞬时态不带入场与退场动画`() {
+    fun `瞬时方向本身不带入场与退场动画`() {
         assertEquals(androidx.compose.animation.EnterTransition.None, FtNavTransitions.enter(INSTANT))
         assertEquals(androidx.compose.animation.ExitTransition.None, FtNavTransitions.exit(INSTANT))
+    }
+
+    @Test
+    fun `tab 之间判定为交叉淡入`() {
+        val tabIds = listOf("home", "plan", "review", "profile")
+        val wrong = tabIds.flatMap { a -> tabIds.map { b -> a to b } }
+            .filterNot { (a, b) -> a == b || FtNavTransitions.isTabCrossfade(a, b) }
+        assertEquals(emptyList<Pair<String, String>>(), wrong)
+    }
+
+    @Test
+    fun `非 tab 跳转不走交叉淡入`() {
+        assertFalse(FtNavTransitions.isTabCrossfade("splash", "home"))
+        assertFalse(FtNavTransitions.isTabCrossfade("login", "home"))
+        assertFalse(FtNavTransitions.isTabCrossfade("home", "settings"))
+        assertFalse(FtNavTransitions.isTabCrossfade("library", "body"))
+        assertFalse(FtNavTransitions.isTabCrossfade("home", "home")) // 同 tab 重选
+        assertFalse(FtNavTransitions.isTabCrossfade(null, "home"))
+        assertFalse(FtNavTransitions.isTabCrossfade("home", null))
+    }
+
+    @Test
+    fun `tab 交叉淡入带淡入淡出且减动效直接落位`() {
+        assertTrue(
+            FtNavTransitions.enter("home", "plan", reduceMotion = false) !=
+                androidx.compose.animation.EnterTransition.None,
+        )
+        assertTrue(
+            FtNavTransitions.exit("home", "plan", reduceMotion = false) !=
+                androidx.compose.animation.ExitTransition.None,
+        )
+        assertEquals(
+            androidx.compose.animation.EnterTransition.None,
+            FtNavTransitions.enter("home", "plan", reduceMotion = true),
+        )
+        assertEquals(
+            androidx.compose.animation.ExitTransition.None,
+            FtNavTransitions.exit("home", "plan", reduceMotion = true),
+        )
+    }
+
+    @Test
+    fun `非 tab 瞬时跳转仍无动画`() {
+        assertEquals(
+            androidx.compose.animation.EnterTransition.None,
+            FtNavTransitions.enter("splash", "home", reduceMotion = false),
+        )
+        assertEquals(
+            androidx.compose.animation.ExitTransition.None,
+            FtNavTransitions.exit("login", "home", reduceMotion = false),
+        )
     }
 }

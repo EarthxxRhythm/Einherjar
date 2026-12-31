@@ -10,7 +10,10 @@ import TrainingPlanService, {
 import GoalRepository from '../../../main/ets/shared/services/GoalRepository'
 import GoalSetupService from '../../../main/ets/shared/services/GoalSetupService'
 import PlanEngine from '../../../main/ets/shared/services/PlanEngine'
-import WorkoutPreviewService, { WorkoutPreviewSummary } from '../../../main/ets/shared/services/WorkoutPreviewService'
+import WorkoutPreviewService, {
+  resolvePreviewTrainingIndex,
+  WorkoutPreviewSummary
+} from '../../../main/ets/shared/services/WorkoutPreviewService'
 
 export default function workoutPreviewServiceTest(): void {
   describe('WorkoutPreviewService', () => {
@@ -175,6 +178,94 @@ export default function workoutPreviewServiceTest(): void {
       expect(preview.fallbackNote).assertEqual(preview.exercises[0].selectionNote)
       expect(preview.exercises[0].plannedExerciseId).assertEqual('current_plan_day_1_exercise_1')
       expect(preview.exercises[0].exerciseId).assertEqual('custom_current_plan_preview_exercise_1')
+    })
+
+    it('preview on Sunday rest day resolves to next Monday of the same plan', 0, () => {
+      const mondayExercise: ExerciseRef = { name: 'A计划周一动作', targetMuscle: 'chest', sets: 3, reps: '8-12' }
+      const wednesdayExercise: ExerciseRef = { name: 'A计划周三动作', targetMuscle: 'back', sets: 3, reps: '8-12' }
+      const monday: TrainingDay = { dayLabel: '上肢A', dayOfWeek: [1], exercises: [mondayExercise] }
+      const wednesday: TrainingDay = { dayLabel: '下肢A', dayOfWeek: [3], exercises: [wednesdayExercise] }
+      const planA: UserPlan = {
+        id: 'plan_a_preview', name: 'A计划', coverColor: '#111111', targetAudience: 'Test',
+        weeklyFrequency: '2 day/week', description: '', days: [monday, wednesday], enabledAt: 1000
+      }
+      // 2026-12-27 周日（weekday=0）：今日休息 → 下周一上肢A，不回落空态/样例清单。
+      expect(resolvePreviewTrainingIndex(planA.days, 0, planA.enabledAt)).assertEqual(0)
+      const preview: WorkoutPreviewSummary = WorkoutPreviewService.createPreviewForCurrentPlan(
+        planA, '', '星期日', null, 0
+      )
+      expect(preview.hasWorkout).assertTrue()
+      expect(preview.planId).assertEqual('plan_a_preview')
+      expect(preview.planName).assertEqual('A计划')
+      expect(preview.dayId).assertEqual('current_plan_day_1')
+      expect(preview.title).assertEqual('上肢A')
+      expect(preview.exercises.length).assertEqual(1)
+      expect(preview.exercises[0].name).assertEqual('A计划周一动作')
+      expect(preview.scheduleSummary).assertContain('A计划')
+      expect(preview.scheduleSummary).assertContain('今日休息，下一个训练日 上肢A')
+      expect(WorkoutPreviewService.getStartWorkoutRoute(preview)).assertEqual(AppRoutes.ACTIVE_WORKOUT)
+    })
+
+    it('preview does not leak exercises from another plan', 0, () => {
+      const aExercise: ExerciseRef = { name: '仅A计划动作', targetMuscle: 'chest', sets: 3, reps: '8' }
+      const bExercise: ExerciseRef = { name: '仅B计划动作', targetMuscle: 'legs', sets: 3, reps: '8' }
+      const aDay: TrainingDay = { dayLabel: 'A日', dayOfWeek: [1], exercises: [aExercise] }
+      const bDay: TrainingDay = { dayLabel: 'B日', dayOfWeek: [1], exercises: [bExercise] }
+      const planA: UserPlan = {
+        id: 'plan_a_only', name: 'A计划', coverColor: '#111111', targetAudience: 'Test',
+        weeklyFrequency: '1 day/week', description: '', days: [aDay], enabledAt: 1000
+      }
+      const planB: UserPlan = {
+        id: 'plan_b_only', name: 'B计划', coverColor: '#222222', targetAudience: 'Test',
+        weeklyFrequency: '1 day/week', description: '', days: [bDay], enabledAt: 1000
+      }
+      const previewA: WorkoutPreviewSummary = WorkoutPreviewService.createPreviewForCurrentPlan(
+        planA, '', '星期日', null, 0
+      )
+      const previewB: WorkoutPreviewSummary = WorkoutPreviewService.createPreviewForCurrentPlan(
+        planB, '', '星期日', null, 0
+      )
+      expect(previewA.exercises[0].name).assertEqual('仅A计划动作')
+      expect(previewA.scheduleSummary.indexOf('B计划')).assertEqual(-1)
+      expect(previewB.exercises[0].name).assertEqual('仅B计划动作')
+      expect(previewB.scheduleSummary.indexOf('A计划')).assertEqual(-1)
+    })
+
+    it('preview on a scheduled day uses today training of the current plan', 0, () => {
+      const mondayExercise: ExerciseRef = { name: '周一动作', targetMuscle: 'chest', sets: 4, reps: '6-8' }
+      const wednesdayExercise: ExerciseRef = { name: '周三动作', targetMuscle: 'back', sets: 4, reps: '6-8' }
+      const monday: TrainingDay = { dayLabel: '周一训练', dayOfWeek: [1], exercises: [mondayExercise] }
+      const wednesday: TrainingDay = { dayLabel: '周三训练', dayOfWeek: [3], exercises: [wednesdayExercise] }
+      const plan: UserPlan = {
+        id: 'plan_today_hit', name: '今日计划', coverColor: '#333333', targetAudience: 'Test',
+        weeklyFrequency: '2 day/week', description: '', days: [monday, wednesday], enabledAt: 1000
+      }
+      const preview: WorkoutPreviewSummary = WorkoutPreviewService.createPreviewForCurrentPlan(
+        plan, '', '星期一', monday, 1
+      )
+      expect(preview.hasWorkout).assertTrue()
+      expect(preview.dayId).assertEqual('current_plan_day_1')
+      expect(preview.title).assertEqual('周一训练')
+      expect(preview.exercises[0].name).assertEqual('周一动作')
+      expect(preview.scheduleSummary.indexOf('今日休息')).assertEqual(-1)
+    })
+
+    it('preview for a plan without exercises is an honest empty state', 0, () => {
+      const emptyDay: TrainingDay = { dayLabel: '空训练日', dayOfWeek: [1], exercises: [] }
+      const plan: UserPlan = {
+        id: 'plan_empty_preview', name: '空计划', coverColor: '#444444', targetAudience: 'Test',
+        weeklyFrequency: '1 day/week', description: '', days: [emptyDay], enabledAt: 1000
+      }
+      expect(resolvePreviewTrainingIndex(plan.days, 0, plan.enabledAt)).assertEqual(-1)
+      const preview: WorkoutPreviewSummary = WorkoutPreviewService.createPreviewForCurrentPlan(
+        plan, '', '星期日', null, 0
+      )
+      expect(preview.hasWorkout).assertFalse()
+      expect(preview.planName).assertEqual('空计划')
+      expect(preview.title).assertEqual('空计划')
+      expect(preview.dayId).assertEqual('')
+      expect(preview.exercises.length).assertEqual(0)
+      expect(WorkoutPreviewService.getStartWorkoutRoute(preview)).assertEqual('')
     })
   })
 }

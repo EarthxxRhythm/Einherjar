@@ -2,7 +2,7 @@
  * 动作库内容管线单元测试（原 ExerciseService 单元测试）
  *
  * 被测对象：shared/services/ContentRepository，默认数据源 JsonlSeedContentDataSource
- * → generated/LocalExerciseContent（102 条动作种子）。
+ * → generated/LocalExerciseContent（119 条动作种子）。
  * 原 common/services/ExerciseService 的 45 条内联种子无任何生产调用方，已删除。
  * 文件名与导出函数名保持不变（List.test.ets 按 exerciseServiceTest 引入），避免改动接线文件。
  *
@@ -19,13 +19,13 @@ function hasValue(values: string[], target: string): boolean {
 export default function exerciseServiceTest() {
   describe('ContentRepository — data integrity', () => {
 
-    it('should have 102 exercises total', 0, () => {
-      expect(contentRepository.getExercises().length).assertEqual(102)
+    it('should have 119 exercises total', 0, () => {
+      expect(contentRepository.getExercises().length).assertEqual(119)
     })
 
     it('should return all exercises from getExercises', 0, () => {
       const all: ExerciseContent[] = contentRepository.getExercises()
-      expect(all.length).assertEqual(102)
+      expect(all.length).assertEqual(119)
       expect(all[0].exerciseId).assertEqual('ex_barbell_bench_press')
     })
 
@@ -46,7 +46,7 @@ export default function exerciseServiceTest() {
           expect(equipment.some((item: EquipmentItem) => item.equipmentId === equipmentId)).assertTrue()
         }
       }
-      expect(ids.length).assertEqual(102)
+      expect(ids.length).assertEqual(119)
     })
 
     it('should return all 6 muscle groups', 0, () => {
@@ -74,7 +74,7 @@ export default function exerciseServiceTest() {
 
     it('should find exercises by English alias', 0, () => {
       const results: ExerciseContent[] = contentRepository.searchExercises('squat')
-      expect(results.length).assertEqual(6)
+      expect(results.length).assertEqual(8)
       expect(results.some((exercise: ExerciseContent) => exercise.nameZh.includes('深蹲'))).assertTrue()
     })
 
@@ -100,7 +100,7 @@ export default function exerciseServiceTest() {
 
     it('should filter by back exercises', 0, () => {
       const results: ExerciseContent[] = contentRepository.getExercisesByMuscle('muscle_back')
-      expect(results.length).assertEqual(27)
+      expect(results.length).assertEqual(33)
       for (let exercise of results) {
         expect(hasValue(exercise.primaryMuscleIds, 'muscle_back') ||
           hasValue(exercise.secondaryMuscleIds, 'muscle_back')).assertTrue()
@@ -108,7 +108,7 @@ export default function exerciseServiceTest() {
     })
 
     it('should return all for unfiltered library query', 0, () => {
-      expect(contentRepository.filterExerciseLibraryItems('', '', '', '').length).assertEqual(102)
+      expect(contentRepository.filterExerciseLibraryItems('', '', '', '').length).assertEqual(119)
     })
   })
 
@@ -116,7 +116,7 @@ export default function exerciseServiceTest() {
 
     it('should filter by barbell exercises', 0, () => {
       const results: ExerciseContent[] = contentRepository.getExercisesByEquipment('eq_barbell')
-      expect(results.length).assertEqual(20)
+      expect(results.length).assertEqual(21)
       for (let exercise of results) {
         expect(hasValue(exercise.equipmentIds, 'eq_barbell')).assertTrue()
       }
@@ -124,7 +124,7 @@ export default function exerciseServiceTest() {
 
     it('should filter by bodyweight exercises', 0, () => {
       const results: ExerciseContent[] = contentRepository.getExercisesByEquipment('eq_bodyweight')
-      expect(results.length).assertEqual(21)
+      expect(results.length).assertEqual(26)
       for (let exercise of results) {
         expect(hasValue(exercise.equipmentIds, 'eq_bodyweight')).assertTrue()
       }
@@ -135,7 +135,7 @@ export default function exerciseServiceTest() {
 
     it('should project every exercise into a library item', 0, () => {
       const items: ExerciseLibraryItem[] = contentRepository.getExerciseLibraryItems()
-      expect(items.length).assertEqual(102)
+      expect(items.length).assertEqual(119)
       for (let item of items) {
         expect(item.primaryMuscleName.length > 0).assertTrue()
         expect(item.equipmentText.length > 0).assertTrue()
@@ -145,7 +145,7 @@ export default function exerciseServiceTest() {
 
     it('should narrow library items by a single dimension', 0, () => {
       expect(contentRepository.filterExerciseLibraryItems('', 'eq_barbell', '', '').length)
-        .assertEqual(20)
+        .assertEqual(21)
       expect(contentRepository.filterExerciseLibraryItems('', '', 'muscle_chest', '').length)
         .assertEqual(24)
       const items: ExerciseLibraryItem[] = contentRepository.getExerciseLibraryItems()

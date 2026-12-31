@@ -71,3 +71,92 @@ export function resolveMeasuredIndicator(itemWidths: number[], gap: number, inde
   const rect: SegmentRect = { offsetX: offsetX, width: width }
   return rect
 }
+
+// ── 透镜拖动（设计系统 v2，docs/ui/design-system-v2.md §5）──────────────────
+//
+// 分段透镜与底栏滑块的区别：松手按**手指位置**落位，不做甩动投影——
+// 分段是就近切换，甩过头反而要回拖。形变公式与底栏 jelly 同源（NavBarGeometry）。
+
+/** 越界橡皮筋上限（vp/dp）：手指越界再远，透镜中心最多越界这么多。 */
+export const SEG_OVERSHOOT_LIMIT: number = 24
+/** 橡皮筋软度：越大越「硬」。与底栏同值。 */
+export const SEG_RUBBER_SOFTNESS: number = 0.55
+/** 果冻形变上限/下限/刹车系数：与底栏 JELLY_* 同值。 */
+export const SEG_JELLY_MAX: number = 0.20
+export const SEG_JELLY_MIN: number = -0.15
+export const SEG_JELLY_BRAKING: number = 0.15
+
+function saturate(x: number): number {
+  return 1 - 2 / (Math.exp(2 * x) + 1)
+}
+
+/**
+ * 内容坐标 x → 最近项下标（按项中心判定，越界夹到首/末项）。
+ * 几何不可知（空表/未测量）返回 -1，调用方不提交。
+ */
+export function resolveIndexAtX(itemWidths: number[], gap: number, x: number): number {
+  if (itemWidths.length === 0) {
+    return -1
+  }
+  let offsetX: number = 0
+  let bestIndex: number = -1
+  let bestDistance: number = 0
+  for (let i = 0; i < itemWidths.length; i++) {
+    const width: number = itemWidths[i]
+    if (width <= 0) {
+      return -1
+    }
+    const center: number = offsetX + width / 2
+    const distance: number = Math.abs(x - center)
+    if (bestIndex < 0 || distance < bestDistance) {
+      bestIndex = i
+      bestDistance = distance
+    }
+    offsetX += width + gap
+  }
+  return bestIndex
+}
+
+/**
+ * 透镜中心夹取：轨道内 1:1 跟手，越界走橡皮筋衰减（永不越界超过上限）。
+ * `trackWidth` 为内容宽（不含容器 padding）。
+ */
+export function clampLensCenter(centerX: number, lensWidth: number, trackWidth: number): number {
+  const minCenter: number = lensWidth / 2
+  const maxCenter: number = trackWidth - lensWidth / 2
+  if (maxCenter < minCenter) {
+    return trackWidth / 2
+  }
+  if (centerX < minCenter) {
+    return minCenter - rubberBand(minCenter - centerX)
+  }
+  if (centerX > maxCenter) {
+    return maxCenter + rubberBand(centerX - maxCenter)
+  }
+  return centerX
+}
+
+function rubberBand(overshoot: number): number {
+  if (overshoot <= 0) {
+    return 0
+  }
+  const limit: number = SEG_OVERSHOOT_LIMIT
+  return limit * (1 - 1 / (overshoot * SEG_RUBBER_SOFTNESS / limit + 1))
+}
+
+/**
+ * 果冻形变量 s：宽 ×(1+s)、高 ×(1−0.7s)（面积近似守恒）。
+ * 速度单位「项/秒」；刹车（速度幅值缩短）时 s 转负，透镜变高变窄地回弹。
+ */
+export function lensJellyStretch(velocityInItems: number, brakingInItems: number): number {
+  const stretch: number =
+    SEG_JELLY_MAX * saturate(Math.abs(velocityInItems) / 3) -
+      SEG_JELLY_BRAKING * saturate(brakingInItems / 25)
+  if (stretch > SEG_JELLY_MAX) {
+    return SEG_JELLY_MAX
+  }
+  if (stretch < SEG_JELLY_MIN) {
+    return SEG_JELLY_MIN
+  }
+  return stretch
+}

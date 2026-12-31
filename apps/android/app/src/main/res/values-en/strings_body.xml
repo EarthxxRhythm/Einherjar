@@ -6,7 +6,6 @@
 <resources>
 
     <!-- Top bar -->
-    <string name="body_a11y_back">Back to profile</string>
     <string name="body_title">Body Data</string>
 
     <!-- Weight summary card -->

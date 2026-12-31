@@ -6,13 +6,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,10 +49,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +75,7 @@ import com.fittracker.app.data.service.UserProfile
 import com.fittracker.app.data.service.UserProfileService
 import com.fittracker.app.data.service.WeightUnit
 import com.fittracker.app.data.sync.SyncOrchestrator
+import com.fittracker.app.ui.components.FtBackButton
 import com.fittracker.app.ui.components.FtButton
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
@@ -358,7 +353,7 @@ fun ProfileEditScreen(
                     )
                 }
 
-                // 厚底保存键（`DuTokens` 语汇）；未改动时直接返回，不写库。
+                // 主操作保存键（`FtButton` 主变体）；未改动时直接返回，不写库。
                 FtButton(
                     text = stringResource(
                         if (vm.saving) R.string.profile_edit_saving else R.string.profile_edit_save,
@@ -446,7 +441,6 @@ fun ProfileEditScreen(
                     .padding(bottom = 90.dp)
                     .clip(FtShape.lg)
                     .background(ToastFill)
-                    .border(1.dp, FtColor.line10, FtShape.lg)
                     .padding(horizontal = 18.dp, vertical = 11.dp),
             ) {
                 Text(
@@ -461,16 +455,9 @@ fun ProfileEditScreen(
 
 // ── 分区与行 ────────────────────────────────────────────────────────────────
 
-/** 顶栏：左返回圆钮（44、圆角 14、按压 0.94/120ms）+ 居中标题 + 右侧等宽占位。 */
+/** 顶栏：左统一返回圆钮（[FtBackButton]）+ 居中标题 + 右侧等宽占位。 */
 @Composable
 private fun EditHeader(onBack: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) FtMotion.PRESS_SCALE_ICON_BTN else 1f,
-        animationSpec = tween(FtMotion.DURATION_PRESS, easing = FtMotion.EASE_MOTION),
-        label = "profile-edit-back-press-scale",
-    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -480,19 +467,7 @@ private fun EditHeader(onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(FtShape.lg)
-                .clickable(interactionSource = interaction, indication = null, onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            BackChevron(color = FtColor.txtHi.copy(alpha = 0.7f), size = 22.dp)
-        }
+        FtBackButton(onClick = onBack)
         Text(
             text = stringResource(R.string.profile_edit_title),
             modifier = Modifier.weight(1f),
@@ -520,7 +495,6 @@ private fun SectionCard(titleRes: Int, content: @Composable ColumnScope.() -> Un
                 .fillMaxWidth()
                 .clip(FtShape.panel)
                 .background(CardFill)
-                .border(1.dp, FtColor.line10, FtShape.panel)
                 .padding(start = 16.dp, end = 16.dp),
             content = content,
         )
@@ -698,7 +672,6 @@ private fun SheetPanel(
             .fillMaxWidth()
             .clip(panelShape)
             .background(SheetFill)
-            .border(1.dp, FtColor.line10, panelShape)
             .padding(bottom = 28.dp),
     ) {
         // 面板头：左「取消/关闭」、中标题、右「保存」（仅文本面板）。
@@ -802,8 +775,7 @@ private fun TextSheetBody(sheet: EditSheet, draft: String, onDraftChange: (Strin
                 .fillMaxWidth()
                 .height(fieldHeight)
                 .clip(FtShape.lg)
-                .background(InputFill)
-                .border(1.dp, InputBorder, FtShape.lg),
+                .background(InputFill),
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -991,24 +963,6 @@ private fun Hairline() {
             .height(1.dp)
             .background(FtColor.hairline),
     )
-}
-
-/** 返回箭头：`M15 5 L8 12 L15 19`，描边 2、圆头圆角（逐值与鸿蒙 `pencil-plan-nav-chevron-left.svg` 相同）。 */
-@Composable
-private fun BackChevron(color: Color, size: Dp) {
-    Canvas(modifier = Modifier.size(size)) {
-        val k = this.size.minDimension / 24f
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(15f * k, 5f * k)
-            lineTo(8f * k, 12f * k)
-            lineTo(15f * k, 19f * k)
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
 }
 
 /** 选项：值 + 文案资源（鸿蒙 `ChoiceOption` 的等价物，文案走资源以便本地化）。 */
@@ -1354,7 +1308,7 @@ private val SheetFill = FtColor.visualB
 private val SheetScrim = Color(0x66000000)
 
 /** 面板内输入框 / 次按钮底 `WHITE_A06`。 */
-private val InputFill = Color(0x0CFFFFFF)
+private val InputFill = FtColor.levelBlock // v2 块级面（输入框）
 
 /** 面板内输入框 / 次按钮描边 `WHITE_A08`。 */
 private val InputBorder = FtColor.glass8

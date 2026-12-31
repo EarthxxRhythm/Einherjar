@@ -1,20 +1,26 @@
 package com.fittracker.app.ui.screens.plangroup
 
-import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -22,33 +28,41 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fittracker.app.R
 import com.fittracker.app.data.model.ExerciseContent
@@ -56,90 +70,78 @@ import com.fittracker.app.data.model.PresetPlan
 import com.fittracker.app.data.model.TrainingDay
 import com.fittracker.app.data.service.ContentRepository
 import com.fittracker.app.data.service.TrainingPlanRepository
+import com.fittracker.app.ui.components.FtBackButton
 import com.fittracker.app.ui.components.clickableNoRipple
+import com.fittracker.app.ui.screens.library.ExerciseDetailSheet
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtShape
 import com.fittracker.app.ui.theme.FtType
+import java.util.Calendar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 计划组详细页（原型 `fittracker-plan-group-detail.html` 的 `screen-plan-group-detail` 帧，
- * OD 最新版 L381-428）。
+ * 计划组详细页（F 大图封面 + E2 周历大格选择器，F-deep-spec）。
  *
- * 画布 390×844 直绘。无底栏（非 Tab 一级路由）。
+ * 版式：封面高 292（屏高 ≤700 时 232、≤640 时 200），抽屉顶 268 圆角 28
+ * 面 #171717；选择器在抽屉内（y284、高 80），列表标题紧随，动作行高 58；
+ * CTA 高 52 固定底（底边距 32）。滚动时封面收起为 72 高标题条
+ * （返回 + 计划名 19 bold + 已练次数右对齐，杠铃片淡出），选择器吸顶于
+ * 标题条下（间距 12），列表标题吸顶块高 40 带底发丝线——换日不用回顶。
  *
- * 版式来源（OD 最新版 CSS 行号）：
- * `.pgd-top` L137-144 · `.pgd-scroll` L163-165 · `.pgd-content` L169 ·
- * `.pgd-summary*` L172-193 · `.pgd-rhythm*` L196-219 · `.pgd-days` L222 ·
- * `.pgd-day-tab*` L224-248 · `.pgd-day-panel`/`.pgd-ex*` L251-296 ·
- * `.pgd-cta-bar`/`.pgd-cta` L299-321 · `.pgd-toast` L324-342。
+ * 收起实现：嵌套滚动先消费上滑收起封面（collapse），再滚动动作列表；
+ * 下滑先回滚列表、再展开封面。选择器/标题在滚动内容内以 scrollOffset
+ * 反向偏移实现吸顶，x/宽不变无跳位。内容不足一屏时也能收起，
+ * 不靠堆空白撑滚动距离。
  *
- * 交互（OD 最新版 L493-593）：天页签切换是**纯前端状态**（不跳路由，L564）；
- * 动作行点击弹浮层（L575）；「使用此计划」**真实启用并落盘**（原型 L585-591 的置灰只是
- * 反馈动画，不是启用的替代品）；返回键被 `window.FT_APP.routes`（L611）改写成导航到
- * `plans`；Android 侧走 [onBack]（优先出栈，直达无栈可退时按 PARENT 表回退 `plans`）。
- *
- * 启用链路见 [PlanGroupViewModel]：CTA 点击 → `enablePlan` 落盘 → 回读校验 → 成功/失败文案。
- * 本屏不再自持 toast / 置灰状态，避免「弹了成功但没写入」的旧缺陷复现。
+ * 数据/逻辑不变：启用走 [PlanGroupViewModel.usePlan]（enablePlan 落盘 +
+ * 回读校验），排期只读模板，进度为已练次数（0 次不显示）。
+ * 动作行可点性见 [PlanExerciseAlias]：整套计划全行可解析才开启箭头/按压，
+ * 否则整表静态。
  */
 @Composable
 fun PlanGroupScreen(
-    onNavigate: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     planId: String = "",
     vm: PlanGroupViewModel = viewModel(),
 ) {
-    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    var currentDay by remember { mutableIntStateOf(0) }
-
-    // 真实数据源取数（对齐鸿蒙 `PlanGroupDetailContent.ets:89-90` 的
-    // `TrainingPlanService.getPresetPlanById(planId)`）。planId 缺失或未命中 → null
-    // → 渲染 notFound 空态（鸿蒙同款分支：`:91-94` 置 notFound 后直接返回）。
     val plan: PresetPlan? = remember(planId) {
         if (planId.isEmpty()) null else TrainingPlanRepository.getPresetPlanById(planId)
     }
-    // 展示模型：由 PresetPlan 映射（器械/要领从内容库补取，匹配不到则该行不渲染）
-    val detail: FtPlanGroupDetailView? = remember(plan) {
-        plan?.let { buildGroupDetail(it) }
-    }
-
-    // 当前计划判定：进入本屏（含从 planGroup 详情返回后重进）时按落盘指针回读
-    LaunchedEffect(planId) { vm.load(planId) }
-
-    // 进度文案：会话按 planId 聚合（此前计划组完全看不到这层数据）。
-    val progress = vm.progress
-    val progressText: String = remember(progress, resources) {
-        when {
-            progress.totalSessions <= 0 -> resources.getString(R.string.plangroup_progress_none)
-            progress.lastTrainedAt <= 0L -> resources.getString(
-                R.string.plangroup_progress_count,
-                progress.totalSessions,
-            )
-            else -> resources.getString(
-                R.string.plangroup_progress_count_last,
-                progress.totalSessions,
-                formatLastTrainedDate(progress.lastTrainedAt),
-            )
+    // 内容库可能尚未预热完成：确保装载后重算动作解析（全行可点门槛依赖它）。
+    val context = LocalContext.current
+    var contentLoaded by remember { mutableStateOf(ContentRepository.isLoaded) }
+    LaunchedEffect(Unit) {
+        if (!contentLoaded) {
+            runCatching { ContentRepository.ensureLoaded(context) }
+            contentLoaded = true
         }
     }
-    // 7 格节奏里每格对应的训练日是否练过（同一格覆盖多个训练日时，任一练过即标记）。
-    val trainedWeekFlags: List<Boolean> = remember(plan, progress) {
-        buildTrainedWeekFlags(plan, vm::isDayTrained)
+    val detail: FtPlanGroupDetailView? = remember(plan, contentLoaded) {
+        plan?.let { buildGroupDetail(it) }
+    }
+    // 动作详情弹层（与动作库共用 ExerciseDetailSheet）：行点击只记 exerciseId，
+    // 不再跳旧动作详情全页。关闭后保留至转场结束再清空（同动作库口径，400ms
+    // ≥ DURATION_OVERLAY 220ms），否则遮罩淡出/面板退场被硬切。
+    var sheetExerciseId by remember { mutableStateOf<String?>(null) }
+    var sheetVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(sheetVisible, sheetExerciseId) {
+        if (sheetExerciseId != null && !sheetVisible) {
+            delay(400)
+            if (!sheetVisible) sheetExerciseId = null
+        }
     }
 
-    // 原型 `showToast` 的 `setTimeout(…, 1800)`（L452）
+    LaunchedEffect(planId) { vm.load(planId) }
+
     LaunchedEffect(vm.toast) {
         if (vm.toast != null) {
             delay(1800)
             vm.dismissToast()
         }
     }
-
-    // 切换成功 → 稍作停顿让 toast 可见，再返回计划组列表；
-    // 列表页重载后顶部「当前计划」卡立即反映这次切换（对齐鸿蒙「启用后 back」）。
     LaunchedEffect(vm.switchedTick) {
         if (vm.switchedTick > 0) {
             delay(900)
@@ -150,560 +152,570 @@ fun PlanGroupScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(FtColor.ink0) // `.appshell` 底 var(--ink-0)
-            // 环境光（OD L129-133）：为液态玻璃提供可折射/透出的明暗与色相变化。
-            // 原型为三束椭圆 radial-gradient，此处以正圆近似（半径取两轴均值），
-            // 颜色自中心 alpha 渐隐至透明。
-            .drawBehind {
-                val w = size.width
-                val h = size.height
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(AmbientGlow0, Color.Transparent),
-                        center = Offset(w * 0.16f, h * 0.06f),
-                        radius = (w * 0.58f + h * 0.38f) / 2f,
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(AmbientGlow1, Color.Transparent),
-                        center = Offset(w * 0.88f, h * 0.78f),
-                        radius = (w * 0.52f + h * 0.34f) / 2f,
-                    ),
-                )
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(AmbientGlow2, Color.Transparent),
-                        center = Offset(w * 0.94f, h * 0.16f),
-                        radius = (w * 0.44f + h * 0.30f) / 2f,
-                    ),
-                )
-            },
+            .background(FtColor.levelPage),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TopBar(title = detail?.name ?: stringResource(R.string.plangroup_name), onBack = onBack)
-
-            if (detail == null) {
-                // notFound 空态（对齐鸿蒙 `PlanGroupDetailContent.ets:91-94` 的 notFound 分支）：
-                // planId 缺失或未命中时不再渲染下面的真实数据区，避免显示错位内容。
-                NotFoundState(modifier = Modifier.weight(1f))
-                return@Column
+        if (plan == null || detail == null) {
+            FtBackButton(
+                onClick = onBack,
+                modifier = Modifier.offset(x = 16.dp, y = 44.dp),
+            )
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(R.string.plangroup_not_found),
+                    style = FtType.natural(14f),
+                    color = FtColor.white54,
+                )
             }
+            return@Box
+        }
 
-            Column(
+        val cells = remember(plan) { buildPickerCells(plan) }
+        val todayWeekday = remember {
+            // Calendar: 周日=1…周六=7 → 周一=0…周日=6
+            (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7
+        }
+        val defaultWeekday = remember(cells, todayWeekday) {
+            defaultSelectedWeekday(cells, todayWeekday)
+        }
+        var selectedWeekday by remember(planId, defaultWeekday) {
+            mutableIntStateOf(defaultWeekday)
+        }
+        var userSelected by remember(planId) { mutableStateOf(false) }
+        val selectedCell = cells.getOrNull(selectedWeekday)
+        val selectedDayIndex = selectedCell?.dayIndex ?: 0
+        val selectedDay = detail.days.getOrNull(selectedDayIndex) ?: detail.days.first()
+        val todayIsRest = cells.getOrNull(todayWeekday)?.isRest == true
+        val headingIsNext = todayIsRest && !userSelected && selectedWeekday == defaultWeekday
+
+        val trainedCount = vm.progress.totalSessions
+        val planName = planDisplayName(plan.id, detail.name)
+        val audience = planAudience(plan.id, detail.targetAudience)
+        val metaText = if (trainedCount > 0) {
+            audience + " · " + stringResource(R.string.plangroup_progress_count, trainedCount)
+        } else {
+            audience
+        }
+        val dayLabel = planDayLabel(plan.id, selectedDayIndex, selectedDay.title)
+        val weekdayFull = stringResource(weekdayFullRes(selectedWeekday))
+        val heading = if (headingIsNext) {
+            stringResource(R.string.plangroup_heading_next, weekdayFull, dayLabel)
+        } else {
+            stringResource(R.string.plangroup_heading_day, weekdayFull, dayLabel)
+        }
+        val allClickable = remember(detail, contentLoaded) {
+            PlanExerciseAlias.allResolvable(
+                detail.days.flatMap { day -> day.exercises.map { it.name } },
+                ContentRepository.exercises(),
+            )
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val screenHeightDp = maxHeight.value
+            val coverHeight = coverHeightForScreen(screenHeightDp)
+            val drawerTop = coverHeight - 24f
+            val pickerTop = drawerTop + 16f
+            val rowHeight = if (screenHeightDp <= 700f) 54f else 58f
+            val density = LocalDensity.current
+            val statusTopDp = with(density) {
+                WindowInsets.statusBars.getTop(density).toDp().value
+            }
+            // 收起标题条内容高 72，另加状态栏高，避免返回钮压状态栏。
+            val barHeight = 72f + statusTopDp
+            val collapseDistance = (pickerTop - (barHeight + 12f)).coerceAtLeast(0f)
+            val collapseDistancePx = with(density) { collapseDistance.dp.toPx() }
+
+            val collapseState = remember(planId) { mutableFloatStateOf(0f) }
+            var collapsePx by collapseState
+            val collapseDistanceState by rememberUpdatedState(collapseDistancePx)
+            val nestedConnection = remember {
+                object : NestedScrollConnection {
+                    override fun onPreScroll(
+                        available: Offset,
+                        source: NestedScrollSource,
+                    ): Offset {
+                        // 上滑先收起封面，收满后才滚动列表。
+                        if (available.y < 0f) {
+                            val consume = minOf(
+                                -available.y,
+                                (collapseDistanceState - collapseState.floatValue).coerceAtLeast(0f),
+                            )
+                            if (consume > 0f) {
+                                collapseState.floatValue += consume
+                                return Offset(0f, -consume)
+                            }
+                        }
+                        return Offset.Zero
+                    }
+
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource,
+                    ): Offset {
+                        // 下滑列表已到顶后，剩余量展开封面。
+                        if (available.y > 0f && collapseState.floatValue > 0f) {
+                            val expand = minOf(available.y, collapseState.floatValue)
+                            collapseState.floatValue -= expand
+                            return Offset(0f, expand)
+                        }
+                        return Offset.Zero
+                    }
+                }
+            }
+            val collapseDp = with(density) { collapsePx.toDp().value }
+            val progress = if (collapseDistance > 0f) {
+                (collapseDp / collapseDistance).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val scrollState = rememberScrollState()
+            val scrollDp = with(density) { scrollState.value.toDp().value }
+
+            // 层 1：封面（滚动收起为标题条渐变底，杠铃片淡出）。
+            val coverCurrentHeight = coverHeight + (barHeight - coverHeight) * progress
+            PlanCover(
+                coverColor = detail.coverColor,
                 modifier = Modifier
-                    .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()), // `.pgd-scroll`
+                    .height(coverCurrentHeight.dp),
+                plateAlpha = 1f - progress,
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp), // `.pgd-content` gap: 16px
-                ) {
-                    SummaryCard(
-                        name = detail.name,
-                        desc = detail.desc,
-                        tags = detail.tags,
-                        progressText = progressText,
-                        hasProgress = vm.progress.totalSessions > 0,
+                val titleY = when {
+                    coverHeight >= 292f -> 196f
+                    coverHeight >= 232f -> 140f
+                    else -> 108f
+                }
+                val coverTextAlpha = (1f - progress * 1.8f).coerceIn(0f, 1f)
+                if (coverTextAlpha > 0f) {
+                    Text(
+                        text = planName,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp)
+                            .offset(y = titleY.dp)
+                            .graphicsLayer { alpha = coverTextAlpha },
+                        color = Color(0xFFF5F5F5),
+                        fontSize = 32.sp,
+                        lineHeight = 38.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    RhythmSection(
-                        cells = detail.weekCells,
-                        trainedFlags = trainedWeekFlags,
-                    )
-                    DayTabs(
-                        days = detail.days,
-                        currentDay = currentDay,
-                        onSelect = { currentDay = it },
-                    )
-                    DayPanel(
-                        day = detail.days[currentDay],
-                        daySessionCount = vm.sessionCountForDay(planDayId(currentDay)),
-                        onExercise = { name ->
-                            vm.showToast(resources.getString(R.string.plangroup_toast_exercise, name))
-                        },
+                    Text(
+                        text = metaText,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp)
+                            .offset(y = (titleY + 42f).dp)
+                            .graphicsLayer { alpha = coverTextAlpha },
+                        color = Color(0xFFCDD6DE),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
+            // 层 2：抽屉面（顶随收起上移至标题条下，圆角随收起消失）。
+            val drawerCurrentTop = maxOf(
+                barHeight,
+                drawerTop - collapseDp - scrollDp,
+            )
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(0, with(density) { drawerCurrentTop.dp.roundToPx() }) }
+                    .fillMaxSize()
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = (28f * (1f - progress)).dp,
+                            topEnd = (28f * (1f - progress)).dp,
+                        ),
+                    )
+                    .background(FtColor.levelCard),
+            )
+
+            // 层 3：滚动内容（选择器/标题吸顶，动作行在其下滚动）。
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(nestedConnection)
+                    .verticalScroll(scrollState),
+            ) {
+                Spacer(modifier = Modifier.height(drawerTop.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset { IntOffset(0, with(density) { (-collapseDp).dp.roundToPx() }) },
+                ) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    // 选择器吸顶：以 scrollOffset 反向偏移抵消列表滚动。
+                    Box(
+                        modifier = Modifier
+                            .zIndex(2f)
+                            .offset { IntOffset(0, scrollState.value) }
+                            .fillMaxWidth()
+                            .background(FtColor.levelCard),
+                    ) {
+                        PlanDayPickerE2(
+                            cells = cells,
+                            selectedWeekday = selectedWeekday,
+                            todayWeekday = todayWeekday,
+                            onSelectWeekday = { weekday ->
+                                selectedWeekday = weekday
+                                userSelected = true
+                            },
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    // 列表标题吸顶块：高 40，收起后底发丝线。
+                    Box(
+                        modifier = Modifier
+                            .zIndex(2f)
+                            .offset { IntOffset(0, scrollState.value) }
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .background(FtColor.levelCard),
+                    ) {
+                        Text(
+                            text = heading,
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = 24.dp, end = 24.dp),
+                            color = Color(0xFFF5F5F5),
+                            fontSize = 17.sp,
+                            lineHeight = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (progress > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(1.dp)
+                                    .background(Color(0xFF262626)),
+                            )
+                        }
+                    }
+                    selectedDay.exercises.forEachIndexed { index, exercise ->
+                        GroupExerciseRow(
+                            index = index,
+                            exercise = exercise,
+                            rowHeight = rowHeight,
+                            clickable = allClickable && exercise.exerciseId != null,
+                            onClick = {
+                                exercise.exerciseId?.let { exerciseId ->
+                                    sheetExerciseId = exerciseId
+                                    sheetVisible = true
+                                }
+                            },
+                        )
+                        if (index < selectedDay.exercises.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 58.dp, end = 32.dp)
+                                    .height(1.dp)
+                                    .background(Color(0xFF262626)),
+                            )
+                        }
+                    }
+                    // 底部留白 100（CTA 52 + 底距 32 + 16），末行不被 CTA 遮挡；
+                    // 内容不足一屏时补 2dp 让滚动手势可达嵌套收起。
+                    val contentHeight = pickerTop + 80f + 12f + 40f +
+                        selectedDay.exercises.size * rowHeight + 100f
+                    val bottomSpacer = maxOf(
+                        100f,
+                        screenHeightDp - contentHeight + 102f,
+                    )
+                    Spacer(modifier = Modifier.height(bottomSpacer.dp))
+                }
+            }
+
+            // 层 4：收起标题条内容（返回钮常驻，计划名/已练随收起淡入）。
+            val backTop = 44f + (statusTopDp + 14f - 44f) * progress
+            FtBackButton(
+                onClick = onBack,
+                modifier = Modifier.offset(x = 16.dp, y = backTop.dp),
+            )
+            if (progress > 0f) {
+                val barAlpha = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                Text(
+                    text = planName,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 76.dp, end = 120.dp)
+                        .offset(y = (statusTopDp + 25f).dp)
+                        .graphicsLayer { alpha = barAlpha },
+                    color = Color(0xFFF5F5F5),
+                    fontSize = 19.sp,
+                    lineHeight = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (trainedCount > 0) {
+                    Text(
+                        text = stringResource(
+                            R.string.plangroup_progress_count,
+                            trainedCount,
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = (-24).dp, y = (statusTopDp + 28f).dp)
+                            .graphicsLayer { alpha = barAlpha },
+                        color = Color(0xFFCDD6DE),
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            // 层 5：CTA 固定底。
             CtaBar(
                 inUse = vm.isCurrent,
                 enabled = !vm.busy && !vm.isCurrent,
                 onClick = {
-                    // 真正启用：落盘 → 回读校验 → 提示（见 [PlanGroupViewModel.usePlan]）
                     scope.launch { vm.usePlan(planId, detail.name) }
                 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
             )
         }
 
-        // `.pgd-toast` 定位在 `.appshell` 内（bottom 88），与本屏同坐标系，故屏内实现
         ScreenToast(
             message = vm.toast,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 88.dp),
+                .padding(bottom = 96.dp),
         )
-    }
 
+        // 层 6：动作详情弹层（盖住封面/抽屉/CTA；系统返回先关弹层，见
+        // ExerciseDetailSheet 内 BackHandler）。无「加入计划」CTA——已在计划内。
+        sheetExerciseId?.let { exerciseId ->
+            ExerciseDetailSheet(
+                exerciseId = exerciseId,
+                visible = sheetVisible,
+                onClose = { sheetVisible = false },
+            )
+        }
+    }
 }
 
-/** `.pgd-top` L137-144：52/12/10 内边距、44px 返回键、居中标题、右侧同宽占位。 */
+/** 计划名：英文按 plan id 建字符串键，中文逐字用模板 name。 */
 @Composable
-private fun TopBar(title: String, onBack: () -> Unit) {
-    // `stringResource` 只能在 @Composable 上下文调用，`.semantics {}` lambda 不是——先解析再闭包捕获
-    val backA11y = stringResource(R.string.plangroup_a11y_back)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(TopBarFill)
-            .padding(start = 12.dp, end = 12.dp, top = 52.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
-                // 无障碍标签逐字取自原型 `.pgd-back` 的 aria-label（OD 新版 L390）
-                .semantics { contentDescription = backA11y }
-                .clickableNoRipple(onClick = onBack),
-            contentAlignment = Alignment.Center,
-        ) {
-            ChevronLeftIcon(modifier = Modifier.size(22.dp), color = FtColor.white70)
-        }
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            Text(
-                text = title,
-                style = FtType.natural(16f, 700),
-                color = FtColor.txtHi,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Box(modifier = Modifier.size(44.dp)) // `.pgd-top-spacer`
+internal fun planDisplayName(planId: String, fallbackName: String): String {
+    if (LocalConfiguration.current.locales[0].language == "zh") return fallbackName
+    return when (planId) {
+        "preset_upper_lower" -> stringResource(R.string.plangroup_plan_name_upper_lower)
+        "preset_ppl" -> stringResource(R.string.plangroup_plan_name_ppl)
+        "preset_split_4" -> stringResource(R.string.plangroup_plan_name_split_4)
+        "preset_bro_split" -> stringResource(R.string.plangroup_plan_name_split_5)
+        else -> fallbackName
     }
 }
 
-/** `.pgd-summary` L172-193（OD 新版）：中性灰阶——石墨底 + 中性描边 + 顶部内高光，不参与强调色预算。 */
+/** 受众 meta：英文按 plan id 建字符串键，中文逐字用 targetAudience。 */
 @Composable
-private fun SummaryCard(name: String, desc: String, tags: List<String>, progressText: String, hasProgress: Boolean) {
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            // 原型卡阴影 `0 14px 30px rgba(0,0,0,.36)` 在深色底剖面上不可辨（参照渲染无暗带）；
-            // elevation 阴影会产生可测暗带（home 判例）——按原型剖面移除
-            .clip(shape)
-            .background(SummaryFill) // #1A1D20
-            .drawBehind { topHighlight(0.11f) } // `inset 0 1px 0 rgba(255,255,255,.11)`
-            .border(1.dp, SummaryBorder, shape)
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 15.dp),
-    ) {
-        Column {
-            Text(
-                text = stringResource(R.string.plangroup_summary_label),
-                style = FtType.natural(11f, 700).copy(letterSpacing = 0.66.sp), // .06em × 11px（OD L182）
-                color = FtColor.white54,
-            )
-            Text(
-                text = name,
-                modifier = Modifier
-                    .padding(top = 8.dp, end = 8.dp)
-                    .fillMaxWidth(),
-                color = FtColor.txtHi,
-                fontSize = 22.sp,
-                lineHeight = 26.sp, // 1.18 × 22px（原型显式声明）
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = desc,
-                modifier = Modifier.padding(top = 8.dp),
-                color = FtColor.white62,
-                fontSize = 13.sp,
-                lineHeight = 20.8.sp, // 1.6 × 13px（原型显式声明）
-            )
-            Row(
-                modifier = Modifier.padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(7.dp), // `.pgd-summary-meta` gap: 7px
-            ) {
-                tags.forEach { tag ->
-                    Box(
-                        modifier = Modifier
-                            .clip(FtShape.pill)
-                            .background(TagFill) // rgba(255,255,255,.07)
-                            .border(1.dp, TagBorder, FtShape.pill)
-                            .padding(horizontal = 11.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = tag,
-                            style = FtType.natural(11f, 600),
-                            color = TagText, // rgba(255,255,255,.74)
-                        )
-                    }
-                }
-            }
-            // 真实训练进度：会话按 planId 聚合，此前计划组完全看不到这层数据。
-            Text(
-                text = progressText,
-                modifier = Modifier.padding(top = 12.dp),
-                style = FtType.natural(12f, 600),
-                color = if (hasProgress) FtColor.accent else FtColor.white54,
-            )
-        }
+internal fun planAudience(planId: String, fallbackAudience: String): String {
+    if (LocalConfiguration.current.locales[0].language == "zh") return fallbackAudience
+    return when (planId) {
+        "preset_upper_lower" -> stringResource(R.string.plangroup_audience_upper_lower)
+        "preset_ppl" -> stringResource(R.string.plangroup_audience_ppl)
+        "preset_split_4" -> stringResource(R.string.plangroup_audience_split_4)
+        "preset_bro_split" -> stringResource(R.string.plangroup_audience_split_5)
+        else -> fallbackAudience
     }
 }
 
-/** `.pgd-rhythm` L196-219：7 列等宽格 + 星期一~日标签。 */
+/** 训练日全名：按 plan id + 训练日序号建字符串键（模板 dayLabel 只有中文）。 */
 @Composable
-private fun RhythmSection(cells: List<FtWeekCell>, trainedFlags: List<Boolean>) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp), // `.pgd-rhythm` gap: 10px
-    ) {
-        Text(
-            text = stringResource(R.string.plangroup_rhythm_title),
-            style = FtType.natural(12f, 700).copy(letterSpacing = 0.24.sp), // .02em × 12px
-            color = FtColor.white54,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(5.dp), // `.pgd-rhythm-grid` gap: 5px
-        ) {
-            // 星期标签固定「一~日」（原型 DOW 静态），格内容由计划真实数据派生
-            FtPlanGroupDetail.DOW.forEachIndexed { index, dowRes ->
-                val cell = cells.getOrNull(index)
-                RhythmDay(
-                    dow = stringResource(dowRes),
-                    label = cell?.label ?: stringResource(R.string.plangroup_rhythm_rest),
-                    rest = cell?.rest ?: true,
-                    trained = trainedFlags.getOrNull(index) ?: false,
-                    modifier = Modifier.weight(1f), // grid-template-columns: repeat(7, 1fr)
-                )
-            }
-        }
+internal fun planDayLabel(planId: String, dayIndex: Int, fallbackLabel: String): String {
+    val resId = when (planId to dayIndex) {
+        "preset_upper_lower" to 0 -> R.string.plangroup_day_label_upper_lower_0
+        "preset_upper_lower" to 1 -> R.string.plangroup_day_label_upper_lower_1
+        "preset_upper_lower" to 2 -> R.string.plangroup_day_label_upper_lower_2
+        "preset_upper_lower" to 3 -> R.string.plangroup_day_label_upper_lower_3
+        "preset_ppl" to 0 -> R.string.plangroup_day_label_ppl_0
+        "preset_ppl" to 1 -> R.string.plangroup_day_label_ppl_1
+        "preset_ppl" to 2 -> R.string.plangroup_day_label_ppl_2
+        "preset_split_4" to 0 -> R.string.plangroup_day_label_split_4_0
+        "preset_split_4" to 1 -> R.string.plangroup_day_label_split_4_1
+        "preset_split_4" to 2 -> R.string.plangroup_day_label_split_4_2
+        "preset_split_4" to 3 -> R.string.plangroup_day_label_split_4_3
+        "preset_bro_split" to 0 -> R.string.plangroup_day_label_split_5_0
+        "preset_bro_split" to 1 -> R.string.plangroup_day_label_split_5_1
+        "preset_bro_split" to 2 -> R.string.plangroup_day_label_split_5_2
+        "preset_bro_split" to 3 -> R.string.plangroup_day_label_split_5_3
+        "preset_bro_split" to 4 -> R.string.plangroup_day_label_split_5_4
+        else -> null
+    }
+    return if (resId != null) {
+        stringResource(resId)
+    } else {
+        stripWeekdayPrefix(fallbackLabel)
     }
 }
 
-@Composable
-private fun RhythmDay(
-    dow: String,
-    label: String,
-    rest: Boolean,
-    trained: Boolean = false,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = dow,
-            style = FtType.natural(11f, 600),
-            color = FtColor.white40,
-        )
-        val cellShape = RoundedCornerShape(11.dp)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .then(
-                    if (rest) {
-                        // `.pgd-rhythm-cell.rest`（OD L214-219）：#151D1B + 中性描边、无发光
-                        Modifier
-                            .clip(cellShape)
-                            .background(CellRestFill)
-                            .border(1.dp, CellRestBorder, cellShape)
-                    } else {
-                        // `.pgd-rhythm-cell`（OD L201-213）：纯色强调 + 发光 + 顶部内高光
-                        Modifier
-                            .shadow(
-                                4.dp,
-                                cellShape,
-                                ambientColor = GlowAccent20, // `0 4px 12px rgba(80,236,167,.20)`
-                                spotColor = GlowAccent20,
-                            )
-                            .clip(cellShape)
-                            .background(FtColor.accent)
-                            .drawBehind { topHighlight(0.34f) }
-                            .border(1.dp, Color.Transparent, cellShape)
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = label,
-                    style = FtType.natural(12f, 700),
-                    color = if (rest) FtColor.white40 else FtColor.onAccent, // #07100B
-                )
-                // 该训练日已练过：格内加「已完成」，让计划组能看到真实进度。
-                if (trained) {
-                    Text(
-                        text = stringResource(R.string.plangroup_rhythm_done),
-                        style = FtType.natural(8.5f, 600),
-                        color = if (rest) FtColor.white40 else FtColor.onAccent,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** `.pgd-days` L222-248：横向滚动的天页签，选中态为纯色强调 + 发光（OD 新版）。 */
-@Composable
-private fun DayTabs(
-    days: List<FtGroupDay>,
-    currentDay: Int,
-    onSelect: (Int) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), // `.pgd-days` gap: 8px
-    ) {
-        days.forEachIndexed { index, day ->
-            val active = index == currentDay
-            val tabShape = RoundedCornerShape(16.dp)
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 96.dp) // `.pgd-day-tab` min-width: 96px
-                    .then(
-                        if (active) {
-                            // `.pgd-day-tab.active`（OD L238-244）：纯色强调 + 发光 + 顶部内高光
-                            Modifier
-                                .shadow(
-                                    8.dp,
-                                    tabShape,
-                                    ambientColor = GlowAccent24, // `0 8px 20px rgba(80,236,167,.24)`
-                                    spotColor = GlowAccent24,
-                                )
-                                .clip(tabShape)
-                                .background(FtColor.accent)
-                                .drawBehind { topHighlight(0.34f) }
-                                .border(1.dp, Color.Transparent, tabShape) // border: transparent
-                        } else {
-                            // `.pgd-day-tab`（OD L224-235）：#141B1A + 中性描边
-                            Modifier
-                                .clip(tabShape)
-                                .background(TabFill)
-                                .border(1.dp, TabBorder, tabShape)
-                        },
-                    )
-                    .clickableNoRipple { onSelect(index) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.plangroup_day_tab, index + 1),
-                    style = FtType.natural(11f, 600, FtType.num),
-                    color = if (active) OnAccent64 else FtColor.white54, // `.active .n`：rgba(7,16,11,.64)
-                )
-                Text(
-                    text = day.title,
-                    modifier = Modifier.padding(top = 3.dp),
-                    style = FtType.natural(14f, 700),
-                    color = if (active) FtColor.onAccent else FtColor.txtHi, // `.active .t`：#07100B
-                )
-            }
-        }
-    }
-}
-
-/** `.pgd-day-panel` + `.pgd-ex*` L251-296：当日动作清单。 */
-@Composable
-private fun DayPanel(
-    day: FtGroupDay,
-    daySessionCount: Int,
-    onExercise: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp), // `.pgd-day-panel` gap: 12px
-    ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp), // `.pgd-day-head` gap: 8px
-        ) {
-            Text(
-                text = day.title,
-                style = FtType.natural(16f, 700),
-                color = FtColor.txtHi,
-            )
-            Text(
-                text = day.focus,
-                modifier = Modifier.weight(1f),
-                style = FtType.natural(12f),
-                color = FtColor.white54,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            // 该训练日已练次数（会话按 planId + dayId 聚合）；未练过时不显示。
-            if (daySessionCount > 0) {
-                Text(
-                    text = stringResource(R.string.plangroup_day_session_count, daySessionCount),
-                    style = FtType.natural(11f, 600),
-                    color = FtColor.accent,
-                )
-            }
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(9.dp), // `.pgd-ex-list` gap: 9px
-        ) {
-            day.exercises.forEachIndexed { index, exercise ->
-                GroupExerciseRow(
-                    index = index,
-                    exercise = exercise,
-                    onClick = { onExercise(exercise.name) },
-                )
-            }
-        }
-    }
-}
-
+/**
+ * 动作行：高 58（小高度 54），序号中性 W54、无肌群小字。
+ * [clickable] 时带箭头 + 按压底 #1F1F1F（120ms）+ 读屏按钮语义；
+ * 静态时无箭头、无按压，读屏只报动作名与组次。
+ */
 @Composable
 private fun GroupExerciseRow(
     index: Int,
     exercise: FtGroupExercise,
+    rowHeight: Float,
+    clickable: Boolean,
     onClick: () -> Unit,
 ) {
+    val setsText = stringResource(R.string.plangroup_sets_reps, exercise.sets, exercise.reps)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val rowBackground by animateColorAsState(
+        targetValue = if (clickable && pressed) Color(0xFF1F1F1F) else Color.Transparent,
+        animationSpec = tween(120),
+        label = "exercise-row-press",
+    )
+    val viewDetailLabel = stringResource(R.string.plangroup_exercise_view_detail)
+    val description = if (clickable) {
+        stringResource(
+            R.string.plangroup_exercise_a11y_clickable,
+            exercise.name,
+            setsText,
+        )
+    } else {
+        stringResource(R.string.plangroup_exercise_a11y_static, exercise.name, setsText)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(15.dp))
-            .background(ExFill) // `#151B20`
-            .border(1.dp, FtColor.line14, RoundedCornerShape(15.dp))
-            .clickableNoRipple(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        val idxShape = RoundedCornerShape(10.dp)
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                // `.pgd-ex-idx`（OD L269-283）：纯色强调 + 发光 + 顶部内高光
-                .shadow(
-                    3.dp,
-                    idxShape,
-                    ambientColor = GlowAccent20, // `0 3px 10px rgba(80,236,167,.20)`
-                    spotColor = GlowAccent20,
-                )
-                .clip(idxShape)
-                .background(FtColor.accent)
-                .drawBehind { topHighlight(0.34f) }
-                .border(1.dp, Color.Transparent, idxShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "${index + 1}",
-                style = FtType.natural(13f, 700, FtType.num),
-                color = FtColor.onAccent, // #07100B
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Text(
-                    text = exercise.name,
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = FtType.natural(14f, 700),
-                    color = FtColor.txtHi,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                // 器械胶囊：内容库匹配不到时整格不渲染（不显示空胶囊）
-                exercise.equipment?.let { equipment ->
-                    Box(
-                        modifier = Modifier
-                            .clip(FtShape.pill)
-                            .background(FtColor.glass6)
-                            .border(1.dp, FtColor.hairline, FtShape.pill)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = equipment,
-                            style = FtType.natural(10f, 600),
-                            color = FtColor.white54,
-                            maxLines = 1,
+            .height(rowHeight.dp)
+            .background(rowBackground)
+            .then(
+                if (clickable) {
+                    Modifier
+                        .semantics {
+                            contentDescription = description
+                            role = Role.Button
+                            onClick(label = viewDetailLabel) {
+                                onClick()
+                                true
+                            }
+                        }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            onClick = onClick,
                         )
-                    }
-                }
-            }
-            // 动作要领：同样按可空处理（计划数据无此字段，由内容库补取）
-            exercise.note?.let { note ->
-                Text(
-                    text = note,
-                    style = FtType.natural(11.5f),
-                    color = FtColor.white54,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+                } else {
+                    Modifier.semantics { contentDescription = description }
+                },
+            )
+            .padding(start = 24.dp, end = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(
-            text = stringResource(R.string.plangroup_sets_reps, exercise.sets, exercise.reps),
-            style = FtType.natural(13f, 700, FtType.num),
-            color = FtColor.accentSoft,
+            text = "%02d".format(index + 1),
+            modifier = Modifier.width(24.dp),
+            color = FtColor.white54,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = exercise.name,
+            modifier = Modifier.weight(1f),
+            color = Color(0xFFF5F5F5),
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = setsText,
+            color = FtColor.white70,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            maxLines = 1,
+        )
+        if (clickable) {
+            Spacer(modifier = Modifier.width(12.dp))
+            ChevronRightIcon(
+                modifier = Modifier.size(24.dp),
+                color = FtColor.white54,
+            )
+        } else {
+            Spacer(modifier = Modifier.width(36.dp))
+        }
+    }
+}
+
+@Composable
+private fun ChevronRightIcon(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier = modifier) {
+        val glyph = 12.dp.toPx()
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val path = Path().apply {
+            moveTo(cx - glyph * 0.22f, cy - glyph / 2f)
+            lineTo(cx + glyph * 0.28f, cy)
+            lineTo(cx - glyph * 0.22f, cy + glyph / 2f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(
+                width = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            ),
         )
     }
 }
 
 /**
- * `.pgd-cta-bar` L299-321：底部固定主按钮。
- *
- * [inUse] 决定文案（「使用此计划」/「已切换到此计划」）；[enabled] 决定可点性——
- * 已是当前计划或启用请求进行中时不可点。二者分离：请求进行中不把文案切到「已切换」，
- * 落盘校验通过后才切。
+ * CTA：高 52 圆角 16 固定底。「使用此计划」accent 实底深字；
+ * 「已启用」#1F1F1F 底 W54 字不可点。启用链路见 [PlanGroupViewModel.usePlan]。
  */
 @Composable
 private fun CtaBar(
     inUse: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .background(CtaBarFill)
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (inUse) Color(0xFF1F1F1F) else FtColor.accent)
+            .clickableNoRipple(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(FtColor.accent)
-                .clickableNoRipple(enabled = enabled, onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            CheckIcon(modifier = Modifier.size(16.dp), color = FtColor.onAccent)
-            Text(
-                text = stringResource(if (inUse) R.string.plangroup_cta_used else R.string.plangroup_cta_use),
-                modifier = Modifier.padding(start = 7.dp),
-                style = FtType.natural(15f, 700).copy(letterSpacing = 0.15.sp), // .01em × 15px
-                color = FtColor.onAccent,
-            )
-        }
+        Text(
+            text = stringResource(
+                if (inUse) R.string.plangroup_cta_used else R.string.plangroup_cta_use,
+            ),
+            color = if (inUse) FtColor.white54 else FtColor.onAccent,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
-/**
- * 浮层（原型 `.pgd-toast` L324-342）。
- *
- * 它挂在 `.appshell` 内（`bottom: 88px`），与本屏同坐标系——**不**像登录屏那样
- * 位于缩放画布之外，故屏内直接实现，不必提到 `FtScreen` 的宿主层。
- */
+/** 浮层 toast（启用成功/失败反馈）。 */
 @Composable
 private fun ScreenToast(
     message: String?,
@@ -713,7 +725,6 @@ private fun ScreenToast(
     if (message != null && message != shown) {
         shown = message
     }
-    // 原型 `translateY(10px)`：入出场位移固定 10px，须在 Density 作用域内换算为 px
     val slideOffset = with(LocalDensity.current) { 10.dp.roundToPx() }
     androidx.compose.animation.AnimatedVisibility(
         visible = message != null,
@@ -731,78 +742,31 @@ private fun ScreenToast(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 320.dp)
                 .clip(FtShape.pill)
-                .background(ToastFill)
-                .border(1.dp, FtColor.line10, FtShape.pill)
+                .background(Color(0xF00D1117))
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             Text(
                 text = shown,
                 color = FtColor.txtHi,
                 fontSize = 13.sp,
-                lineHeight = 18.2.sp, // 1.4 × 13px（原型显式声明）
+                lineHeight = 18.2.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
         }
     }
 }
 
-// ── 图标 ────────────────────────────────────────────────────────────────────
-//
-// 路径逐字取自本文件的 `<symbol>`（OD 新版 L361-366）。与 `PlansScreen` 的同名图标路径相同，
-// 但按「同一抽象第三次出现才提取」的纪律，此处仍为屏内私有实现
-// （`PlansScreen` 是第二次；若后续屏再用，应提到 `ui/components/FtIcons.kt`）。
+// ── 数据（由 PresetPlan 真实数据源派生） ─────────────────────────────────────
 
-private const val ICON_VIEW = 24f
-
-/** 返回（原型 `#i-chevron-left`，OD 新版 L361-363）：`M15 5l-7 7 7 7`，描边 2、圆头圆角。 */
-@Composable
-private fun ChevronLeftIcon(modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Canvas(modifier = modifier) {
-        val k = size.minDimension / ICON_VIEW
-        val p = Path().apply {
-            moveTo(15f * k, 5f * k)
-            lineTo(8f * k, 12f * k)
-            lineTo(15f * k, 19f * k)
-        }
-        drawPath(p, color, style = Stroke(2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
-/** CTA 前的对勾（原型 `#i-check`，OD 新版 L364-366）：`M5 12.5l4.5 4.5L19 7`。 */
-@Composable
-private fun CheckIcon(modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Canvas(modifier = modifier) {
-        val k = size.minDimension / ICON_VIEW
-        val p = Path().apply {
-            moveTo(5f * k, 12.5f * k)
-            lineTo(9.5f * k, 17f * k)
-            lineTo(19f * k, 7f * k)
-        }
-        drawPath(p, color, style = Stroke(2f * k, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
-}
-
-// ── 数据（由 `PresetPlans` 真实数据源派生，替代原型静态 `PLAN`） ─────────────
-//
-// 历史：本区块原为原型 `PLAN` 的逐字硬编码副本（OD 新版 L437-477），与计划列表页
-// 消费的 `PresetPlans.ALL` 是**两条独立数据源**——列表页已接真实数据、详情页仍读硬编码，
-// 导致「三分化（推拉腿）」等文案与真实预置计划（`preset_ppl` = 「三分化」）对不上。
-// 现改为与鸿蒙 `PlanGroupDetailContent.ets:89-90` 同构：`getPresetPlanById(planId)` 取数后映射。
-//
-// `FrameSpec.ExerciseRef` 只有 (name, targetMuscle, sets, reps)——**无器械/要领字段**
-// （双端模型皆然；鸿蒙详情页因此不渲染这两行）。安卓侧保留该两行以免 UI 退化：
-// 器械与要领由内容库 `ContentRepository` 按动作名补取，**匹配不到则不渲染该行**
-// （不显示空胶囊/空文案）。
-
-/** 一个动作行（数据驱动版）：器械与要领可空——内容库匹配失败时为 null。 */
+/** 一个动作行：[exerciseId] 为内容库解析结果，未解析为 null（整表静态门槛见 [PlanExerciseAlias]）。 */
 data class FtGroupExercise(
     val name: String,
     val sets: Int,
     val reps: String,
     val equipment: String?,
     val note: String?,
+    val exerciseId: String? = null,
 )
 
 /** 一天（数据驱动版）。 */
@@ -812,21 +776,23 @@ data class FtGroupDay(
     val exercises: List<FtGroupExercise>,
 )
 
-/** 每周节奏格：`label` 为训练日短标签或「休」。 */
+/** 每周节奏格（旧版模型保留兼容；E2 选择器改用 [FtPickerCell]）。 */
 data class FtWeekCell(val label: String, val rest: Boolean)
 
-/** 详情页展示模型——由 `PresetPlan` 映射而来，屏内不再读任何静态数据。 */
+/** 详情页展示模型——由 `PresetPlan` 映射而来。 */
 data class FtPlanGroupDetailView(
     val name: String,
     val desc: String,
     val tags: List<String>,
     val weekCells: List<FtWeekCell>,
     val days: List<FtGroupDay>,
+    val planId: String = "",
+    val coverColor: String = "#1E88E5",
+    val targetAudience: String = "",
 )
 
-/** 静态常量（原型 `DOW`，OD 新版 L512）——星期标签与计划数据无关，保持逐字对齐原型。 */
+/** 星期标签资源（旧版 DOW 保留兼容）。 */
 object FtPlanGroupDetail {
-    /** 星期标签（原型 `DOW`，OD 新版 L512）。 */
     val DOW: List<Int> = listOf(
         R.string.plangroup_dow_mon,
         R.string.plangroup_dow_tue,
@@ -838,100 +804,37 @@ object FtPlanGroupDetail {
     )
 }
 
-/**
- * `TrainingDay` → 周节奏短标签（对齐鸿蒙 `PlanGroupDetailContent.ets:139` 的 `shortDayTag`）。
- *
- * 取 `dayLabel` 的首段（「胸肩三头」→「胸」），用于 7 格节奏图的窄格。
- */
 private fun shortDayTag(dayLabel: String): String =
-    dayLabel.split("·", "/", " ").firstOrNull()?.trim()?.take(2)?.ifEmpty { dayLabel } ?: dayLabel
+    stripWeekdayPrefix(dayLabel).split("·", "/", " ").firstOrNull()
+        ?.trim()?.take(2)?.ifEmpty { dayLabel } ?: dayLabel
 
-/**
- * `TrainingDay` → 焦点肌群文案（对齐鸿蒙 `dayFocusMuscles`）。
- *
- * 计划数据无独立 focus 字段，取该日动作的 `targetMuscle` 去重后以「 · 」连接
- * （与前 `FtPlanGroup` 的 examples 策略一致）。
- * 数据一致性收口：过滤空串（对齐 FtPlanModel.dayFocusMuscles），避免空段/前导「 · 」。
- */
 private fun dayFocusMuscles(day: TrainingDay): String =
-    day.exercises.map { it.targetMuscle }.filter { it.isNotEmpty() }.distinct().joinToString(" · ")
+    day.exercises.map { it.targetMuscle }.filter { it.isNotEmpty() }
+        .distinct().joinToString(" · ")
 
-/**
- * 每周节奏 7 格（对齐鸿蒙 `PlanGroupDetailContent.ets:133-149` 的 `buildWeekCells`）。
- *
- * 周一 → 周日；该日被某训练日的 `dayOfWeek` 覆盖则显示该日短标签，否则「休」。
- * `dayOfWeek` 缺省（null）时按序自动分配（与计划数据模型的约定一致）。
- */
 private fun buildWeekCells(plan: PresetPlan): List<FtWeekCell> {
-    val result: MutableList<FtWeekCell> = mutableListOf()
-    for (index in 0 until 7) {
-        // index 0 = 周一 → dayNum 1；index 6 = 周日 → dayNum 0
-        val dayNum = if (index == 6) 0 else index + 1
-        var label: String? = null
-        plan.days.forEachIndexed { dayIndex, day ->
-            val week = day.dayOfWeek
-            val covered = if (week == null) {
-                // 缺省：按序分配（第 i 个训练日落在第 i 个可用星期位）
-                dayIndex == index
+    val cells = buildPickerCells(plan)
+    return cells.map { cell ->
+        FtWeekCell(
+            label = if (cell.isRest) {
+                "休"
             } else {
-                week.contains(dayNum)
-            }
-            if (covered && label == null) {
-                label = shortDayTag(day.dayLabel)
-            }
-        }
-        result.add(FtWeekCell(label = label ?: "休", rest = label == null))
+                shortDayTag(plan.days[cell.dayIndex!!].dayLabel)
+            },
+            rest = cell.isRest,
+        )
     }
-    return result
-}
-
-/**
- * 训练日 id 口径：与 `WorkoutPreviewService` / `HomePlanService` 一致，
- * 会话里落库的就是 `current_plan_day_<序号>`（序号从 1 起）。`TrainingDay` 本身不带 id。
- */
-private fun planDayId(dayIndex: Int): String = "current_plan_day_" + (dayIndex + 1)
-
-/**
- * 7 格节奏里每格对应的训练日是否已完成过（对齐鸿蒙 `buildTrainedWeekFlags`）。
- *
- * 同一格可能覆盖多个训练日，任一练过即标记；`dayOfWeek` 缺省时按序分配（同 [buildWeekCells]）。
- */
-private fun buildTrainedWeekFlags(plan: PresetPlan?, isDayTrained: (String) -> Boolean): List<Boolean> {
-    if (plan == null) return List(7) { false }
-    return (0 until 7).map { index ->
-        val dayNum = if (index == 6) 0 else index + 1
-        plan.days.withIndex().any { (dayIndex, day) ->
-            val week = day.dayOfWeek
-            val covered = if (week == null) dayIndex == index else week.contains(dayNum)
-            covered && isDayTrained(planDayId(dayIndex))
-        }
-    }
-}
-
-/**
- * 最近训练日期文案：走系统本地化月日格式（中文「10月25日」、英文「Oct 25」），
- * 不在代码里硬编码中文日期模板（项目要求所有用户可见文案走资源/本地化）。
- */
-private fun formatLastTrainedDate(timestamp: Long): String {
-    val formatter = java.text.DateFormat.getDateInstance(
-        java.text.DateFormat.MEDIUM,
-        java.util.Locale.getDefault(),
-    )
-    return formatter.format(java.util.Date(timestamp))
 }
 
 /**
  * `PresetPlan` → 详情页展示模型。
  *
- * 器械与要领由内容库补取：按动作名与 `ExerciseContent.nameZh` 精确匹配——
- * `PresetPlans` 的动作名既参与备份跨平台互通、也是内容库按名匹配的锚点
- * （见 `PresetPlans.kt:9-22` 的移植口径说明），故按名匹配是该数据集的既定契约。
- * 匹配不到时该字段为 null，UI 侧不渲染对应行。
+ * 动作解析走 [PlanExerciseAlias]（别名表 + 内容库精确名/库内别名）；
+ * 器械/要领保留字段兼容旧模型，F 版式不再渲染肌群/器械小字。
  */
 private fun buildGroupDetail(plan: PresetPlan): FtPlanGroupDetailView {
-    val contentByName: Map<String, ExerciseContent> = ContentRepository
-        .exercises()
-        .associateBy { it.nameZh }
+    val contents = ContentRepository.exercises()
+    val contentByName: Map<String, ExerciseContent> = contents.associateBy { it.nameZh }
 
     val days: List<FtGroupDay> = plan.days.map { day ->
         FtGroupDay(
@@ -948,6 +851,7 @@ private fun buildGroupDetail(plan: PresetPlan): FtPlanGroupDetailView {
                         ?.firstOrNull()
                         ?.let { id -> ContentRepository.getEquipmentName(id) },
                     note = content?.cues?.firstOrNull(),
+                    exerciseId = PlanExerciseAlias.resolve(ref.name, contents),
                 )
             },
         )
@@ -956,7 +860,6 @@ private fun buildGroupDetail(plan: PresetPlan): FtPlanGroupDetailView {
     return FtPlanGroupDetailView(
         name = plan.name,
         desc = plan.description,
-        // 概要卡三标签：对齐鸿蒙 `PlanGroupDetailContent.ets:97` 的 planTags 拼装
         tags = listOf(
             plan.targetAudience,
             plan.weeklyFrequency,
@@ -964,74 +867,8 @@ private fun buildGroupDetail(plan: PresetPlan): FtPlanGroupDetailView {
         ),
         weekCells = buildWeekCells(plan),
         days = days,
-    )
-}
-
-/** notFound 空态：`planId` 缺失或未命中真实预置计划时显示（对齐鸿蒙 `notFound` 分支）。 */
-@Composable
-private fun NotFoundState(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Text(
-            text = stringResource(R.string.plangroup_not_found),
-            style = FtType.natural(14f),
-            color = FtColor.white54,
-        )
-    }
-}
-
-// ── 屏内色值（原型 `:root` 无对应令牌，按 FtColorUtil 规则就地换算） ──
-//
-// 换算规则 AA = round(alpha × 255)
-
-/** `.pgd-top` 底 `rgba(10,13,18,.82)` → round(209.1) = 209 = 0xD1 */
-private val TopBarFill = Color(0xD10A0D12)
-
-/** `.pgd-cta-bar` 底 `rgba(10,13,18,.92)` → round(234.6) = 235 = 0xEB */
-private val CtaBarFill = Color(0xEB0A0D12)
-
-/** `.pgd-toast` 底 `rgba(13,17,23,.94)` → round(239.7) = 240 = 0xF0 */
-private val ToastFill = Color(0xF00D1117)
-
-/** `.appshell` 环境光三束（OD L131-133）：`rgba(80,236,167,.12)` / `rgba(69,201,161,.085)` / `rgba(140,235,204,.055)` */
-private val AmbientGlow0 = Color(0x1F50ECA7)
-private val AmbientGlow1 = Color(0x1645C9A1)
-private val AmbientGlow2 = Color(0x0E8CEBCC)
-
-/** `.pgd-summary` 底 `#1A1D20`（OD 新版：中性灰阶，不参与强调色预算） */
-private val SummaryFill = Color(0xFF1A1D20)
-
-/** `.pgd-summary` 描边 `rgba(255,255,255,.12)` → round(30.6) = 31 = 0x1F（OD L175） */
-private val SummaryBorder = Color(0x1FFFFFFF)
-
-/** `.pgd-tag` 底 `rgba(255,255,255,.07)` → round(17.85) = 18 = 0x12；描边 `.12` → 0x1F；文字 `.74` → round(188.7) = 189 = 0xBD（OD L186-191） */
-private val TagFill = Color(0x12FFFFFF)
-private val TagBorder = Color(0x1FFFFFFF)
-private val TagText = Color(0xBDFFFFFF)
-
-/** `.pgd-rhythm-cell.rest` 底 `#151D1B`；描边 `rgba(255,255,255,.08)` → round(20.4) = 20 = 0x14（OD L214-219） */
-private val CellRestFill = Color(0xFF151D1B)
-private val CellRestBorder = Color(0x14FFFFFF)
-
-/** `.pgd-day-tab` 未选中底 `#141B1A`；描边 `rgba(255,255,255,.08)` → 0x14（OD L224-235） */
-private val TabFill = Color(0xFF141B1A)
-private val TabBorder = Color(0x14FFFFFF)
-
-/** `.pgd-day-tab.active .n`：`rgba(7,16,11,.64)` → round(163.2) = 163 = 0xA3（OD L247） */
-private val OnAccent64 = Color(0xA307100B)
-
-/** 强调块发光（`rgba(80,236,167,.20)` → 51 = 0x33 / `.24` → 61 = 0x3D；OD L209/L242/L276） */
-private val GlowAccent20 = Color(0x3350ECA7)
-private val GlowAccent24 = Color(0x3D50ECA7)
-
-/** `.pgd-ex` 底 `#151B20` */
-private val ExFill = Color(0xFF151B20)
-
-/** `inset 0 1px 0 rgba(255,255,255,α)` 顶部内高光（概要卡 / 节奏格 / 天页签 / 序号块共用，OD 新版）。 */
-private fun DrawScope.topHighlight(alpha: Float) {
-    drawLine(
-        color = Color.White.copy(alpha = alpha),
-        start = Offset.Zero,
-        end = Offset(size.width, 0f),
-        strokeWidth = 1.dp.toPx(),
+        planId = plan.id,
+        coverColor = plan.coverColor,
+        targetAudience = plan.targetAudience,
     )
 }

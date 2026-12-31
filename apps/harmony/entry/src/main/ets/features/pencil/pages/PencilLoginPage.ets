@@ -14,6 +14,7 @@ import { currentCanvasScale } from '../../../common/utils/CanvasScale'
 import { shakeField } from '../../../common/utils/FieldShake'
 import { PrototypeTokens } from '../../../common/styles/PrototypeTokens'
 import { SegmentedPill, SegmentedPillItem, createSegmentedPillItem } from '../../../components/SegmentedPill'
+import { ButtonPress, ButtonVariant } from '../../../common/styles/ButtonPress'
 
 const COUNTDOWN_SECONDS: number = 60
 
@@ -48,6 +49,7 @@ struct PencilLoginPage {
   @State countdown: number = 0
   @State agreeChecked: boolean = false
   @State ctaPressed: boolean = false
+  @State private ctaFocused: boolean = false
   @State socialKey: string = ''
   @State linkKey: string = ''
   @State eyePressed: boolean = false
@@ -362,7 +364,6 @@ struct PencilLoginPage {
         .padding({ top: 9, bottom: 9 })
         .backgroundColor('#14D3B487')
         .borderRadius(12)
-        .border({ width: 1, color: '#26D3B487' })
     }
   }
 
@@ -468,7 +469,7 @@ struct PencilLoginPage {
                 }
               })
               .scale({ x: this.eyePressed ? MotionTokens.PRESS_ICON : 1, y: this.eyePressed ? MotionTokens.PRESS_ICON : 1 })
-              .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+              .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
               .onClick(() => {
                 this.revealPassword = !this.revealPassword
               })
@@ -680,9 +681,8 @@ struct PencilLoginPage {
     .height(50)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)
-    .backgroundColor(PrototypeTokens.WHITE_A03)
+    .backgroundColor(ColorTokens.SURFACE_LEVEL_CARD)
     .borderRadius(16)
-    .border({ width: 1, color: PrototypeTokens.WHITE_A10 })
     .onTouch((event: TouchEvent) => {
       if (event.type === TouchType.Down) {
         this.socialKey = key
@@ -691,7 +691,7 @@ struct PencilLoginPage {
       }
     })
     .scale({ x: this.socialKey === key ? MotionTokens.PRESS_SHORTCUT : 1, y: this.socialKey === key ? MotionTokens.PRESS_SHORTCUT : 1 })
-    .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+    .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
     .onClick(() => {
       this.loginWithThirdParty(key)
     })
@@ -768,7 +768,7 @@ struct PencilLoginPage {
                 .fontSize(16)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(PrototypeTokens.TEXT_ON_ACCENT)
-                .backgroundColor(ColorTokens.ACCENT_PRIMARY)
+                .backgroundColor(ButtonPress.face(ButtonVariant.Primary, this.ctaPressed))
                 .borderRadius(18)
                 .shadow({ radius: 26, color: 'rgba(0,0,0,0.38)', offsetX: 0, offsetY: 12 })
                 .onClick(() => {
@@ -781,13 +781,20 @@ struct PencilLoginPage {
                     this.ctaPressed = false
                   }
                 })
-                // Duolingo 硬边厚底：按下收平 + 下沉，替代缩放按压
-                .border({
-                  width: { bottom: this.ctaPressed ? 0 : MotionTokens.PRESS_DEPTH },
-                  color: { bottom: PrototypeTokens.ACCENT_DEEP }
+                // 平面按压（docs/ui/buttons.md）：按下换 #45C9A1 面 + scale .99
+                .scale({
+                  x: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed),
+                  y: ButtonPress.scale(ButtonVariant.Primary, this.ctaPressed)
                 })
-                .translate({ y: this.ctaPressed ? MotionTokens.PRESS_SHIFT : 0 })
-                .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+                .animation({ duration: ButtonPress.DURATION, curve: ButtonPress.EASE })
+                // 获焦：2vp 外圈 accent 30%（触屏不触发，键盘/TV 生效）
+                .outline({ width: this.ctaFocused ? 2 : 0, color: ColorTokens.BUTTON_FOCUS_RING, radius: 20 })
+                .onFocus(() => {
+                  this.ctaFocused = true
+                })
+                .onBlur(() => {
+                  this.ctaFocused = false
+                })
 
               this.buildAuthDivider()
 

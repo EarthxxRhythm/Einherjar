@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * check-nav-parity.test.mjs —— 底部导航 v2 的双端几何/弹簧对等断言。
+ * check-nav-parity.test.mjs —— 底部导航 F1 的双端几何/弹簧对等断言。
  *
  * 为什么要有它：底栏是**同一个设计规格两端实现**（鸿蒙 `NavBarGeometry.ets` /
  * 安卓 `FtNavGeometry.kt`）。这类常量最容易出的缺陷不是「写错」，而是「改一端忘另一端」——
@@ -9,13 +9,13 @@
  * 判据（全部读源码字面量，不执行任何一端）：
  *   1. 两端几何常量**同名同值**；
  *   2. 轨道宽 = 4 格 + 两侧内边距（推导，不是第二个手写数）；
- *   3. 按压态余量：滑块 48 × lift 1.06 = 50.88 仍低于轨道 54（上下各留 1.56vp）；
+ *   3. 按压态余量：滑块 48 × lift 1.06 = 50.88 仍低于轨道 60（上下各留 4.56vp）；
  *   4. 弹簧：鸿蒙的 `springMotion(T, ζ)` 与安卓的 `spring(ζ, k)` 满足 k = 4π²/T²（5% 容差）；
  *   5. 减少动画时长两端同值且 ≤ 150ms。
  *   另含窄屏求解与高亮回落窗口两条自洽断言（见「几何自洽」「高亮回落窗口」用例）。
  *
- * 320vp 窄屏的真实情况（v3/v5）：51.5×4 + 内边距 8 + 描边 2 = 216 轨道，
- * 216 + 9 间距 + 63 训练键 + 16×2 留白 = **恰好 320**。
+ * 320vp 窄屏的真实情况（F1）：51×4 + 内边距 12 + 描边 2 = 218 轨道，
+ * 218 + 10 间距 + 60 训练键 + 16×2 留白 = **恰好 320**。
  * **零余量**：任何尺寸上调（格宽、间距、留白、键径）都会立刻裁切，不是「还有 2vp 可花」。
  *
  * 分工：Tab 表与产物层上色（按滑块位置染色）读的是组件实现，在
@@ -88,10 +88,13 @@ function parseAndroidSprings(source) {
 const GEOMETRY_NAMES = [
   'BORDER',
   'CAPSULE_PAD',
+  'CAPSULE_PAD_VERTICAL',
   'SLOT_WIDTH',
   'TRACK_HEIGHT',
   'INDICATOR_SIZE',
   'TAB_ICON_SIZE',
+  'WORKOUT_ICON_SIZE',
+  'BOTTOM_INSET',
   'WORKOUT_SIZE',
   'MIN_GAP',
   'SIDE_PADDING',
@@ -122,7 +125,7 @@ test('双端几何常量同名同值', () => {
   }
 })
 
-test('几何自洽：轨道宽 = 4 格 + 描边 + 内边距；组 344；320dp 压格子后不裁切', () => {
+test('几何自洽（F1）：轨道宽 = 4 格 + 描边 + 内边距；组 332；320dp 压格子后不裁切', () => {
   const m = parseHarmonyGeometry(read(HARMONY_GEOMETRY))
   const border = m.get('BORDER')
   const pad = m.get('CAPSULE_PAD')
@@ -134,36 +137,42 @@ test('几何自洽：轨道宽 = 4 格 + 描边 + 内边距；组 344；320dp �
   const maxViewport = m.get('MAX_VIEWPORT')
   const count = m.get('TAB_COUNT')
 
-  // v3（Mimo @ 393dp）的参考值，改任何一个都要同步另一端与文档
-  assert.equal(border, 1)
-  assert.equal(pad, 4)
-  assert.equal(slot, 65.5)
-  assert.equal(track, 272)
-  assert.equal(m.get('TRACK_HEIGHT'), 54)
+  // 390dp 参考值，改任何一个都要同步另一端与文档。
+  // 2026-12-26 真机反馈去描边柔阴影（docs/ui/bottom-nav.md §0）：BORDER=0，
+  // 原描边 1 并入内边距（6→7 / 5→6），轨道外尺寸与内容区不变。
+  assert.equal(border, 0)
+  assert.equal(pad, 7)
+  assert.equal(m.get('CAPSULE_PAD_VERTICAL'), 6)
+  assert.equal(slot, 62)
+  assert.equal(track, 262)
+  assert.equal(m.get('TRACK_HEIGHT'), 60)
   assert.equal(m.get('INDICATOR_SIZE'), 48)
-  assert.equal(m.get('TAB_ICON_SIZE'), 20)
-  assert.equal(workout, 63)
-  assert.equal(gap, 9)
+  assert.equal(m.get('TAB_ICON_SIZE'), 22)
+  assert.equal(m.get('WORKOUT_ICON_SIZE'), 32) // 2026-12-26 用户要求 26→32，圆钮 60 不变
+  assert.equal(m.get('BOTTOM_INSET'), 22)
+  assert.equal(workout, 60)
+  assert.equal(gap, 10)
   assert.equal(side, 16)
   assert.equal(maxViewport, 440)
 
   // 轨道宽由格宽推导（不是第二个手写数）
   assert.equal(track, slot * count + border * 2 + pad * 2)
-  // 内容宽恰好四格、内容高 = 54 − 2 − 8 = 44
+  // 内容宽恰好四格、内容高 = 60 − 2 − 10 = 48（恰为单 Tab 高 / 滑块直径）
   assert.equal(track - border * 2 - pad * 2, slot * count)
-  assert.equal(m.get('TRACK_HEIGHT') - border * 2 - pad * 2, 44)
+  assert.equal(m.get('TRACK_HEIGHT') - border * 2 - m.get('CAPSULE_PAD_VERTICAL') * 2, 48)
 
-  // 组 = 轨道 + 间距 + 训练键 = 344；393 两侧各 24.5（与 Mimo 实测一致）
+  // 组 = 轨道 + 间距 + 训练键 = 332；390 两侧各 29（整组居中）。
+  // 注：F1 渲染图胶囊 flex 撑满左右 16；实现保留整组居中求解器，故两侧为 29。
   const group = track + gap + workout
-  assert.equal(group, 344)
-  assert.equal((393 - group) / 2, 24.5)
+  assert.equal(group, 332)
+  assert.equal((390 - group) / 2, 29)
 
-  // 窄屏（320）压格子：slot = (320 − 32 − 9 − 63 − 8 − 2) / 4 = 51.5，轨道 216，不裁切
+  // 窄屏（320）压格子：slot = (320 − 32 − 10 − 60 − 12 − 2) / 4 = 51，轨道 218，不裁切
   const narrowSlot = (320 - side * 2 - gap - workout - pad * 2 - border * 2) / count
-  assert.equal(narrowSlot, 51.5)
+  assert.equal(narrowSlot, 51)
   assert.ok(narrowSlot >= m.get('MIN_SLOT_WIDTH'), '压完仍须 ≥ 触控下限 44')
   const narrowTrack = narrowSlot * count + pad * 2 + border * 2
-  assert.equal(narrowTrack, 216)
+  assert.equal(narrowTrack, 218)
   assert.equal(narrowTrack + gap + workout + side * 2, 320, '320dp 必须恰好占满且不溢出')
 
   // 两组数字都要真的被实现成布局求解（不是只在测试里算）
@@ -192,12 +201,12 @@ test('按压态：滑块放大 1.06 后仍不得超出轨道上下沿（两端�
     )
   }
 
-  // 两端必须算出同一个数字：50.88，上下各留 1.56vp
+  // 两端必须算出同一个数字：50.88，上下各留 4.56vp
   const harmonyMargin = (harmony.get('TRACK_HEIGHT') -
     harmony.get('INDICATOR_SIZE') * harmony.get('INDICATOR_LIFT_SCALE')) / 2
   const androidMargin = (android.get('TRACK_HEIGHT') -
     android.get('INDICATOR_SIZE') * android.get('INDICATOR_LIFT_SCALE')) / 2
-  assert.equal(Number(harmonyMargin.toFixed(2)), 1.56)
+  assert.equal(Number(harmonyMargin.toFixed(2)), 4.56)
   assert.equal(Number(harmonyMargin.toFixed(2)), Number(androidMargin.toFixed(2)))
 })
 

@@ -111,12 +111,13 @@ internal object FtBodyPaths {
 /**
  * 并排渲染 front / back 两个视图（原型 `renderBodyMap()` 依次 append 两个 `<svg>`）。
  *
- * [onSelect] 在点到某块肌肉时回调；原型里点空白不改变选中态。
+ * 着色口径（一期改造）：按「距上次训练天数」等级 [MuscleState.level]
+ * （0 未练过 … 4 ≤2 天，越亮越新、越久越警示），不再有平衡/疲劳/力量三模式。
+ * [onSelect] 在点到某块肌肉时回调；点空白不改变选中态。
  */
 @Composable
 internal fun BodyMapView(
-    mode: MuscleMode,
-    levels: List<Int>,
+    states: List<MuscleState>,
     selected: String?,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -133,8 +134,7 @@ internal fun BodyMapView(
             if (view != null) {
                 BodyViewCanvas(
                     view = view,
-                    mode = mode,
-                    levels = levels,
+                    states = states,
                     selected = selected,
                     onSelect = onSelect,
                 )
@@ -146,16 +146,16 @@ internal fun BodyMapView(
 @Composable
 private fun RowScope.BodyViewCanvas(
     view: BodyView,
-    mode: MuscleMode,
-    levels: List<Int>,
+    states: List<MuscleState>,
     selected: String?,
     onSelect: (String) -> Unit,
 ) {
+    val levelById = states.associate { it.id to it.level }
     Canvas(
         modifier = Modifier
             .weight(1f) // `.bm-v { flex: 1 }`
             .aspectRatio(view.vbW / view.vbH) // SVG 的 width:100% + height:auto
-            .pointerInput(view, mode) {
+            .pointerInput(view) {
                 detectTapGestures { offset ->
                     val s = size.width.toFloat() / view.vbW
                     val vx = (offset.x / s).toInt()
@@ -175,7 +175,7 @@ private fun RowScope.BodyViewCanvas(
                 val isSel = muscle.id == selected
                 drawPath(
                     muscle.path,
-                    FtReviewColors.muscleFill(mode, FtReviewModel.muscleLevel(levels, muscle.id)),
+                    FtReviewColors.recencyFill(levelById[muscle.id] ?: 0),
                 )
                 drawPath(
                     muscle.path,

@@ -1,60 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  English strings for the review screen. Keys mirror `values/strings_review.xml`
-  (the zh values there are the source of truth, extracted verbatim from the prototype).
-
-  Date text (week range) and weekday labels come from `data/service/WeekWindow`
-  (`weekRangeText` / `dayLabels`) and are not localized yet — see the file header note
-  in `values/strings_review.xml`.
+  English strings for the review screen. Keys mirror `values/strings_review.xml`.
+  Structure after phase-1 rework: week/month lens, period conclusion, plan
+  adherence, progress (PR timeline), muscle status,
+  effort, weight. The lens governs the B/D period cards; cards carry no window/meta
+  captions (2026-12-27), only data labels and action guidance. No hard-coded headlines or sample data.
 -->
 <resources>
 
-    <!-- Scale toolbar (`.seg`) -->
     <string name="review_scale_week">Week</string>
     <string name="review_scale_month">Month</string>
-
-    <!-- Overview head: `This week · <range>` / `This month · <N>` -->
-    <string name="review_head_week">This week · %1$s</string>
-
-    <string name="review_plan_affiliation">Current plan: %1$s</string>
-    <string name="review_plan_affiliation_count">Current plan: %1$s · %2$d sessions</string>
-    <string name="review_head_month">This month · %1$d</string>
-    <string name="review_head_week_sample">This week · Jun 7–13</string>
-    <string name="review_head_month_sample">This month · Jun</string>
-
-    <!-- Stat card labels and units -->
-    <string name="review_stat_workouts">Workouts</string>
-    <string name="review_stat_duration">Duration</string>
-    <string name="review_stat_weight_change">Weight change</string>
-    <string name="review_unit_times">workouts</string>
-    <string name="review_unit_minutes">min</string>
     <string name="review_unit_kg">kg</string>
-
-    <!-- Overview copy (prototype WEEK / MONTH) -->
-    <string name="review_week_headline">Looking good — keep it up.</string>
-    <string name="review_week_desc">You finished 1 more workout than last week, and your average session was 12 minutes longer.</string>
-    <string name="review_week_sub">Last 7 days</string>
-    <string name="review_month_headline">A steadier month.</string>
-    <string name="review_month_desc">17 workouts so far this month, 4 a week on average, 720 minutes in total.</string>
-    <string name="review_month_sub">Daily · darker means more volume</string>
-
-    <!-- Muscle map card -->
-    <string name="review_muscle_title">Muscle map</string>
-    <string name="review_muscle_a11y_mode">Muscle map mode</string>
-    <string name="review_muscle_legend_low">Low</string>
-    <string name="review_muscle_legend_high">High</string>
-    <string name="review_muscle_mode_balance">Balance</string>
-    <string name="review_muscle_mode_fatigue">Fatigue</string>
-    <string name="review_muscle_mode_strength">Strength</string>
-    <string name="review_muscle_meta_balance">Last 8 workouts · volume</string>
-    <string name="review_muscle_meta_fatigue">Current recovery</string>
-    <string name="review_muscle_meta_strength">Strength &amp; best lifts</string>
-    <!-- Bottom summary line, assembled from real highest/lowest-volume parts. -->
-    <string name="review_muscle_summary_empty">Finish a workout to see your muscle distribution here.</string>
-    <string name="review_muscle_summary_max">Most volume: %1$s.</string>
-    <string name="review_muscle_summary_max_min">Most volume: %1$s; least: %2$s.</string>
-
-    <!-- Muscle labels (18 groups) -->
+    <string name="review_empty_hint">Complete a workout and rate its effort to see data.</string>
     <string name="review_muscle_trapezius">Trapezius</string>
     <string name="review_muscle_deltoids">Shoulders</string>
     <string name="review_muscle_chest">Chest</string>
@@ -73,65 +30,69 @@
     <string name="review_muscle_hip_flexors">Hip flexors</string>
     <string name="review_muscle_calves">Calves</string>
     <string name="review_muscle_tibialis">Tibialis</string>
-
-    <!-- Muscle ranking (collapsed teaser in the muscle map card + bottom sheet) -->
+    <string name="review_muscle_group_back">Back</string>
+    <string name="review_muscle_group_arms">Arms</string>
+    <string name="review_muscle_group_legs">Legs</string>
+    <string name="review_muscle_group_core">Core</string>
     <string name="review_muscle_ranking_title">Muscle ranking</string>
-    <!-- `%1$d` total regions -->
     <string name="review_muscle_ranking_open">See all %1$d regions ›</string>
-    <!-- `%1$d` total regions -->
-    <string name="review_muscle_ranking_note">All %1$d regions · highest to lowest by the current mode</string>
-
-    <!-- Selected-muscle detail row -->
-    <!-- `%1$d` set count -->
-    <string name="review_muscle_detail_sets">%1$d sets</string>
-    <string name="review_muscle_recovery_0">Recovered</string>
-    <string name="review_muscle_recovery_1">Recovering</string>
-    <string name="review_muscle_recovery_2">Slightly fatigued</string>
-    <string name="review_muscle_recovery_3">Fatigued</string>
-    <string name="review_muscle_strength_0">Weak</string>
-    <string name="review_muscle_strength_1">Average</string>
-    <string name="review_muscle_strength_2">Moderate</string>
-    <string name="review_muscle_strength_3">Strong</string>
-    <string name="review_muscle_detail_none">—</string>
-
-    <!-- Weight &amp; goal card -->
     <string name="review_weight_title">Weight &amp; goal</string>
     <string name="review_weight_foot_current">Current</string>
-    <string name="review_weight_delta_sample">-0.8 kg vs. last month</string>
-    <!-- `%1$s` delta value; unit suffix appended by caller per weight-unit setting -->
     <string name="review_weight_delta_month">%1$s vs. last month</string>
-    <!-- `%1$s` goal value -->
     <string name="review_weight_goal_label">Goal %1$s kg</string>
     <string name="review_weight_goal_empty_label">Set goal</string>
     <string name="review_weight_goal_a11y_open">Set weight goal</string>
-
-    <!-- Goal dialog -->
     <string name="review_goal_modal_title">Set weight goal</string>
-    <string name="review_goal_modal_desc">Enter your target weight to update the goal line on the chart.</string>
     <string name="review_goal_modal_a11y_input">Target weight</string>
-    <string name="review_goal_modal_unit">kg</string>
     <string name="review_goal_modal_cancel">Cancel</string>
     <string name="review_goal_modal_save">Save</string>
-
-    <!-- Estimated 1RM card -->
-    <string name="review_1rm_title">Estimated 1RM</string>
-    <string name="review_1rm_meta">From best working sets</string>
-    <string name="review_1rm_sample_bench_press">Barbell bench press</string>
-    <string name="review_1rm_sample_squat">Barbell squat</string>
-    <string name="review_1rm_sample_deadlift">Barbell deadlift</string>
-    <string name="review_1rm_sample_row">Barbell row</string>
-    <string name="review_1rm_sample_bench_press_src">Jun 10 · Set 3</string>
-    <string name="review_1rm_sample_squat_src">Jun 8 · Set 2</string>
-    <string name="review_1rm_sample_deadlift_src">Jun 5 · Set 1</string>
-    <string name="review_1rm_sample_row_src">Jun 3 · Set 2</string>
-
-    <!-- Effort card -->
     <string name="review_effort_title">Effort</string>
-    <string name="review_effort_meta">Effort · RIR / RPE</string>
     <string name="review_effort_a11y_scale">Effort scale</string>
-    <string name="review_effort_note">RIR is how many reps you had left; RPE rates effort from 0–10, where RPE ≈ 10 − RIR.</string>
-    <!-- `%1$s` metric name (`RIR` / `RPE`) -->
-    <string name="review_effort_unit">%1$s · 8-session average</string>
-    <string name="review_empty_hint">Complete a workout and rate its effort — your data will appear here.</string>
+    <string name="review_effort_unit">%1$s average</string>
+    <string name="review_conclusion_empty">Finish your first workout to see your summary.</string>
+    <string name="review_clause_completion">completion %1$d%%</string>
+    <string name="review_clause_volume_week">volume %1$s%% vs last week</string>
+    <string name="review_clause_volume_month">volume %1$s%% vs last month</string>
+    <string name="review_clause_volume_flat_week">volume flat vs last week</string>
+    <string name="review_clause_volume_flat_month">volume flat vs last month</string>
+    <string name="review_clause_neglected">%1$s not trained for %2$d days</string>
+    <string name="review_clause_separator">, </string>
+    <string name="review_clause_suffix">.</string>
+    <string name="review_metric_sessions">Sessions</string>
+    <string name="review_metric_duration">Duration</string>
+    <string name="review_metric_volume">Volume</string>
+    <string name="review_metric_completion">Completion</string>
+    <string name="review_value_sessions">%1$d</string>
+    <string name="review_value_minutes">%1$d min</string>
+    <string name="review_value_tons">%1$s t</string>
+    <string name="review_plan_title">Plan adherence</string>
+    <string name="review_plan_no_plan">Enable a plan to track adherence.</string>
+    <string name="review_plan_no_schedule">Your current plan has no training days set.</string>
+    <string name="review_plan_no_elapsed">No planned day has arrived yet.</string>
+    <string name="review_plan_day_done">%1$s, planned day, done as planned</string>
+    <string name="review_plan_day_off_plan">%1$s, planned day, trained but off-plan</string>
+    <string name="review_plan_day_missed">%1$s, planned day, missed</string>
+    <string name="review_plan_day_future">%1$s, planned day, not yet due</string>
+    <string name="review_plan_day_extra">%1$s, not planned, trained</string>
+    <string name="review_plan_day_rest">%1$s, not planned, no training</string>
+    <string name="review_progress_title">Progress</string>
+    <string name="review_pr_e1rm">e1RM PR</string>
+    <string name="review_pr_max_weight">Max weight PR</string>
+    <string name="review_pr_both_detail">e1RM %1$s (was %2$s) · max weight %3$s (was %4$s)</string>
+    <string name="review_pr_empty">No new personal records yet.</string>
+    <string name="review_milestone">%1$s t total · %2$d sessions · %3$d total reps</string>
+    <string name="review_date_md">%1$d/%2$d</string>
+    <string name="review_muscle_title">Muscle status</string>
+    <string name="review_muscle_legend_fresh">≤2d</string>
+    <string name="review_muscle_legend_3_6">3–6d</string>
+    <string name="review_muscle_legend_7_13">7–13d</string>
+    <string name="review_muscle_legend_14">14d+</string>
+    <string name="review_muscle_never">Never trained</string>
+    <string name="review_muscle_days_ago">%1$d days ago</string>
+    <string name="review_muscle_today">Trained today</string>
+    <string name="review_muscle_yesterday">Trained yesterday</string>
+    <string name="review_muscle_weighted_sets">%1$s sets</string>
+    <string name="review_muscle_neglected_title">Most neglected</string>
+    <string name="review_muscle_empty">Finish a workout to see muscle status.</string>
 
 </resources>

@@ -5,6 +5,8 @@
  * 功能 #28-#32: 提供周统计、个人纪录、日历热力图数据源
  */
 import { preferences } from '@kit.ArkData'
+import { util } from '@kit.ArkTS'
+import { cryptoFramework } from '@kit.CryptoArchitectureKit'
 import SettingsService, { AppSettings } from './SettingsService'
 import { resolveWeekStart, WeekStart } from '../utils/WeekUtils'
 import ContentRepository from '../../shared/services/ContentRepository'
@@ -178,6 +180,52 @@ const KEY_SESSIONS = 'sessions'
 /** 存储形状版本键。缺省（读到空串）= 旧形状；首次读到旧形状即迁移并写回版本 2。 */
 const KEY_SESSIONS_SCHEMA = 'sessions_schema'
 const SESSIONS_SCHEMA_V2 = '2'
+/**
+ * 迁移前旧形状原文备份键（诊断 / 回滚用，**不进任何读取路径**）。
+ *
+ * 存的是 `KEY_SESSIONS` 的原始字符串，不重新序列化——重新序列化过的字节已经不是
+ * 出问题的那个字节，事后无法复现迁移输入。
+ */
+const KEY_SESSIONS_BACKUP = 'sessions_backup_v1'
+const SESSION_BACKUP_MISMATCH = 'session_backup_mismatch'
+const SESSION_MIGRATION_FAILED = 'session_migration_failed'
+const REFUSE_SHRINK_TO_EMPTY = 'refuse_shrink_to_empty'
+
+/** 写路径的读取模式：宽容（读页面用）与严格（写入口用）。 */
+enum ReadMode {
+  Tolerant = 0,
+  Strict = 1
+}
+
+/** 文本 → SHA-256 十六进制串。用于备份键的写入后读回校验。 */
+async function sha256Hex(text: string): Promise<string> {
+  const md: cryptoFramework.Md = cryptoFramework.createMd('SHA256')
+  const encoder: util.TextEncoder = new util.TextEncoder()
+  await md.update({ data: encoder.encodeInto(text) })
+  const digest: cryptoFramework.DataBlob = await md.digest()
+  let hex: string = ''
+  for (let index = 0; index < digest.data.length; index++) {
+    const byte: number = digest.data[index]
+    hex += (byte < 16 ? '0' : '') + byte.toString(16)
+  }
+  return hex
+}
+
+/** 已落盘会话条数。解析失败按「非空」处理，宁可多拒一次写，不可误清。 */
+function countStoredSessions(raw: string): number {
+  if (raw === '' || raw === '[]') {
+    return 0
+  }
+  try {
+    const parsed: WorkoutSession[] = JSON.parse(raw) as WorkoutSession[]
+    if (!Array.isArray(parsed)) {
+      return 1
+    }
+    return parsed.length
+  } catch (error) {
+    return 1
+  }
+}
 
 /**
  * 动作名 → exerciseId。与 WorkoutSessionPersistenceBridgeService.resolveExerciseId 同口径：
@@ -218,19 +266,29 @@ function resolveExerciseNameById(exerciseId: string): string {
 // ============================================================
 class WorkoutSessionService {
   private testStore: SessionPreferencesStore | null = null
+  /** 最近一次宽容读取是否失败。读数字不能区分「无数据」与「读失败」时，靠它向写路径报警。 */
+  private lastReadFailed: boolean = false
 
   setStoreForTesting(store: SessionPreferencesStore | null): void {
     this.testStore = store
   }
 
+  /**
+   * 仅测试使用：以指定 `allowClear` 走一次写路径。
+   * 空写守卫是唯一出口的纵深防御，正常业务流程不会产生「非显式空写」，只能从这里验。
+   */
+  async writeForTesting(context: Context, sessions: WorkoutSession[], allowClear: boolean): Promise<void> {
+    await this.writeSessions(context, sessions, allowClear)
+  }
+
   async saveSession(context: Context, session: WorkoutSession): Promise<void> {
-    const sessions = await this.readSessions(context)
+    const sessions = await this.readSessionsForWrite(context)
     sessions.push(session)
     await this.writeSessions(context, sessions)
   }
 
   async updateSession(context: Context, session: WorkoutSession): Promise<boolean> {
-    const sessions = await this.readSessions(context)
+    const sessions = await this.readSessionsForWrite(context)
     for (let index = 0; index < sessions.length; index++) {
       if (sessions[index].id === session.id) {
         sessions[index] = session
@@ -242,12 +300,13 @@ class WorkoutSessionService {
   }
 
   async removeSession(context: Context, sessionId: string): Promise<WorkoutSession | null> {
-    const sessions = await this.readSessions(context)
+    const sessions = await this.readSessionsForWrite(context)
     for (let index = 0; index < sessions.length; index++) {
       if (sessions[index].id === sessionId) {
-        const removedSession = sessions[index]
+        const removedSession: WorkoutSession = sessions[index]
         sessions.splice(index, 1)
-        await this.writeSessions(context, sessions)
+        // 删掉最后一条会自然得到空集合，这是已经命中了目标记录的显式意图，放行空写守卫。
+        await this.writeSessions(context, sessions, sessions.length === 0)
         return removedSession
       }
     }
@@ -255,7 +314,7 @@ class WorkoutSessionService {
   }
 
   async restoreSession(context: Context, session: WorkoutSession): Promise<boolean> {
-    const sessions = await this.readSessions(context)
+    const sessions = await this.readSessionsForWrite(context)
     for (let index = 0; index < sessions.length; index++) {
       if (sessions[index].id === session.id) {
         return false
@@ -267,7 +326,8 @@ class WorkoutSessionService {
   }
 
   async replaceSessions(context: Context, sessions: WorkoutSession[]): Promise<void> {
-    await this.writeSessions(context, sessions)
+    // 全量替换（含登出清空、备份恢恢复）是显式意图，故显式放行空集合。
+    await this.writeSessions(context, sessions, true)
   }
 
   async getSessions(context: Context): Promise<WorkoutSession[]> {
@@ -283,6 +343,26 @@ class WorkoutSessionService {
    * 旧数据只在**第一次**读取时迁移并写回，之后靠 schema 版本键直读，不再重复迁移。
    */
   private async readSessions(context: Context): Promise<WorkoutSession[]> {
+    return this.readSessionsMode(context, ReadMode.Tolerant)
+  }
+
+  /**
+   * 写路径专用读取：解析 / 迁移失败必须抛错，绝不把「读失败」降级成「没有数据」。
+   *
+   * 读路径保持宽容（`readSessions`），否则周统计 / 个人纪录 / 计划页会从「显示空」改成「直接抛」。
+   * 但宽容必须可被上层看见：失败时置 `lastReadFailed`，写入口据此拒绝写入。
+   */
+  private async readSessionsForWrite(context: Context): Promise<WorkoutSession[]> {
+    return this.readSessionsMode(context, ReadMode.Strict)
+  }
+
+  /** 读路径最近一次是否失败（供页面显示「本地数据读取异常，本次不写入」）。 */
+  didLastReadFail(): boolean {
+    return this.lastReadFailed
+  }
+
+  private async readSessionsMode(context: Context, mode: ReadMode): Promise<WorkoutSession[]> {
+    this.lastReadFailed = false
     try {
       const prefs = await this.getStore(context)
       const json = await prefs.get(KEY_SESSIONS, '[]')
@@ -291,16 +371,43 @@ class WorkoutSessionService {
         const shared: SharedWorkoutSession[] = JSON.parse(json) as SharedWorkoutSession[]
         return projectToLegacySessions(this.normalizeSharedSessions(shared), resolveExerciseNameById)
       }
-      // 旧形状（或首次运行）：迁移到新形状后立刻写回。
+      // 旧形状（或首次运行）：先原样备份，再迁移到新形状后写回。
       const legacy: WorkoutSession[] = JSON.parse(json) as WorkoutSession[]
-      const migrated: SharedWorkoutSession[] = migrateLegacySessions(
-        this.normalizeSessions(legacy),
-        resolveExerciseIdByName
-      )
+      const normalized: WorkoutSession[] = this.normalizeSessions(legacy)
+      await this.backupLegacyRaw(prefs, json)
+      const migrated: SharedWorkoutSession[] = migrateLegacySessions(normalized, resolveExerciseIdByName)
       await this.writeSharedSessions(prefs, migrated)
       return projectToLegacySessions(migrated, resolveExerciseNameById)
-    } catch (e) {
+    } catch (error) {
+      this.lastReadFailed = true
+      if (mode === ReadMode.Strict) {
+        const message: string = error instanceof Error ? error.message : ''
+        throw new Error(message === 'session_store_open_failed' ? message : SESSION_MIGRATION_FAILED)
+      }
       return []
+    }
+  }
+
+  /**
+   * 迁移前把旧形状**原文**写入备份键，并读回校验 SHA-256。
+   *
+   * 顺序写死：put → flush → 读回校验 → （由调用方）更新 schema。任一步失败即抛错，schema 不动。
+   * 校验失败时删掉备份键，避免留下半截备份被当成可用回滚点。
+   */
+  private async backupLegacyRaw(prefs: SessionPreferencesStore, raw: string): Promise<void> {
+    const existing: string = await prefs.get(KEY_SESSIONS_BACKUP, '')
+    if (existing === raw && existing !== '') {
+      return
+    }
+    await prefs.put(KEY_SESSIONS_BACKUP, raw)
+    await prefs.flush()
+    const readBack: string = await prefs.get(KEY_SESSIONS_BACKUP, '')
+    const expected: string = await sha256Hex(raw)
+    const actual: string = await sha256Hex(readBack)
+    if (expected !== actual) {
+      await prefs.put(KEY_SESSIONS_BACKUP, '')
+      await prefs.flush()
+      throw new Error(SESSION_BACKUP_MISMATCH)
     }
   }
 
@@ -388,16 +495,32 @@ class WorkoutSessionService {
   }
 
   /** 写入会话：形参仍是旧形状（对外签名不变），落盘统一迁移为新模型。 */
-  private async writeSessions(context: Context, sessions: WorkoutSession[]): Promise<void> {
+  private async writeSessions(
+    context: Context,
+    sessions: WorkoutSession[],
+    allowClear: boolean = false
+  ): Promise<void> {
     const prefs = await this.getStore(context)
-    await this.writeSharedSessions(prefs, migrateLegacySessions(sessions, resolveExerciseIdByName))
+    await this.writeSharedSessions(prefs, migrateLegacySessions(sessions, resolveExerciseIdByName), allowClear)
   }
 
-  /** 落盘新模型 + 版本键，一次 flush。常规写入与一次性迁移共用这个出口。 */
+  /**
+   * 落盘新模型 + 版本键，一次 flush。常规写入与一次性迁移共用这个出口。
+   *
+   * 纵深防御：空集合覆写非空磁盘 → 拒写（`refuse_shrink_to_empty`）。
+   * 守卫放在唯一出口上而不是五个调用点，新增调用点不会重开同一个洞。
+   */
   private async writeSharedSessions(
     prefs: SessionPreferencesStore,
-    sessions: SharedWorkoutSession[]
+    sessions: SharedWorkoutSession[],
+    allowClear: boolean = false
   ): Promise<void> {
+    if (!allowClear && sessions.length === 0) {
+      const storedRaw: string = await prefs.get(KEY_SESSIONS, '[]')
+      if (countStoredSessions(storedRaw) > 0) {
+        throw new Error(REFUSE_SHRINK_TO_EMPTY)
+      }
+    }
     await prefs.put(KEY_SESSIONS, JSON.stringify(sessions))
     await prefs.put(KEY_SESSIONS_SCHEMA, SESSIONS_SCHEMA_V2)
     await prefs.flush()

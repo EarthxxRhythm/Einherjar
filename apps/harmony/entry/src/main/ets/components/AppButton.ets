@@ -2,23 +2,19 @@
  * AppButton —— 通用按钮组件
  * 功能 #26
  *
- * ── Duolingo 皮肤元素（C1 档）──────────────────────────────────
- * 主操作（type='primary'）采用 Duolingo 的**硬边厚底 + 按下位移**反馈：
- *   常态：底部 4vp 实心深绿厚边（`DuTokens.PRESS_DEPTH`），无模糊光晕；
- *   按下：厚边收平至 0，整体下沉 2vp（`DuTokens.PRESS_SHIFT`），松开回弹。
- * 这与原型的 `transform: scale(.985)` 是**两种不同语汇**——Duolingo 的按钮
- * 靠"被按进面板"传达物理感，不靠缩放。故 `primary` 不再叠加 scale（避免
- * 位移与缩放在同一帧叠加导致观感发虚）；`secondary` / `ghost` / `quiet`
- * 没有厚底，保留 scale 按压。
+ * ── 平面按压（2026-12-05 起）──────────────────────────────────
+ * 规格见 `docs/ui/buttons.md`。按钮不再是 Duolingo 硬边厚底，全部变体共用一套平面反馈：
+ *   主操作：常态 #50ECA7 面 / #07100B 字；按下 #45C9A1 面 + scale .99；
+ *   次操作：常态 3% 白面 + 1px 10% 白描边；按下 6% 白面（不缩放）；
+ *   文字：  常态 62% 白字；按下 92% 白字（不缩放）。
+ * 三变体过渡时长统一 120ms（`MotionTokens.DURATION_PRESS` + `EASE_MOTION`）。
  *
- * **为什么用 `border` 而不是 `shadow`**：ArkUI 的 `.shadow({radius})` 无法表达
- * 4vp 无模糊硬边（`ShadowTokens` 的 radius 最小也有 12），而 Duolingo 原版就是
- * CSS `border-bottom: 4px solid`。故主操作同时取消模糊阴影——厚边本身提供浮起感。
+ * **为什么废弃厚底**：厚底要在每个手写 CTA 里各写一份 `.border({ width: { bottom } })`
+ * + `.translate()`（全仓 15 处），漏改一处就会同屏出现两种按钮语汇；且 4vp 硬边会在
+ * 小尺寸按钮（40 高）上挤压文字行高。色阶 + 1% 缩放的反馈在小尺寸下同样可读。
  *
- * **配色保持原型基线**：厚底取同色系深阶 `ColorTokens.PRIMARY_PRESSED`
- * （`#45C9A1`），与按钮面 `ColorTokens.PRIMARY`（`#50ECA7`）配对。
- * Duolingo 的「可按的 3D 按钮」本质是**形态**，亮绿只是它的配色选型；
- * 本项目已有经 13 屏原型对齐验证的配色基线，故只借形态、不动配色。
+ * 按压语义的唯一实现真源是 `common/styles/ButtonPress.ets`，本组件与所有手写 CTA
+ * 共用它，不要在调用点重抄色值。
  */
 import {
   ColorTokens,
@@ -30,7 +26,7 @@ import {
   SpacingTokens,
   TouchTokens
 } from '../common/styles/DesignTokens'
-import { DuTokens } from '../common/styles/DuTokens'
+import { ButtonPress, ButtonVariant } from '../common/styles/ButtonPress'
 
 @Component
 export struct AppButton {
@@ -42,6 +38,8 @@ export struct AppButton {
   @Prop block: boolean = false
   onButtonClick?: () => void
   @State private pressed: boolean = false
+  /** 键盘/TV 焦点（触屏不触发）。见 docs/ui/buttons.md §2 获焦列。 */
+  @State private focused: boolean = false
 
   private getHeight(): number {
     if (this.buttonSize === 'hero') {
@@ -82,111 +80,69 @@ export struct AppButton {
     return FontTokens.BODY_SIZE
   }
 
-  private getTextColor(): string {
+  /** 按钮语义变体。`quiet` 是历史别名，视觉归并到次操作。 */
+  private variant(): ButtonVariant {
     if (this.type === 'primary') {
-      return ColorTokens.TEXT_ON_PRIMARY
-    }
-    if (this.disabled) {
-      return ColorTokens.TEXT_DISABLED
-    }
-    if (this.type === 'quiet') {
-      return ColorTokens.TEXT_ON_DARK_SECONDARY
+      return ButtonVariant.Primary
     }
     if (this.type === 'ghost') {
-      return ColorTokens.TEXT_SECONDARY
+      return ButtonVariant.Text
     }
-    return ColorTokens.TEXT_PRIMARY
+    return ButtonVariant.Secondary
+  }
+
+  private isInteractive(): boolean {
+    return !this.disabled && !this.loading
+  }
+
+  private getTextColor(): string {
+    if (this.variant() === ButtonVariant.Primary) {
+      return ButtonPress.label(ButtonVariant.Primary, false, this.isInteractive())
+    }
+    return ButtonPress.label(this.variant(), this.isInteractive() && this.pressed, this.isInteractive())
   }
 
   private getIndicatorColor(): string {
-    if (this.type === 'primary') {
-      return ColorTokens.TEXT_ON_PRIMARY
+    if (this.variant() === ButtonVariant.Primary) {
+      return ColorTokens.BUTTON_ON_PRIMARY
     }
     return ColorTokens.PRIMARY
   }
 
-  /**
-   * 是否走 Duolingo 硬边厚底语汇：只有主操作、且未禁用/加载时。
-   * 禁用态用 `PRIMARY_DISABLED` 平色，不需要厚度；加载态不应有可按的错觉。
-   */
-  private usesPressDepth(): boolean {
-    return this.type === 'primary' && !this.disabled && !this.loading
-  }
-
   private getBackgroundColor(): string {
-    if (this.type === 'primary') {
-      if (this.disabled) {
-        return ColorTokens.PRIMARY_DISABLED
-      }
-      return ColorTokens.PRIMARY
+    if (this.variant() === ButtonVariant.Text) {
+      return 'rgba(0,0,0,0)'
     }
-    if (this.type === 'quiet') {
-      if (this.disabled) {
-        return ColorTokens.SURFACE_DISABLED
-      }
-      return ColorTokens.CTA_SECONDARY_BG
+    if (this.disabled && this.variant() === ButtonVariant.Primary) {
+      return ColorTokens.SURFACE_DISABLED
     }
-    if (this.type === 'secondary') {
-      if (this.disabled) {
-        return ColorTokens.SURFACE_DISABLED
-      }
-      return ColorTokens.SURFACE_BUTTON_SECONDARY
-    }
-    return 'rgba(0,0,0,0)'
+    return ButtonPress.face(this.variant(), this.isInteractive() && this.pressed, this.isInteractive())
   }
 
   private getBorderWidth(): number {
-    if (this.type === 'ghost') {
+    if (this.variant() === ButtonVariant.Text) {
       return 0
     }
     return 1
   }
 
   private getBorderColor(): string {
-    if (this.disabled) {
-      return ColorTokens.BORDER_SUBTLE
-    }
-    if (this.type === 'ghost') {
-      return 'rgba(0,0,0,0)'
-    }
-    if (this.type === 'quiet') {
-      return ColorTokens.CTA_SECONDARY_BORDER
-    }
-    if (this.type === 'primary') {
-      // 主操作的外框与厚底同色系，用原型的强调色深阶
-      return ColorTokens.PRIMARY_PRESSED
-    }
-    return ColorTokens.BORDER_DEFAULT
+    return ButtonPress.border(this.variant(), this.focused, this.isInteractive())
+  }
+
+  private getRadius(): number {
+    return this.buttonSize === 'hero' ? RadiusTokens.CONTROL : RadiusTokens.MD
   }
 
   private getShadow(): ShadowConfig {
-    // 主操作有硬边厚底，模糊光晕会同时出现"硬边 + 软影"两套深度线索，故取消。
-    if (this.usesPressDepth()) {
+    // 平面按钮不再需要厚底抵消阴影，但主操作仍保持零阴影（与旧版一致，避免新增深度线索）。
+    if (this.variant() === ButtonVariant.Primary) {
       return ShadowTokens.NONE
     }
-    if (this.type === 'quiet' && !this.disabled) {
-      return ShadowTokens.SM
-    }
-    if (this.type === 'secondary' && !this.disabled) {
+    if ((this.type === 'quiet' || this.type === 'secondary') && !this.disabled) {
       return ShadowTokens.SM
     }
     return ShadowTokens.NONE
-  }
-
-  /** 底部厚边的当前厚度：按下时收平为 0，其余时间为主体厚度 */
-  private getBottomWidth(): number {
-    if (this.usesPressDepth()) {
-      return this.pressed ? 0 : DuTokens.PRESS_DEPTH
-    }
-    return this.getBorderWidth()
-  }
-
-  /** 底部厚边的颜色：主操作用深绿，其余沿用统一描边色 */
-  private getBottomColor(): string {
-    if (this.usesPressDepth()) {
-      return ColorTokens.PRIMARY_PRESSED
-    }
-    return this.getBorderColor()
   }
 
   build() {
@@ -213,28 +169,41 @@ export struct AppButton {
       width: {
         top: this.getBorderWidth(),
         right: this.getBorderWidth(),
-        bottom: this.getBottomWidth(),
+        bottom: this.getBorderWidth(),
         left: this.getBorderWidth()
       },
       color: {
         top: this.getBorderColor(),
         right: this.getBorderColor(),
-        bottom: this.getBottomColor(),
+        bottom: this.getBorderColor(),
         left: this.getBorderColor()
       }
     })
-    .borderRadius(this.buttonSize === 'hero' ? RadiusTokens.CONTROL : RadiusTokens.MD)
+    .borderRadius(this.getRadius())
     .shadow(this.getShadow())
     .constraintSize({ minHeight: TouchTokens.MIN_TARGET })
-    // 按下位移：只在有厚底时启用，与厚边收平在同一帧完成，形成"按进面板"
-    .translate({ y: this.usesPressDepth() && this.pressed ? DuTokens.PRESS_SHIFT : 0 })
     .scale({
-      x: this.usesPressDepth() ? 1 : (this.pressed && !this.disabled ? MotionTokens.PRESS_PRIMARY : 1),
-      y: this.usesPressDepth() ? 1 : (this.pressed && !this.disabled ? MotionTokens.PRESS_PRIMARY : 1)
+      x: ButtonPress.swellScaleX(
+        this.variant(), this.pressed, this.isInteractive(), this.getHeight()),
+      y: ButtonPress.swellScaleY(
+        this.variant(), this.pressed, this.isInteractive(), this.getHeight())
     })
-    .animation({ duration: MotionTokens.DURATION_PRESS, curve: MotionTokens.EASE_MOTION })
+    .animation({ curve: MotionTokens.SPRING_SWELL })
+    // 获焦：2vp 外圈 accent 30%（描边换色见 getBorderColor）。触屏不触发，键盘/TV 生效。
+    .outline({
+      width: this.focused ? ButtonPress.FOCUS_RING_WIDTH : 0,
+      color: ColorTokens.BUTTON_FOCUS_RING,
+      radius: this.getRadius() + ButtonPress.FOCUS_RING_WIDTH
+    })
+    .focusable(true)
+    .onFocus(() => {
+      this.focused = true
+    })
+    .onBlur(() => {
+      this.focused = false
+    })
     .onTouch((event: TouchEvent) => {
-      if (this.disabled || this.loading) {
+      if (!this.isInteractive()) {
         return
       }
       if (event.type === TouchType.Down) {

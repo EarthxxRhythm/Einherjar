@@ -87,6 +87,48 @@ class FtSegmentGeometryTest {
         assertEquals(FtSegmentRect.EMPTY, FtSegmentGeometry.resolveMeasured(emptyList(), 8f, 0))
     }
 
+    // ── 透镜拖动（设计系统 v2）────────────────────────────────────────
+
+    @Test
+    fun `透镜落位 按最近项中心判定且越界夹到首末`() {
+        // 项宽 50/50/50 无间距，中心在 25/75/125
+        val widths = listOf(50f, 50f, 50f)
+        assertEquals(0, FtSegmentLens.resolveIndexAtX(widths, 0f, 10f))
+        assertEquals(1, FtSegmentLens.resolveIndexAtX(widths, 0f, 60f))
+        assertEquals(2, FtSegmentLens.resolveIndexAtX(widths, 0f, 140f))
+        assertEquals(0, FtSegmentLens.resolveIndexAtX(widths, 0f, -100f))
+        assertEquals(2, FtSegmentLens.resolveIndexAtX(widths, 0f, 999f))
+    }
+
+    @Test
+    fun `透镜落位 不等宽按实测中心判定 未测量返回负一`() {
+        // 48/96/72 间距 8：中心 24 / 104 / 200
+        val widths = listOf(48f, 96f, 72f)
+        assertEquals(1, FtSegmentLens.resolveIndexAtX(widths, 8f, 90f))
+        assertEquals(2, FtSegmentLens.resolveIndexAtX(widths, 8f, 170f))
+        assertEquals(-1, FtSegmentLens.resolveIndexAtX(listOf(48f, 0f), 8f, 30f))
+        assertEquals(-1, FtSegmentLens.resolveIndexAtX(emptyList(), 8f, 30f))
+    }
+
+    @Test
+    fun `透镜夹取 轨道内跟手 越界橡皮筋且不超上限`() {
+        // 透镜宽 50、轨道 150：中心范围 [25, 125]
+        assertEquals(75f, FtSegmentLens.clampLensCenter(75f, 50f, 150f), eps)
+        val left = FtSegmentLens.clampLensCenter(-500f, 50f, 150f)
+        assertEquals(true, left < 25f && left > 25f - FtSegmentLens.OVERSHOOT_LIMIT)
+        val right = FtSegmentLens.clampLensCenter(999f, 50f, 150f)
+        assertEquals(true, right > 125f && right < 125f + FtSegmentLens.OVERSHOOT_LIMIT)
+    }
+
+    @Test
+    fun `果冻形变 静止为零 高速拉伸 刹车转负且夹界`() {
+        assertEquals(0f, FtSegmentLens.jellyStretch(0f, 0f), eps)
+        val fast = FtSegmentLens.jellyStretch(6f, 0f)
+        assertEquals(true, fast > 0.15f && fast <= FtSegmentLens.JELLY_MAX)
+        val braking = FtSegmentLens.jellyStretch(0f, 50f)
+        assertEquals(true, braking < 0f && braking >= FtSegmentLens.JELLY_MIN)
+    }
+
     @Test
     fun `自适应 前序项尚未测量完成时返回空矩形`() {
         // 第 2 项指向 index=2，但 index=1 还是 0 —— 几何不可信，隐藏而不是画在半路

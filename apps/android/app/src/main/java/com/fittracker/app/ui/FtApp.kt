@@ -2,8 +2,6 @@ package com.fittracker.app.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,7 +12,11 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -23,17 +25,18 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -42,13 +45,15 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
 import com.fittracker.app.nav.FtNavHost
+import com.fittracker.app.nav.FtNavTransitions
 import com.fittracker.app.nav.FtRoutes
 import com.fittracker.app.nav.navigateToTab
 import com.fittracker.app.data.persist.JsonStore
-import com.fittracker.app.data.service.SettingsService
 import com.fittracker.app.data.persist.appDataStore
+import com.fittracker.app.data.service.SettingsService
 import com.fittracker.app.data.service.WorkoutDraftService
 import com.fittracker.app.ui.components.FtBottomTabBar
+import com.fittracker.app.ui.components.rememberReduceMotion
 import com.fittracker.app.ui.components.FtTelemetryNotice
 import com.fittracker.app.ui.components.ResumeDraftSummary
 import com.fittracker.app.ui.components.ResumeWorkoutBar
@@ -57,24 +62,14 @@ import com.fittracker.app.ui.screens.workout.WorkoutPreviewScreen
 import com.fittracker.app.ui.theme.FtColor
 import com.fittracker.app.ui.theme.FtMotion
 import com.fittracker.app.ui.theme.FtTheme
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// ── Tab 切换内容动效令牌（W2-5） ──────────────────────────────────────────
-// 取值逐条来自原型 `select()`：`fittracker-welcome-home.html:964-995`
-// （`fittracker-plan.html:917-946` 的 `selectTab()` 同构）。本文件是唯一消费点，
-// 故就近定义；若出现第二个消费点应上移进 FtMotion（本轮 files 范围未覆盖 theme 层）。
-
-/** 原型 `select()`：内容区回弹 `.16s`。 */
-private const val TAB_SHIFT_DURATION_MS = 160
-
-/** 原型 `select()`：起点 `translateX(8 * dir)px` —— 侧偏 8px，方向随 Tab 次序定正负。 */
-private const val TAB_SHIFT_DISTANCE_DP = 8
-
-/** 原型 `select()`：起点 `scale(.99)` —— 微缩。 */
-private const val TAB_SHIFT_MIN_SCALE = 0.99f
-
-/** 原型 `select()`：起点 `opacity .88` —— 压暗。 */
-private const val TAB_SHIFT_MIN_ALPHA = 0.88f
+// Tab 内容切换动效不在本文件定义：FlClash 口径 220ms easeInOut 纯交叉淡入的
+// token 在 FtMotion（DURATION_TAB_CROSSFADE / EASE_TAB_CROSSFADE），动画本体在
+// FtNavTransitions.enter/exit(from, to, reduceMotion)。壳层只负责读减动效与
+// 交叉期触摸阻断（见 FtApp 内 tabCrossfadeActive）。
 
 /**
  * 应用外壳。
@@ -120,7 +115,7 @@ fun FtApp() {
         val noticeStore = remember { JsonStore(appContext.appDataStore) }
         val noticeScope = rememberCoroutineScope()
         var privacyNoticePending by remember { mutableStateOf(false) }
-        // 进程内只问一次：重复组合不应重读、重弹（读失败按未看过时更明显）。
+        // 进程内只问一次：`aboutToAppear` 等价的重复组合不应重读、重弹（读失败按未看过时更明显）。
         var noticeDecided by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             if (!noticeDecided) {
@@ -128,21 +123,24 @@ fun FtApp() {
                 privacyNoticePending = SettingsService.isPrivacyNoticePending(noticeStore)
             }
         }
+
         var resumeDraft by remember { mutableStateOf<ResumeDraftSummary?>(null) }
 
-        // ── Tab 切换内容动效（W2-5，对齐原型 `select()`） ──────────────────
-        // 原型语义：Tab 壳层**瞬时**换屏（`select()` 直接 classList.toggle，无过渡），
-        // 动效只发生在**内容区** `#viewport` —— 先瞬时落到「侧偏 8px / 微缩 .99 /
-        // 压暗 .88」的起点，再由 160ms 曲线回弹归位（`transition .16s
-        // cubic-bezier(0, 0, .2, 1)`，opacity 用 `ease`）。
-        //
-        // 触发面：仅 Tab 一级路由之间的切换（含中央 workout）；splash 分流出的首屏、
-        // 以及屏内跳转（如 home→settings）都不触发——原型里这些不经 `select()`。
-        val tabIds = remember { FtRoutes.tabs.map { it.id } }
+        // ── Tab 切换交叉淡入（FlClash 口径）的壳层职责 ──────────────────────
+        // 动画本体在 FtNavTransitions：tab↔tab 220ms easeInOut 纯透明度交叉，
+        // NavHost 转场期同时组合新旧两页（旧的 contentSettle「瞬时换屏 + 新页
+        // 160ms 侧偏 8dp/微缩 .99/压暗 .88 回弹」已移除，无滑动无缩放）。
+        // 壳层只做两件事：
+        // 1) 读系统减动效传给 FtNavHost——减动效时交叉淡入直接落位（None）；
+        // 2) 交叉期触摸阻断（下方 tabCrossfadeActive 阻断层）：旧页淡出期间
+        //    不可交互；新页同在阻断层下，一并等 220ms。底栏在阻断层之上，
+        //    快速连点 / 中途反向照常提交，由 NavHost Transition 从当前不透明度
+        //    重新定向，不 snap 回起点。
+        val reduceMotion = rememberReduceMotion()
         var previousTabId by remember { mutableStateOf<String?>(null) }
-        var shiftDirection by remember { mutableIntStateOf(1) }
-        // 1f = 归位（无视觉效果）；每次 Tab 切换先 snapTo(0f) 落到起点再动画回 1f。
-        val contentSettle = remember { Animatable(1f) }
+        var tabCrossfadeActive by remember { mutableStateOf(false) }
+        var tabCrossfadeJob by remember { mutableStateOf<Job?>(null) }
+        val tabScope = rememberCoroutineScope()
 
         LaunchedEffect(currentId) {
             // chrome 复位与 Tab 动效共用一次订阅：**任何**帧切换都复位。
@@ -154,33 +152,37 @@ fun FtApp() {
             // 「回顾页没回顶就切回来，上下直接没了」。
             chrome.updateCollapsed(false)
 
+            // 交叉期阻断的开关先于读盘判定：loadResumeDraft 是挂起 IO，
+            // 若排在它后面，阻断层会迟到数帧，旧页在淡出初段仍可点。
+            val from = previousTabId
+            previousTabId = currentId
+            if (!reduceMotion && FtNavTransitions.isTabCrossfade(from, currentId)) {
+                tabCrossfadeActive = true
+                // 快速连点/反向：取消上一段计时、从本次切换重新计 220ms，
+                // 阻断层连续覆盖整段交叉，不在中途闪开。
+                tabCrossfadeJob?.cancel()
+                tabCrossfadeJob = tabScope.launch {
+                    delay(FtMotion.DURATION_TAB_CROSSFADE.toLong())
+                    tabCrossfadeActive = false
+                }
+            } else {
+                tabCrossfadeJob?.cancel()
+                tabCrossfadeActive = false
+            }
+
             // 与 chrome 复位、Tab 动效共用一次订阅：不另起 LaunchedEffect，
             // 否则每次 Tab 切换会多一次协程与一次读盘。
             resumeDraft = loadResumeDraft(draftStore)
-
-            val from = previousTabId
-            previousTabId = currentId
-            val fromIndex = from?.let { tabIds.indexOf(it) } ?: -1
-            val toIndex = tabIds.indexOf(currentId)
-            // 非 Tab↔Tab（首次组合、splash 分流、屏内跳转）→ 保持静默。
-            if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) return@LaunchedEffect
-            // 与原型 `ORDER.indexOf(key) >= ORDER.indexOf(current) ? 1 : -1` 同式。
-            shiftDirection = if (toIndex > fromIndex) 1 else -1
-            // 原型先 `transition='none'` + 强制 reflow 跳到起点，再恢复过渡回弹；
-            // 对应 Compose 的「snapTo 起点 → animateTo 终点」。
-            contentSettle.snapTo(0f)
-            contentSettle.animateTo(
-                targetValue = 1f,
-                // `cubic-bezier(0, 0, .2, 1)` 即 Compose 内置 LinearOutSlowInEasing。
-                animationSpec = tween(
-                    durationMillis = TAB_SHIFT_DURATION_MS,
-                    easing = LinearOutSlowInEasing,
-                ),
-            )
         }
 
-        CompositionLocalProvider(LocalFtChrome provides chrome) {
-            // 覆盖层必须在 Scaffold **外面**：Scaffold 的 content 受 `.padding(inner)` 与底栏测量约束，
+        // 内容区尾部要让出的高度：胶囊总高 + 系统手势区 + 8 呼吸。
+        // 逐屏取用（`LocalDockInset`）而不是在这里统一 padding——统一 padding 会把整页上推，
+        // 那正是「内容到不了胶囊下方」的老毛病。
+        val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // F1：dock 留白 = 距底 22 + 胶囊 60 + 14 呼吸 = 96（再叠系统手势区）。
+        val dockInset = BOTTOM_BAR_STACK_HEIGHT_DP.dp + 14.dp + navBarInset
+        CompositionLocalProvider(LocalFtChrome provides chrome, LocalDockInset provides dockInset) {
+            // 覆盖层必须在 Scaffold **外面**：Scaffold 的 content 受 `.padding(inner)` 约束，
             // 训练预览要像鸿蒙 `PencilAppShell` 那样整屏盖住底栏，只能挂在它之上。
             Box(modifier = Modifier.fillMaxSize()) {
                 Scaffold(
@@ -190,33 +192,9 @@ fun FtApp() {
                     // fitScale 被算小（实测有效缩放 0.855 vs 原型 0.90698，且整体下移一个状态栏）。
                     // 故显式清零 insets，让内容真正 edge-to-edge。
                     contentWindowInsets = WindowInsets(0),
-                    bottomBar = {
-                        // 收起/恢复：底栏整条滑出屏幕并淡出。Scaffold 按测量收缩 `inner` 的下内边距，
-                        // 内容区随之自然长高——不会像 `offset` 那样在底部留一条死区。
-                        AnimatedVisibility(
-                            // 体重 gate 打开时收起主导航栏：面板贴底，底栏必须让位
-                            visible = onTab && !chrome.collapsed && !showWeightGate,
-                            enter = slideInVertically(
-                                animationSpec = tween(FtMotion.DURATION_CHROME, easing = FtMotion.EASE_PANEL),
-                                initialOffsetY = { it },
-                            ) + fadeIn(tween(FtMotion.DURATION_CHROME)),
-                            exit = slideOutVertically(
-                                animationSpec = tween(FtMotion.DURATION_CHROME, easing = FtMotion.EASE_PANEL),
-                                targetOffsetY = { it },
-                            ) + fadeOut(tween(FtMotion.DURATION_COLOR_FAST)),
-                        ) {
-                            FtBottomTabBar(
-                                currentRouteId = currentId,
-                                onSelect = { id ->
-                                    // 与鸿蒙 `PencilAppShell` 对齐：中央训练键**不开新帧**，只覆盖预览层。
-                                    // 走 `navigateToTab` 会先 `popUpTo("home")`，把当前 Tab 重置到首页。
-                                    // 中央训练键与首页「开始训练」同一入口语义：先记体重再进预览。
-                                    if (id == "workout") showWeightGate = true
-                                    else navController.navigateToTab(id)
-                                },
-                            )
-                        }
-                    },
+                    // 底栏不再是 bottomBar：那会让 Scaffold 把内容区整体缩短（真机实测 89dp 死区，
+                    // 内容根本到不了胶囊下方）。现在它是浮层，内容 edge-to-edge 穿到屏幕底，
+                    // 由各屏自己用 `LocalDockInset` 给可滚动内容补尾部留白。
                 ) { inner ->
                     FtNavHost(
                         navController = navController,
@@ -231,18 +209,78 @@ fun FtApp() {
                                 showWeightGate = true
                             }
                         },
+                        // Tab 交叉淡入只作用于内容区两页（NavHost 转场），底栏浮层
+                        // 不参与；减动效在此传入，交叉淡入直接落位。
+                        reduceMotion = reduceMotion,
+                        modifier = Modifier.padding(inner),
+                    )
+                }
+
+                // ── Tab 交叉淡入触摸阻断 ────────────────────────────────────
+                // 覆盖内容区、位于底栏/scrim 之下：交叉 220ms 内吞掉内容区全部
+                // 指针，旧页（及尚未落位的新页）不可交互；底栏在上层不受影响，
+                // 快速连点/反向仍可提交。无 semantics 节点，不进无障碍树。
+                if (tabCrossfadeActive) {
+                    Box(
                         modifier = Modifier
-                            .padding(inner)
-                            // 动效施加在**内容区**（不含底栏），与原型作用于 `#viewport` 同级：
-                            // 底栏不参与位移/缩放，Tab 间也不会出现整屏推入式位移。
-                            .graphicsLayer {
-                                val away = 1f - contentSettle.value // 1f = 未归位（起点），0f = 已归位
-                                translationX = shiftDirection * TAB_SHIFT_DISTANCE_DP.dp.toPx() * away
-                                val scale = 1f - (1f - TAB_SHIFT_MIN_SCALE) * away
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = 1f - (1f - TAB_SHIFT_MIN_ALPHA) * away
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(PointerEventPass.Initial)
+                                            .changes.forEach { it.consume() }
+                                    }
+                                }
                             },
+                    )
+                }
+
+                // ── 底栏 scrim（2026-12-27 可见性反馈） ─────────────────────────
+                // 回顾页卡面/热力格滚过胶囊下方时边界糊：内容进入底栏区先被页面底色渐变压暗，
+                // 胶囊（已提不透明度 0.82）再浮在其上。与鸿蒙 PencilAppShell 同几何同色阶：
+                // 高 132、透明 → 页色 45%（55% 处）→ 页色 88%（底）。纯装饰，不拦截触摸；
+                // 与底栏同显隐（收起/体重 gate 时一起淡出）。
+                AnimatedVisibility(
+                    visible = onTab && !chrome.collapsed && !showWeightGate,
+                    enter = fadeIn(tween(FtMotion.DURATION_CHROME)),
+                    exit = fadeOut(tween(FtMotion.DURATION_COLOR_FAST)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(132.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.55f to FtColor.bg.copy(alpha = 0.45f),
+                                    1f to FtColor.bg.copy(alpha = 0.88f),
+                                ),
+                            ),
+                    )
+                }
+
+                // ── 底部胶囊（浮层） ────────────────────────────────────────────
+                // 盖在内容之上，内容从它两侧/上方穿过去。收起时整条滑出屏幕 + 淡出。
+                AnimatedVisibility(
+                    visible = onTab && !chrome.collapsed && !showWeightGate,
+                    enter = slideInVertically(
+                        animationSpec = tween(FtMotion.DURATION_CHROME, easing = FtMotion.EASE_PANEL),
+                        initialOffsetY = { it },
+                    ) + fadeIn(tween(FtMotion.DURATION_CHROME)),
+                    exit = slideOutVertically(
+                        animationSpec = tween(FtMotion.DURATION_CHROME, easing = FtMotion.EASE_PANEL),
+                        targetOffsetY = { it },
+                    ) + fadeOut(tween(FtMotion.DURATION_COLOR_FAST)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
+                    FtBottomTabBar(
+                        currentRouteId = currentId,
+                        // 四个目的地：走 `navigateToTab` 保留每个 Tab 的栈。
+                        onSelect = { id -> navController.navigateToTab(id) },
+                        // 训练键：动作入口，不是第 5 个 Tab——与鸿蒙 `PencilAppShell` 对齐，
+                        // 它不开新帧，只覆盖预览层。
+                        onWorkout = { showWeightGate = true },
                     )
                 }
 
@@ -390,8 +428,14 @@ fun FtApp() {
     }
 }
 
-/** 底栏整体占位高度：内容 56 + 上下各 8（`FtBottomTabBar` 的 padding）。 */
-private const val BOTTOM_BAR_STACK_HEIGHT_DP = 72
+/**
+ * 底栏占高：胶囊/训练键 60 + 距底 22 = 82（F1；顶部 8 呼吸不计入贴底占高）。
+ *
+ * 它不再用于「给内容区让位」（v5 起底栏是浮层，内容穿到屏幕底），只用于两处：
+ * 1. `LocalDockInset` 的基数——各屏可滚动内容按它补尾部留白；
+ * 2. 训练进行中悬浮条的向上让位（`padding(bottom = 本值 + 10)`）。
+ */
+private const val BOTTOM_BAR_STACK_HEIGHT_DP = 82
 
 /** 悬浮胶囊进场起点缩放（与鸿蒙 `TransitionEffect.scale(0.92)` 同值）。 */
 private const val RESUME_BAR_ENTER_SCALE = 0.92f
